@@ -63,6 +63,7 @@ export default function NowPlayingScreen() {
   const [stylePickerVisible, setStylePickerVisible] = useState(false);
   const [previousArtwork, setPreviousArtwork] = useState<string | null>(null);
   const artworkCrossfade = useRef(new Animated.Value(1)).current;
+  const artworkEntranceY = useRef(new Animated.Value(0)).current;
   const vinylRotation = useRef(new Animated.Value(0)).current;
   const vinylRotate = vinylRotation.interpolate({ inputRange: [0, 1], outputRange: ["0deg", "360deg"] });
   useEffect(() => {
@@ -88,16 +89,28 @@ export default function NowPlayingScreen() {
     }
     setPreviousArtwork((current) => current && current !== track.artwork ? current : null);
     artworkCrossfade.stopAnimation();
+    artworkEntranceY.stopAnimation();
+    // Keep artwork dimensions fixed: the transition is a soft fade and a
+    // short upward settle, never a zoom, bounce, or size change.
     artworkCrossfade.setValue(0);
-    Animated.timing(artworkCrossfade, {
-      toValue: 1,
-      duration: motionStyle === "subtle" ? 260 : 520,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: true
-    }).start(({ finished }) => {
+    artworkEntranceY.setValue(9);
+    Animated.parallel([
+      Animated.timing(artworkCrossfade, {
+        toValue: 1,
+        duration: motionStyle === "subtle" ? 260 : 520,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true
+      }),
+      Animated.timing(artworkEntranceY, {
+        toValue: 0,
+        duration: motionStyle === "subtle" ? 300 : 560,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true
+      })
+    ]).start(({ finished }) => {
       if (finished) setPreviousArtwork(null);
     });
-  }, [track?.id, track?.artwork, motionStyle, artworkCrossfade]);
+  }, [track?.id, track?.artwork, motionStyle, artworkCrossfade, artworkEntranceY]);
   const { progressRef, progressPanResponder, onProgressLayout } = useNowPlayingSeeking(duration, seekTo);
   // Mochy-inspired player gestures: swipe the artwork to change tracks and
   // swipe down to dismiss. Keep taps and the transport controls untouched.
@@ -155,7 +168,7 @@ export default function NowPlayingScreen() {
         <Animated.View {...artworkGesture.panHandlers} accessibilityRole="image" accessibilityLabel={`${track.title} artwork. Swipe left or right to change tracks, swipe down to close, or hold to change player style.`} style={[styles.artFrame, { borderRadius: playerStyle === "vinyl" ? 999 : playerStyle === "poster" ? 16 : 28, transform: [{ rotate: playerStyle === "vinyl" ? vinylRotate : "0deg" }] }]}>
           <Pressable onLongPress={() => setStylePickerVisible(true)} delayLongPress={420} style={StyleSheet.absoluteFill}>
           {previousArtwork ? <Image source={{ uri: previousArtwork }} resizeMethod="resize" resizeMode="cover" style={[styles.artwork, StyleSheet.absoluteFill]} /> : null}
-          {track.artwork && !artworkFailed ? <Animated.Image source={{ uri: track.artwork }} resizeMethod="resize" resizeMode="cover" style={[styles.artwork, { opacity: artworkCrossfade }]} onError={() => setArtworkFailed(true)} /> : <View style={styles.artworkFallback}><Ionicons name="musical-notes" size={56} color={colors.accent} /></View>}
+          {track.artwork && !artworkFailed ? <Animated.Image source={{ uri: track.artwork }} resizeMethod="resize" resizeMode="cover" style={[styles.artwork, { opacity: artworkCrossfade, transform: [{ translateY: artworkEntranceY }] }]} onError={() => setArtworkFailed(true)} /> : <View style={styles.artworkFallback}><Ionicons name="musical-notes" size={56} color={colors.accent} /></View>}
           {playerStyle === "vinyl" ? <View pointerEvents="none" style={styles.vinylGrooves}><View style={styles.vinylGrooveOuter} /><View style={styles.vinylGrooveInner} /><View style={styles.vinylSpindle} /></View> : null}
           </Pressable>
         </Animated.View>
@@ -246,7 +259,7 @@ export default function NowPlayingScreen() {
 }
 
 function createStyles(colors: ThemePalette, isDark: boolean, surfaceStyle: SurfaceStyle, artworkSize: number) { return StyleSheet.create({
-  safe: { flex: 1, width: "100%", alignSelf: "stretch", backgroundColor: colors.background, paddingHorizontal: 22, overflow: "hidden" },
+  safe: { flex: 1, alignSelf: "stretch", minWidth: "100%", backgroundColor: colors.background, paddingHorizontal: 22, overflow: "hidden" },
   ambientArtwork: { ...StyleSheet.absoluteFill, width: "100%", height: "100%" },
   ambientBlur: { ...StyleSheet.absoluteFill, opacity: 0.92 },
   header: { height: 58, flexDirection: "row", alignItems: "center", justifyContent: "space-between", position: "relative" },
@@ -258,8 +271,8 @@ function createStyles(colors: ThemePalette, isDark: boolean, surfaceStyle: Surfa
   headerCopy: { position: "absolute", left: 52, right: 52, top: 0, bottom: 0, alignItems: "center", justifyContent: "center", gap: 3 },
   overline: { color: colors.accent, fontSize: 8, fontWeight: "800", letterSpacing: 1.7 },
   headerTitle: { color: colors.muted, fontSize: 12, lineHeight: 16, fontWeight: "600", includeFontPadding: false, textAlign: "center" },
-  main: { flex: 1, minHeight: 0, justifyContent: "space-around", paddingTop: 8, paddingBottom: 12 },
-  artFrame: { width: artworkSize, maxWidth: "100%", alignSelf: "center", flexShrink: 0, aspectRatio: 1, borderRadius: 8, overflow: "hidden", backgroundColor: colors.surfaceElevated, marginBottom: 14, borderWidth: 1, borderColor: colors.border, shadowColor: "#000", shadowOpacity: isDark ? 0.28 : 0.10, shadowRadius: 20, shadowOffset: { width: 0, height: 10 }, elevation: 8 },
+  main: { flex: 1, minHeight: 0, width: "100%", alignSelf: "stretch", justifyContent: "flex-start", paddingTop: 8, paddingBottom: 10 },
+  artFrame: { width: artworkSize, maxWidth: "100%", alignSelf: "center", flexShrink: 0, aspectRatio: 1, borderRadius: 8, overflow: "hidden", backgroundColor: colors.surfaceElevated, marginTop: 4, marginBottom: 18, borderWidth: 1, borderColor: colors.border, shadowColor: "#000", shadowOpacity: isDark ? 0.28 : 0.10, shadowRadius: 20, shadowOffset: { width: 0, height: 10 }, elevation: 8 },
   artwork: { width: "100%", height: "100%" },
   vinylGrooves: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center" },
   vinylGrooveOuter: { position: "absolute", width: "84%", height: "84%", borderRadius: 999, borderWidth: 1, borderColor: "rgba(255,255,255,0.18)" },
