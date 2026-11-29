@@ -28,7 +28,7 @@ function ThemedNavigator() {
       <Stack.Screen name="account" options={{ presentation: "card", animation: screenAnimation("slide_from_right"), animationDuration: transitionDuration }} />
       <Stack.Screen name="appearance" options={{ presentation: "card", animation: screenAnimation("slide_from_right"), animationDuration: transitionDuration }} />
       <Stack.Screen name="modules" options={{ presentation: "card", animation: screenAnimation("slide_from_right"), animationDuration: transitionDuration }} />
-      <Stack.Screen name="now-playing" options={{ presentation: "card", animation: screenAnimation("slide_from_bottom"), animationDuration: transitionDuration }} />
+      <Stack.Screen name="now-playing" options={{ presentation: "fullScreenModal", animation: screenAnimation("slide_from_bottom"), animationDuration: transitionDuration, contentStyle: { flex: 1, width: "100%", backgroundColor: colors.background } }} />
       <Stack.Screen name="lyrics" options={{ presentation: "card", animation: screenAnimation("fade_from_bottom"), animationDuration: transitionDuration }} />
       <Stack.Screen name="stats" options={{ presentation: "card", animation: screenAnimation("fade_from_bottom"), animationDuration: transitionDuration }} />
       <Stack.Screen name="queue" options={{ presentation: "card", animation: screenAnimation("slide_from_right"), animationDuration: transitionDuration }} />
