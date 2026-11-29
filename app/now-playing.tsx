@@ -155,6 +155,7 @@ export default function NowPlayingScreen() {
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
       {track.artwork ? <Animated.Image source={{ uri: track.artwork }} resizeMode="cover" blurRadius={28} style={[styles.ambientArtwork, { opacity: motionStyle === "off" ? 0.08 : 0.2 }]} /> : null}
       <BlurView tint={blurTint} intensity={surfaceStyle === "liquid" ? 58 : surfaceStyle === "frosted" ? 76 : surfaceStyle === "clear" ? 88 : 52} style={styles.ambientBlur} />
+      <View style={styles.content}>
       <View style={styles.header}>
         <View style={styles.headerLeading}>
           <Pressable onPress={() => router.canGoBack() ? router.back() : router.replace("/(tabs)")} style={styles.headerButton} accessibilityRole="button" accessibilityLabel="Go back">
@@ -230,6 +231,8 @@ export default function NowPlayingScreen() {
           <GlassActionPill icon="options-outline" label="Audio" onPress={() => router.push("/audio-settings")} />
         </ScrollView>
       </View>
+      <Text style={styles.disclaimer}>{isLocalPlayback ? "LumaMusic · Local audio" : "LumaMusic"}</Text>
+      </View>
       <Modal visible={stylePickerVisible} transparent animationType="fade" onRequestClose={() => setStylePickerVisible(false)}>
         <Pressable style={styles.stylePickerBackdrop} onPress={() => setStylePickerVisible(false)}>
           <Pressable style={styles.stylePickerSheet} onPress={() => undefined}>
@@ -253,14 +256,14 @@ export default function NowPlayingScreen() {
           </Pressable>
         </Pressable>
       </Modal>
-      <Text style={styles.disclaimer}>{isLocalPlayback ? "LumaMusic · Local audio" : "LumaMusic"}</Text>
     </SafeAreaView>
   );
 }
 
 function createStyles(colors: ThemePalette, isDark: boolean, surfaceStyle: SurfaceStyle, artworkSize: number) { return StyleSheet.create({
-  safe: { flex: 1, width: "100%", minWidth: "100%", alignSelf: "stretch", backgroundColor: colors.background, paddingHorizontal: 22, overflow: "hidden" },
-  ambientArtwork: { ...StyleSheet.absoluteFill, width: "100%", height: "100%" },
+  safe: { flex: 1, width: "100%", minWidth: "100%", alignSelf: "stretch", backgroundColor: colors.background, paddingHorizontal: 0, overflow: "hidden" },
+  content: { flex: 1, minWidth: 0, width: "100%", alignSelf: "stretch", paddingHorizontal: 22 },
+  ambientArtwork: { ...StyleSheet.absoluteFillObject },
   ambientBlur: { ...StyleSheet.absoluteFill, opacity: 0.92 },
   header: { height: 58, flexDirection: "row", alignItems: "center", justifyContent: "space-between", position: "relative" },
   headerLeading: { flexDirection: "row", alignItems: "center", gap: 10 },
