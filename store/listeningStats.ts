@@ -16,6 +16,7 @@ let pendingSeconds = 0;
 let pendingTrack: MusicTrack | null = null;
 let pendingDateKey: string | null = null;
 let activeSessionTrackId: string | null = null;
+let suppressedTrackId: string | null = null;
 const RETENTION_DAYS = 365;
 const dateKey = (date = new Date()) => {
   const y = date.getFullYear(), m = String(date.getMonth() + 1).padStart(2, "0"), d = String(date.getDate()).padStart(2, "0");
@@ -43,8 +44,11 @@ function flushPending(set: (fn: (state: StatsState) => Partial<StatsState>) => v
 }
 export const useListeningStatsStore = create<StatsState>()(persist((set) => ({
   days: {},
-  beginTrack: () => { flushPending(set); lastSample = null; activeSessionTrackId = null; },
+  beginTrack: () => { flushPending(set); lastSample = null; activeSessionTrackId = null; suppressedTrackId = null; },
   recordProgress: (track, position, playing) => {
+    // Clearing stats during playback must not immediately recreate the current
+    // track's play count and listening time on the next status tick.
+    if (suppressedTrackId === track.id) return;
     if (!playing || !Number.isFinite(position)) {
       flushPending(set); lastSample = null; return;
     }
@@ -70,7 +74,15 @@ export const useListeningStatsStore = create<StatsState>()(persist((set) => ({
     }
     lastSample = { id: track.id, position };
   },
-  clearStats: () => { lastSample = null; pendingSeconds = 0; pendingTrack = null; pendingDateKey = null; activeSessionTrackId = null; set({ days: {} }); }
+  clearStats: () => {
+    suppressedTrackId = activeSessionTrackId;
+    lastSample = null;
+    pendingSeconds = 0;
+    pendingTrack = null;
+    pendingDateKey = null;
+    activeSessionTrackId = null;
+    set({ days: {} });
+  }
 }), {
   name: "lumamusic-listening-stats-v1",
   storage: createJSONStorage(() => AsyncStorage),

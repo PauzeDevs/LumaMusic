@@ -1,6 +1,6 @@
 import { Ionicons } from "@react-native-vector-icons/ionicons/static";
 import { useEffect, useRef, useState } from "react";
-import { Animated, Image, Pressable, ScrollView, StyleSheet, Text, View, RefreshControl } from "react-native";
+import { Alert, Animated, Image, Pressable, ScrollView, StyleSheet, Text, View, RefreshControl } from "react-native";
 import { router } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -47,7 +47,9 @@ export default function ListenScreen() {
   }, [heroTrack?.id, heroTrack?.artwork, motionStyle, heroFade]);
 
   const play = (track: MusicTrack, queue: MusicTrack[]) => {
-    void playTrack(track, queue).catch(() => {});
+    void playTrack(track, queue).catch((error: unknown) => {
+      Alert.alert("Couldn't start playback", error instanceof Error ? error.message : "Please try again.");
+    });
   };
 
   return <SafeAreaView style={styles.safe} edges={["top"]}>

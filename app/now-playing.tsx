@@ -263,7 +263,7 @@ export default function NowPlayingScreen() {
 function createStyles(colors: ThemePalette, isDark: boolean, surfaceStyle: SurfaceStyle, artworkSize: number) { return StyleSheet.create({
   safe: { flex: 1, width: "100%", minWidth: "100%", alignSelf: "stretch", backgroundColor: colors.background, paddingHorizontal: 0, overflow: "hidden" },
   content: { flex: 1, minWidth: 0, width: "100%", alignSelf: "stretch", paddingHorizontal: 22 },
-  ambientArtwork: { ...StyleSheet.absoluteFillObject },
+  ambientArtwork: { ...StyleSheet.absoluteFill },
   ambientBlur: { ...StyleSheet.absoluteFill, opacity: 0.92 },
   header: { height: 58, flexDirection: "row", alignItems: "center", justifyContent: "space-between", position: "relative" },
   headerLeading: { flexDirection: "row", alignItems: "center", gap: 10 },
