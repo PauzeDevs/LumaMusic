@@ -14,6 +14,10 @@ internal class LumaBpmDetector(
 ) {
   private val frameSamples = (sampleRate * frameMillis / 1000).coerceAtLeast(1)
   private val energyHistory = ArrayList<Float>()
+  // The PCM callback writes history while the UI polls BPM from the main
+  // thread. Publish immutable snapshots so readers never iterate a mutating
+  // ArrayList (which can otherwise throw after the first few seconds of play).
+  @Volatile private var energySnapshot = FloatArray(0)
   private var accumulated = 0.0
   private var samplesInFrame = 0
 
@@ -36,6 +40,7 @@ internal class LumaBpmDetector(
         energyHistory.add(sqrt(accumulated / samplesInFrame).toFloat())
         val maxFrames = historySeconds * 1000 / frameMillis
         while (energyHistory.size > maxFrames) energyHistory.removeAt(0)
+        energySnapshot = energyHistory.toFloatArray()
         accumulated = 0.0
         samplesInFrame = 0
       }
@@ -44,16 +49,18 @@ internal class LumaBpmDetector(
 
   fun reset() {
     energyHistory.clear()
+    energySnapshot = FloatArray(0)
     accumulated = 0.0
     samplesInFrame = 0
   }
 
   private fun estimate(): Int? {
-    if (energyHistory.size < 80) return null
-    val envelope = FloatArray(energyHistory.size)
-    val mean = energyHistory.average().toFloat()
-    for (i in energyHistory.indices) {
-      envelope[i] = (energyHistory[i] - mean).coerceAtLeast(0f)
+    val history = energySnapshot
+    if (history.size < 80) return null
+    val envelope = FloatArray(history.size)
+    val mean = history.average().toFloat()
+    for (i in history.indices) {
+      envelope[i] = (history[i] - mean).coerceAtLeast(0f)
     }
     val minLag = (60000.0 / 180.0 / frameMillis).toInt()
     val maxLag = (60000.0 / 60.0 / frameMillis).toInt()

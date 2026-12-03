@@ -2,7 +2,9 @@ package dev.pauze.lumamusic.audio
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.fail
 import org.junit.Test
+import java.util.concurrent.atomic.AtomicReference
 
 class LumaBpmDetectorTest {
   @Test
@@ -36,5 +38,34 @@ class LumaBpmDetectorTest {
     assertEquals(120, detector.bpm)
     detector.reset()
     assertNull(detector.bpm)
+  }
+
+  @Test
+  fun bpmPollingIsSafeWhilePcmHistoryIsUpdated() {
+    val detector = LumaBpmDetector(sampleRate = 1000)
+    val failure = AtomicReference<Throwable?>(null)
+    val writer = Thread {
+      try {
+        repeat(500) {
+          detector.accept(FloatArray(1000) { index -> if (index % 500 < 40) 0.9f else 0f }, 1000, 1)
+        }
+      } catch (error: Throwable) {
+        failure.compareAndSet(null, error)
+      }
+    }
+    val reader = Thread {
+      try {
+        repeat(500) { detector.bpm }
+      } catch (error: Throwable) {
+        failure.compareAndSet(null, error)
+      }
+    }
+
+    writer.start()
+    reader.start()
+    writer.join()
+    reader.join()
+
+    failure.get()?.let { fail("Concurrent BPM polling failed: $it") }
   }
 }

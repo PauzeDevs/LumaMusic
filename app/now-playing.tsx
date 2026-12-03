@@ -261,8 +261,8 @@ export default function NowPlayingScreen() {
 }
 
 function createStyles(colors: ThemePalette, isDark: boolean, surfaceStyle: SurfaceStyle, artworkSize: number) { return StyleSheet.create({
-  safe: { flex: 1, width: "100%", minWidth: "100%", alignSelf: "stretch", backgroundColor: colors.background, paddingHorizontal: 0, overflow: "hidden" },
-  content: { flex: 1, minWidth: 0, width: "100%", alignSelf: "stretch", paddingHorizontal: 22 },
+  safe: { ...StyleSheet.absoluteFill, backgroundColor: colors.background, paddingHorizontal: 0, overflow: "hidden" },
+  content: { flex: 1, minWidth: 0, alignSelf: "stretch", paddingHorizontal: 22 },
   ambientArtwork: { ...StyleSheet.absoluteFill },
   ambientBlur: { ...StyleSheet.absoluteFill, opacity: 0.92 },
   header: { height: 58, flexDirection: "row", alignItems: "center", justifyContent: "space-between", position: "relative" },
@@ -274,7 +274,7 @@ function createStyles(colors: ThemePalette, isDark: boolean, surfaceStyle: Surfa
   headerCopy: { position: "absolute", left: 52, right: 52, top: 0, bottom: 0, alignItems: "center", justifyContent: "center", gap: 3 },
   overline: { color: colors.accent, fontSize: 8, fontWeight: "800", letterSpacing: 1.7 },
   headerTitle: { color: colors.muted, fontSize: 12, lineHeight: 16, fontWeight: "600", includeFontPadding: false, textAlign: "center" },
-  main: { flex: 1, minHeight: 0, width: "100%", alignSelf: "stretch", justifyContent: "flex-start", paddingTop: 8, paddingBottom: 12 },
+  main: { flex: 1, minHeight: 0, alignSelf: "stretch", justifyContent: "flex-start", paddingTop: 8, paddingBottom: 12 },
   artFrame: { width: artworkSize, maxWidth: "100%", alignSelf: "center", flexShrink: 0, aspectRatio: 1, borderRadius: 8, overflow: "hidden", backgroundColor: colors.surfaceElevated, marginBottom: 14, borderWidth: 1, borderColor: colors.border, shadowColor: "#000", shadowOpacity: isDark ? 0.28 : 0.10, shadowRadius: 20, shadowOffset: { width: 0, height: 10 }, elevation: 8 },
   artwork: { width: "100%", height: "100%" },
   vinylGrooves: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center" },
