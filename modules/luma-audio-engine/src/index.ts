@@ -16,7 +16,7 @@ type NativeAudioEventMap = {
 
 type NativeAudioEngineModule = {
   getCapabilities(sourceKind: AudioSourceKind): Promise<AudioEngineCapabilities>;
-  setLibraryCatalog(catalog: { likedTracks: Record<string, unknown>[]; recentTracks: Record<string, unknown>[]; playlists: Record<string, unknown>[] }): Promise<void>;
+  setLibraryCatalog(catalog: { likedTracks: Record<string, unknown>[]; recentTracks: Record<string, unknown>[]; localTracks: Record<string, unknown>[]; playlists: Record<string, unknown>[] }): Promise<void>;
   completeMediaItemRequest(trackId: string): Promise<void>;
   getState(): Promise<AudioEngineState>;
   load(track: AudioEngineTrack, startPositionSeconds?: number): Promise<void>;
@@ -40,7 +40,7 @@ const nativeModule = requireOptionalNativeModule<NativeAudioEngineModule>("LumaA
 
 export const isNativeAudioEngineAvailable = Boolean(nativeModule);
 
-export async function setNativeAudioLibraryCatalog(catalog: { likedTracks: Record<string, unknown>[]; recentTracks: Record<string, unknown>[]; playlists: Record<string, unknown>[] }): Promise<void> {
+export async function setNativeAudioLibraryCatalog(catalog: { likedTracks: Record<string, unknown>[]; recentTracks: Record<string, unknown>[]; localTracks: Record<string, unknown>[]; playlists: Record<string, unknown>[] }): Promise<void> {
   if (!nativeModule) return;
   return nativeModule.setLibraryCatalog(catalog);
 }

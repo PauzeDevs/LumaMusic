@@ -12,9 +12,22 @@ import androidx.media3.exoplayer.ExoPlayer
 internal object LumaSharedPlayer {
   @Volatile private var sharedPlayer: ExoPlayer? = null
   @Volatile private var sharedProcessor: LumaPcmAudioProcessor? = null
+  private var serviceAttached = false
+  private var moduleAttached = false
 
   @Synchronized
-  fun getOrCreate(context: Context): ExoPlayer {
+  fun attachService(context: Context): ExoPlayer {
+    serviceAttached = true
+    return getOrCreateLocked(context)
+  }
+
+  @Synchronized
+  fun attachModule(context: Context): ExoPlayer {
+    moduleAttached = true
+    return getOrCreateLocked(context)
+  }
+
+  private fun getOrCreateLocked(context: Context): ExoPlayer {
     sharedPlayer?.let { return it }
     val appContext = context.applicationContext
     val processor = LumaPcmAudioProcessor()
@@ -45,7 +58,19 @@ internal object LumaSharedPlayer {
   }
 
   @Synchronized
-  fun release() {
+  fun detachService() {
+    serviceAttached = false
+    releaseIfUnused()
+  }
+
+  @Synchronized
+  fun detachModule() {
+    moduleAttached = false
+    releaseIfUnused()
+  }
+
+  private fun releaseIfUnused() {
+    if (serviceAttached || moduleAttached) return
     sharedPlayer?.release()
     sharedPlayer = null
     sharedProcessor = null

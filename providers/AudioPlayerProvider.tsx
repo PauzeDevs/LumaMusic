@@ -117,6 +117,7 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
   const localSourceSequence = useRef(0);
   const pendingResumePositionRef = useRef<number | null>(null);
   const playbackRequestSequence = useRef(0);
+  const androidAutoSessionActive = useRef(false);
   const handledFinishedState = useRef(false);
   const fetchingAutoplayQueue = useRef(false);
   const automaticRecovery = useRef<{ trackId: string | null; attempts: number }>({ trackId: null, attempts: 0 });
@@ -215,6 +216,11 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
       if (nextState !== "active") return;
       const latest = usePlayerStore.getState();
       if (!latest.isPlaying || (!isExternalTrack(latest.currentTrack) && !isLocalTrack(latest.currentTrack))) return;
+
+      if (nativePlaybackActive.current) {
+        void playNativeAudio();
+        return;
+      }
 
       // Android may leave the custom AudioContext suspended after another app
       // takes foreground. Resume only when the store still considers playback
@@ -457,7 +463,8 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
     graphRef.current = null;
   }, []);
 
-  const playTrack = useCallback(async (track: MusicTrack, nextQueue?: MusicTrack[], queueIndex?: number, resumePosition?: number, forceStreamRefresh = false) => {
+  const playTrack = useCallback(async (track: MusicTrack, nextQueue?: MusicTrack[], queueIndex?: number, resumePosition?: number, forceStreamRefresh = false, androidAutoRequest = false) => {
+    if (androidAutoRequest) androidAutoSessionActive.current = true;
     pendingResumePositionRef.current = Number.isFinite(resumePosition) && resumePosition !== undefined && resumePosition > 0 ? resumePosition : null;
     if (!isExternalTrack(track) && !isLocalTrack(track)) throw new Error("This track has no supported playback source.");
     const requestId = ++playbackRequestSequence.current;
@@ -634,6 +641,42 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
     }
 
     if (isLocalTrack(track)) {
+      if (useNativeExternalPlayback && androidAutoSessionActive.current) {
+        setLocalSource(null);
+        usePlayerStore.getState().setPlaybackStatus({ isPlaying: false, isBuffering: true, playbackPosition: 0, playbackDuration: Math.max(0, track.durationMs / 1000), playbackError: null });
+        try {
+          await loadNativeAudioTrack({
+            id: track.id,
+            uri: track.localUri,
+            title: track.title,
+            artist: track.artist,
+            ...(track.artwork ? { artworkUri: track.artwork } : {}),
+            durationSeconds: Math.max(0, track.durationMs / 1000),
+            sourceKind: "local"
+          });
+          if (requestId !== playbackRequestSequence.current) return;
+          await setNativeAudioLab({
+            enabled: equalizerEnabled,
+            equalizerDb: [equalizerBands[0] ?? 0, equalizerBands[1] ?? 0, equalizerBands[2] ?? 0, equalizerBands[3] ?? 0, equalizerBands[4] ?? 0] as [number, number, number, number, number],
+            preampDb,
+            limiterEnabled,
+            reverbPreset,
+            spatialBalance
+          }).catch(() => undefined);
+          await setNativeAudioPlaybackRate(playbackRate).catch(() => undefined);
+          nativePlaybackActive.current = true;
+          nativeEndedHandled.current = false;
+          await playNativeAudio();
+          return;
+        } catch (error) {
+          nativePlaybackActive.current = false;
+          if (requestId !== playbackRequestSequence.current) return;
+          const message = error instanceof Error ? error.message : "Could not play this local track in Android Auto.";
+          usePlayerStore.getState().setPlaybackStatus({ isPlaying: false, isBuffering: false, playbackPosition: 0, playbackDuration: Math.max(0, track.durationMs / 1000), playbackError: message });
+          setPlaybackError(message);
+          throw error;
+        }
+      }
       player.pause();
       ensureAudioContext();
       setLocalSource({ uri: track.localUri, instance: ++localSourceSequence.current });
@@ -644,10 +687,15 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
     throw new Error("This track has no supported playback source.");
   }, [disconnectGraph, ensureAudioContext, player, setPlaybackError, equalizerEnabled, equalizerBands, preampDb, limiterEnabled, reverbPreset, spatialBalance, playbackRate]);
 
-  const playTrackSafely = useCallback(async (track: MusicTrack, queue: MusicTrack[], queueIndex?: number, resumePosition?: number, forceStreamRefresh = false) => {
-    try { await playTrack(track, queue, queueIndex, resumePosition, forceStreamRefresh); }
+  const playTrackSafely = useCallback(async (track: MusicTrack, queue: MusicTrack[], queueIndex?: number, resumePosition?: number, forceStreamRefresh = false, androidAutoRequest = false) => {
+    try { await playTrack(track, queue, queueIndex, resumePosition, forceStreamRefresh, androidAutoRequest); }
     catch (error) { setPlaybackError(error instanceof Error ? error.message : "Unable to open this track."); }
   }, [playTrack, setPlaybackError]);
+
+  const playTrackFromApp = useCallback((track: MusicTrack, queue?: MusicTrack[], queueIndex?: number) => {
+    androidAutoSessionActive.current = false;
+    return playTrack(track, queue, queueIndex);
+  }, [playTrack]);
 
   useEffect(() => {
     const track = currentTrack;
@@ -671,18 +719,21 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
       title: track.title,
       artist: track.artist,
       artwork: track.artwork,
-      durationMs: track.durationMs
+      durationMs: track.durationMs,
+      source: track.source,
+      ...(isLocalTrack(track) ? { localUri: track.localUri } : {})
     });
     const syncCatalog = () => {
       const library = useLibraryStore.getState();
       void setNativeAudioLibraryCatalog({
-        likedTracks: library.likedTracks.filter(isExternalTrack).map(toCatalogTrack),
-        recentTracks: library.recentTracks.filter(isExternalTrack).map(toCatalogTrack),
+        likedTracks: library.likedTracks.filter((track) => isExternalTrack(track) || isLocalTrack(track)).map(toCatalogTrack),
+        recentTracks: library.recentTracks.filter((track) => isExternalTrack(track) || isLocalTrack(track)).map(toCatalogTrack),
+        localTracks: library.localTracks.filter(isLocalTrack).map(toCatalogTrack),
         playlists: library.playlists.map((playlist) => ({
           id: playlist.id,
           name: playlist.name,
           coverUri: playlist.coverUri ?? "",
-          tracks: playlist.tracks.filter(isExternalTrack).map(toCatalogTrack)
+          tracks: playlist.tracks.filter((track) => isExternalTrack(track) || isLocalTrack(track)).map(toCatalogTrack)
         }))
       }).catch(() => undefined);
     };
@@ -693,7 +744,12 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
       const library = useLibraryStore.getState();
       const playerState = usePlayerStore.getState();
       const playlist = library.playlists.find((item) => item.tracks.some((track) => track.id === trackId));
-      const queue = playlist?.tracks.filter(isExternalTrack) ?? playerState.queue.filter(isExternalTrack);
+      const isAutoPlayable = (track: MusicTrack) => isExternalTrack(track) || isLocalTrack(track);
+      const collection = playlist?.tracks ??
+        (library.localTracks.some((track) => track.id === trackId) ? library.localTracks :
+          library.likedTracks.some((track) => track.id === trackId) ? library.likedTracks :
+            library.recentTracks.some((track) => track.id === trackId) ? library.recentTracks : playerState.queue);
+      const queue = collection.filter(isAutoPlayable);
       const candidates = [
         ...queue,
         ...library.likedTracks,
@@ -701,11 +757,11 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
         ...library.localTracks,
         ...library.playlists.flatMap((item) => item.tracks)
       ];
-      const track = candidates.find((item) => item.id === trackId && isExternalTrack(item));
+      const track = candidates.find((item) => item.id === trackId && isAutoPlayable(item));
       if (!track) return;
       const selectedQueue = queue.some((item) => item.id === trackId) ? queue : [track];
       const queueIndex = Math.max(0, selectedQueue.findIndex((item) => item.id === trackId));
-      void playTrack(track, selectedQueue, queueIndex)
+      void playTrack(track, selectedQueue, queueIndex, undefined, false, true)
         .then(() => completeNativeAudioMediaItemRequest(track.id))
         .catch(() => undefined);
     });
@@ -718,7 +774,7 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
 
   const togglePlayback = useCallback(() => {
     const state = usePlayerStore.getState();
-    if (isExternalTrack(state.currentTrack)) {
+    if (isExternalTrack(state.currentTrack) || (nativePlaybackActive.current && androidAutoSessionActive.current && isLocalTrack(state.currentTrack))) {
       if (nativePlaybackActive.current) {
         if (state.isPlaying) void pauseNativeAudio();
         else if (state.playbackError) {
@@ -983,7 +1039,8 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
     const subscription = addNativeAudioStateListener((nativeState) => {
       const latest = usePlayerStore.getState();
       const track = latest.currentTrack;
-      if (!nativePlaybackActive.current || !isExternalTrack(track) || nativeState.trackId !== track.id) return;
+      const autoLocalTrack = androidAutoSessionActive.current && isLocalTrack(track);
+      if (!nativePlaybackActive.current || (!isExternalTrack(track) && !autoLocalTrack) || nativeState.trackId !== track.id) return;
 
       const duration = nativeState.durationSeconds > 0
         ? nativeState.durationSeconds
@@ -1174,9 +1231,9 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
   }, [status.didJustFinish, playNext, player, setSleepTimerMinutesState]);
 
   const value = useMemo<AudioEngineValue>(() => ({
-    playTrack, togglePlayback, playNext, playPrevious, seekTo, setPlaybackRate, setSleepTimer,
+    playTrack: playTrackFromApp, togglePlayback, playNext, playPrevious, seekTo, setPlaybackRate, setSleepTimer,
     toggleShuffle: toggleShuffleState, cycleRepeat: cycleRepeatState
-  }), [playTrack, togglePlayback, playNext, playPrevious, seekTo, setPlaybackRate, setSleepTimer, toggleShuffleState, cycleRepeatState]);
+  }), [playTrackFromApp, togglePlayback, playNext, playPrevious, seekTo, setPlaybackRate, setSleepTimer, toggleShuffleState, cycleRepeatState]);
 
   return (
     <AudioEngineContext.Provider value={value}>

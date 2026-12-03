@@ -1,6 +1,7 @@
 package dev.pauze.lumamusic.audio
 
 import android.net.Uri
+import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import androidx.media3.common.MediaItem
@@ -18,6 +19,8 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import org.json.JSONArray
+import org.json.JSONObject
 
 /** Exposes the app's shared ExoPlayer and local library through Android Auto. */
 @UnstableApi
@@ -26,7 +29,9 @@ class LumaMediaLibraryService : MediaLibraryService() {
 
   override fun onCreate() {
     super.onCreate()
-    val sharedPlayer = LumaSharedPlayer.getOrCreate(applicationContext)
+    setApplicationContext(applicationContext)
+    restoreCatalog(applicationContext)
+    val sharedPlayer = LumaSharedPlayer.attachService(applicationContext)
     librarySession = MediaLibrarySession.Builder(this, sessionPlayer(sharedPlayer), LibraryCallback()).build()
     activeSession = librarySession
   }
@@ -40,7 +45,7 @@ class LumaMediaLibraryService : MediaLibraryService() {
     activeSession = null
     pendingTrackRequests.values.forEach { it.cancel(false) }
     pendingTrackRequests.clear()
-    LumaSharedPlayer.release()
+    LumaSharedPlayer.detachService()
     super.onDestroy()
   }
 
@@ -48,11 +53,15 @@ class LumaMediaLibraryService : MediaLibraryService() {
     private const val ROOT_ID = "lumamusic_root"
     private const val LIKED_ID = "category:liked"
     private const val RECENT_ID = "category:recent"
+    private const val LOCAL_ID = "category:local"
     private const val PLAYLISTS_ID = "category:playlists"
+    private const val CATALOG_PREFERENCES = "lumamusic-android-auto"
+    private const val CATALOG_KEY = "library-catalog-v1"
     private val requestHandler = Handler(Looper.getMainLooper())
     private val pendingTrackRequests = ConcurrentHashMap<String, SettableFuture<MutableList<MediaItem>>>()
 
     @Volatile private var activeSession: MediaLibrarySession? = null
+    @Volatile private var appContext: Context? = null
     @Volatile private var catalog: Map<String, Any?> = emptyMap()
     @Volatile private var trackRequestListener: ((String) -> Unit)? = null
     @Volatile private var transportControlListener: ((Boolean) -> Unit)? = null
@@ -61,12 +70,18 @@ class LumaMediaLibraryService : MediaLibraryService() {
       transportControlListener = listener
     }
 
-    fun requestTransportControl(next: Boolean) {
-      transportControlListener?.invoke(next)
+    fun requestTransportControl(next: Boolean): Boolean {
+      val listener = transportControlListener ?: return false
+      listener.invoke(next)
+      return true
     }
 
     fun updatePlayer(player: androidx.media3.common.Player) {
       activeSession?.setPlayer(sessionPlayer(player))
+    }
+
+    fun setApplicationContext(context: Context) {
+      appContext = context.applicationContext
     }
 
     private fun sessionPlayer(delegate: androidx.media3.common.Player): androidx.media3.common.Player =
@@ -87,27 +102,54 @@ class LumaMediaLibraryService : MediaLibraryService() {
             .add(androidx.media3.common.Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
             .build()
 
-        override fun hasNextMediaItem(): Boolean = true
-        override fun hasPreviousMediaItem(): Boolean = true
+        override fun hasNextMediaItem(): Boolean = transportControlListener != null || super.hasNextMediaItem()
+        override fun hasPreviousMediaItem(): Boolean = transportControlListener != null || super.hasPreviousMediaItem()
 
-        override fun seekToNext() = requestTransportControl(true)
-        override fun seekToNextMediaItem() = requestTransportControl(true)
-        override fun seekToPrevious() = requestTransportControl(false)
-        override fun seekToPreviousMediaItem() = requestTransportControl(false)
+        override fun seekToNext() { if (!requestTransportControl(true)) super.seekToNext() }
+        override fun seekToNextMediaItem() { if (!requestTransportControl(true)) super.seekToNextMediaItem() }
+        override fun seekToPrevious() { if (!requestTransportControl(false)) super.seekToPrevious() }
+        override fun seekToPreviousMediaItem() { if (!requestTransportControl(false)) super.seekToPreviousMediaItem() }
       }
 
-    fun updateCatalog(value: Map<String, Any?>) {
+    fun updateCatalog(value: Map<String, Any?>, context: Context? = null) {
       catalog = value
+      try {
+        JSONObject(value).toString().also { serialized ->
+          val storageContext = context?.applicationContext ?: appContext
+          storageContext?.getSharedPreferences(CATALOG_PREFERENCES, Context.MODE_PRIVATE)
+            ?.edit()?.putString(CATALOG_KEY, serialized)?.apply()
+        }
+      } catch (_: Exception) {
+        // Keep the in-memory catalog available if a future metadata field is not JSON-compatible.
+      }
       activeSession?.let { session ->
-        session.notifyChildrenChanged(ROOT_ID, 3, null)
+        session.notifyChildrenChanged(ROOT_ID, 4, null)
         session.notifyChildrenChanged(LIKED_ID, trackList("likedTracks").size, null)
         session.notifyChildrenChanged(RECENT_ID, trackList("recentTracks").size, null)
+        session.notifyChildrenChanged(LOCAL_ID, trackList("localTracks").size, null)
         session.notifyChildrenChanged(PLAYLISTS_ID, playlistList().size, null)
         playlistList().forEach { playlist ->
           val id = playlist["id"] as? String ?: return@forEach
           session.notifyChildrenChanged("playlist:$id", (playlist["tracks"] as? List<*>)?.size ?: 0, null)
         }
       }
+    }
+
+    private fun restoreCatalog(context: Context) {
+      val serialized = context.getSharedPreferences(CATALOG_PREFERENCES, Context.MODE_PRIVATE)
+        .getString(CATALOG_KEY, null) ?: return
+      catalog = try {
+        jsonValue(JSONObject(serialized)) as? Map<String, Any?> ?: emptyMap()
+      } catch (_: Exception) {
+        emptyMap()
+      }
+    }
+
+    private fun jsonValue(value: Any?): Any? = when (value) {
+      JSONObject.NULL -> null
+      is JSONObject -> value.keys().asSequence().associateWith { key -> jsonValue(value.opt(key)) }
+      is JSONArray -> (0 until value.length()).map { index -> jsonValue(value.opt(index)) }
+      else -> value
     }
 
     fun setTrackRequestListener(listener: ((String) -> Unit)?) {
@@ -179,10 +221,12 @@ class LumaMediaLibraryService : MediaLibraryService() {
         ROOT_ID -> listOf(
           categoryItem(LIKED_ID, "Liked Songs"),
           categoryItem(RECENT_ID, "Recently Played"),
+          categoryItem(LOCAL_ID, "On this device"),
           categoryItem(PLAYLISTS_ID, "Playlists")
         )
         LIKED_ID -> trackList("likedTracks").mapNotNull { trackItem(it) }
         RECENT_ID -> trackList("recentTracks").mapNotNull { trackItem(it) }
+        LOCAL_ID -> trackList("localTracks").mapNotNull { trackItem(it) }
         PLAYLISTS_ID -> playlistList().mapNotNull { playlist ->
           val id = playlist["id"] as? String ?: return@mapNotNull null
           MediaItem.Builder().setMediaId("playlist:$id").setMediaMetadata(
@@ -205,8 +249,10 @@ class LumaMediaLibraryService : MediaLibraryService() {
             }
         } else emptyList()
       }
-      val start = (page * pageSize).coerceAtLeast(0).coerceAtMost(children.size)
-      val end = (start + pageSize).coerceAtMost(children.size)
+      val start = (page.coerceAtLeast(0).toLong() * pageSize.coerceAtLeast(0).toLong())
+        .coerceAtMost(children.size.toLong()).toInt()
+      val end = (start.toLong() + pageSize.coerceAtLeast(0).toLong())
+        .coerceAtMost(children.size.toLong()).toInt()
       val pageItems = ImmutableList.copyOf(children.subList(start, end))
       return Futures.immediateFuture(LibraryResult.ofItemList(pageItems, params))
     }
@@ -223,10 +269,30 @@ class LumaMediaLibraryService : MediaLibraryService() {
         return Futures.immediateFailedFuture(IllegalArgumentException("Unknown LumaMusic media item."))
       }
 
+      val listener = trackRequestListener
+      if (listener == null) {
+        val localTrack = (trackList("localTracks") + trackList("likedTracks") + trackList("recentTracks") +
+          playlistList().flatMap { (it["tracks"] as? List<*>)?.mapNotNull { item -> item as? Map<String, Any?> }.orEmpty() })
+          .firstOrNull { it["id"] == trackId && it["source"] == "local" }
+        val localUri = localTrack?.get("localUri") as? String
+        if (localTrack != null && !localUri.isNullOrBlank()) {
+          val playableItem = MediaItem.Builder().setMediaId(trackId).setUri(Uri.parse(localUri)).setMediaMetadata(
+            MediaMetadata.Builder()
+              .setTitle(localTrack["title"] as? String ?: "Unknown track")
+              .setArtist(localTrack["artist"] as? String ?: "On this device")
+              .setIsBrowsable(false)
+              .setIsPlayable(true)
+              .build()
+          ).build()
+          return Futures.immediateFuture(mutableListOf(playableItem))
+        }
+        return Futures.immediateFailedFuture(IllegalStateException("Open LumaMusic on your phone once to start streaming music in Android Auto."))
+      }
+
       pendingTrackRequests.remove(trackId)?.cancel(false)
       val future = SettableFuture.create<MutableList<MediaItem>>()
       pendingTrackRequests[trackId] = future
-      trackRequestListener?.invoke(trackId)
+      listener.invoke(trackId)
       requestHandler.postAtTime({
         if (pendingTrackRequests.remove(trackId, future)) {
           future.setException(IllegalStateException("LumaMusic could not resolve this track in time."))

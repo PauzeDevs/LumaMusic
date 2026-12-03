@@ -101,7 +101,7 @@ class LumaAudioEngineModule : Module() {
       }
       handler.post {
         if (released.get()) return@post
-        player = LumaSharedPlayer.getOrCreate(context).also { sharedPlayer ->
+        player = LumaSharedPlayer.attachModule(context).also { sharedPlayer ->
           pcmProcessor = LumaSharedPlayer.processor()
           sharedPlayerListener?.let(sharedPlayer::removeListener)
           sharedPlayerListener = object : Player.Listener {
@@ -118,7 +118,9 @@ class LumaAudioEngineModule : Module() {
 
     AsyncFunction("setLibraryCatalog") { catalog: Map<String, Any?>, promise: Promise ->
       runOnMain(promise) {
-        LumaMediaLibraryService.updateCatalog(catalog)
+        val context = appContext.reactContext?.applicationContext
+          ?: throw IllegalStateException("React context is not available.")
+        LumaMediaLibraryService.updateCatalog(catalog, context)
         null
       }
     }
@@ -492,5 +494,6 @@ class LumaAudioEngineModule : Module() {
     sharedPlayerListener = null
     player = null
     pcmProcessor = null
+    LumaSharedPlayer.detachModule()
   }
 }
