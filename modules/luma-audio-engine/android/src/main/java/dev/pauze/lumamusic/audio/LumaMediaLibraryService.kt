@@ -301,13 +301,13 @@ class LumaMediaLibraryService : MediaLibraryService() {
         previous.future.cancel(false)
       }
       val future = SettableFuture.create<MutableList<MediaItem>>()
-      lateinit var pendingRequest: PendingTrackRequest
       val timeout = Runnable {
-        if (pendingTrackRequests.remove(trackId, pendingRequest)) {
+        val pending = pendingTrackRequests[trackId]
+        if (pending != null && pending.future === future && pendingTrackRequests.remove(trackId, pending)) {
           future.setException(IllegalStateException("LumaMusic could not resolve this track in time."))
         }
       }
-      pendingRequest = PendingTrackRequest(future, timeout)
+      val pendingRequest = PendingTrackRequest(future, timeout)
       pendingTrackRequests[trackId] = pendingRequest
       requestHandler.postDelayed(timeout, 45_000L)
 
