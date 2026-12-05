@@ -1,10 +1,7 @@
 name: LumaMusic Android Test APK
 
 on:
-  # Every master update gets a fresh artifact-only test build.
-  push:
-    branches:
-      - master
+  # APK builds are manual only; master pushes run code checks.
   workflow_dispatch:
 
 permissions:
