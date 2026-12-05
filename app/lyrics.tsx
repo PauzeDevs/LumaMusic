@@ -5,12 +5,13 @@ import { ActivityIndicator, Alert, Animated, Easing, Linking, Pressable, ScrollV
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Artwork } from "../components/Artwork";
 import { PageEntrance } from "../components/PageEntrance";
-import { getLyrics, type LyricsState } from "../services/lyrics";
+import { getLyrics, getLyricSeekPosition, type LyricsState } from "../services/lyrics";
 import { translateLyricLines } from "../services/lyricsTranslation";
 import { usePlayerStore } from "../store/player";
 import type { ThemePalette } from "../theme/colors";
 import { useTheme } from "../theme/useTheme";
 import { usePreferencesStore } from "../store/preferences";
+import { useAudioEngine } from "../providers/AudioPlayerProvider";
 
 export default function LyricsScreen() {
   const { colors, blurTint } = useTheme();
@@ -21,6 +22,7 @@ export default function LyricsScreen() {
   const lyricsSyncOffsetMs = usePreferencesStore((state) => state.lyricsSyncOffsetMs);
   const setLyricsSyncOffsetMs = usePreferencesStore((state) => state.setLyricsSyncOffsetMs);
   const track = usePlayerStore((state) => state.currentTrack);
+  const { seekTo } = useAudioEngine();
   const position = usePlayerStore((state) => state.playbackPosition);
   const adjustedPosition = position - lyricsSyncOffsetMs / 1000;
   const isPlaying = usePlayerStore((state) => state.isPlaying);
@@ -176,12 +178,24 @@ export default function LyricsScreen() {
         {lyrics.status === "available" ? <>
           <ScrollView ref={scrollRef} contentContainerStyle={styles.lyricList} showsVerticalScrollIndicator={false}>
             <View style={styles.topFadeSpace} />
-            {lyrics.lines.map((line, index) => <Animated.Text key={`${line.time ?? "plain"}-${index}`} onLayout={(event) => { lineOffsets.current[index] = event.nativeEvent.layout.y; }} style={[styles.lyricLine, index === activeIndex ? [styles.activeLine, activeLineStyle] : null, activeIndex >= 0 && index < activeIndex ? styles.pastLine : null]}>{line.words?.length ? line.words.map((word, wordIndex) => <Text key={`${word.time}-${wordIndex}`} style={index === activeIndex && wordIndex === activeWordIndex ? styles.activeWord : undefined}>{word.text}</Text>) : line.text}{translatedLines?.[index] ? <Text style={styles.translatedLine}>{translatedLines[index]}</Text> : null}</Animated.Text>)}
+            {lyrics.lines.map((line, index) => {
+              const seekPosition = getLyricSeekPosition(line.time, lyricsSyncOffsetMs);
+              return <Animated.Text
+                key={`${line.time ?? "plain"}-${index}`}
+                onLayout={(event) => { lineOffsets.current[index] = event.nativeEvent.layout.y; }}
+                onPress={seekPosition === null ? undefined : () => { void seekTo(seekPosition); }}
+                accessibilityRole={seekPosition === null ? undefined : "button"}
+                accessibilityLabel={seekPosition === null ? undefined : `Seek to lyric: ${line.text}`}
+                accessibilityHint={seekPosition === null ? undefined : "Jumps playback to this line"}
+                style={[styles.lyricLine, index === activeIndex ? [styles.activeLine, activeLineStyle] : null, activeIndex >= 0 && index < activeIndex ? styles.pastLine : null]}
+              >{line.words?.length ? line.words.map((word, wordIndex) => <Text key={`${word.time}-${wordIndex}`} style={index === activeIndex && wordIndex === activeWordIndex ? styles.activeWord : undefined}>{word.text}</Text>) : line.text}{translatedLines?.[index] ? <Text style={styles.translatedLine}>{translatedLines[index]}</Text> : null}</Animated.Text>;
+            })}
             {translationError ? <Text style={styles.translationNotice}>Translation unavailable. Try again later.</Text> : null}
             {translationLanguage && !translatedLines && !translationError ? <Text style={styles.translationNotice}>Translating lyrics…</Text> : null}
             <View style={styles.bottomFadeSpace} />
           </ScrollView>
           <View style={styles.providerFooter}>
+            {isSynced ? <Text style={styles.providerText}>Tap a synced line to jump to that part</Text> : null}
             {isSynced ? <View style={styles.syncControlRow}>
               <Text style={styles.syncCaption}>SYNC OFFSET</Text>
               <View style={styles.syncControls}>

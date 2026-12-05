@@ -4,6 +4,13 @@ import { LUMA_EXTENSION_API_VERSION, type LumaExtensionManifest } from "./extens
 
 export type LyricWord = { time: number; text: string };
 export type LyricLine = { time: number | null; text: string; words?: LyricWord[] };
+
+/** Converts a displayed lyric timestamp into the actual playback position. */
+export function getLyricSeekPosition(lineTime: number | null, syncOffsetMs: number): number | null {
+  if (lineTime === null || !Number.isFinite(lineTime)) return null;
+  const offsetSeconds = Number.isFinite(syncOffsetMs) ? syncOffsetMs / 1000 : 0;
+  return Math.max(0, lineTime + offsetSeconds);
+}
 export type LyricsState =
   | { status: "unconfigured" | "loading" | "not_found" | "restricted" | "error" }
   | { status: "available"; lines: LyricLine[]; provider: string; copyright?: string; attribution?: { text: string; url?: string } };
