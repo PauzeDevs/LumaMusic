@@ -18,7 +18,6 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.TimeUnit
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -43,8 +42,12 @@ class LumaMediaLibraryService : MediaLibraryService() {
     librarySession?.release()
     librarySession = null
     activeSession = null
-    pendingTrackRequests.values.forEach { it.cancel(false) }
-    pendingTrackRequests.clear()
+    pendingTrackRequests.entries.toList().forEach { (trackId, request) ->
+      if (pendingTrackRequests.remove(trackId, request)) {
+        requestHandler.removeCallbacks(request.timeout)
+        request.future.cancel(false)
+      }
+    }
     LumaSharedPlayer.detachService()
     super.onDestroy()
   }
@@ -58,7 +61,11 @@ class LumaMediaLibraryService : MediaLibraryService() {
     private const val CATALOG_PREFERENCES = "lumamusic-android-auto"
     private const val CATALOG_KEY = "library-catalog-v1"
     private val requestHandler = Handler(Looper.getMainLooper())
-    private val pendingTrackRequests = ConcurrentHashMap<String, SettableFuture<MutableList<MediaItem>>>()
+    private data class PendingTrackRequest(
+      val future: SettableFuture<MutableList<MediaItem>>,
+      val timeout: Runnable
+    )
+    private val pendingTrackRequests = ConcurrentHashMap<String, PendingTrackRequest>()
 
     @Volatile private var activeSession: MediaLibrarySession? = null
     @Volatile private var appContext: Context? = null
@@ -158,8 +165,8 @@ class LumaMediaLibraryService : MediaLibraryService() {
 
     fun completeTrackRequest(trackId: String, mediaItem: MediaItem): Boolean {
       val pending = pendingTrackRequests.remove(trackId) ?: return false
-      requestHandler.removeCallbacksAndMessages(trackId)
-      return pending.set(mutableListOf(mediaItem))
+      requestHandler.removeCallbacks(pending.timeout)
+      return pending.future.set(mutableListOf(mediaItem))
     }
 
     private fun trackList(key: String): List<Map<String, Any?>> =
@@ -289,15 +296,37 @@ class LumaMediaLibraryService : MediaLibraryService() {
         return Futures.immediateFailedFuture(IllegalStateException("Open LumaMusic on your phone once to start streaming music in Android Auto."))
       }
 
-      pendingTrackRequests.remove(trackId)?.cancel(false)
+      pendingTrackRequests.remove(trackId)?.let { previous ->
+        requestHandler.removeCallbacks(previous.timeout)
+        previous.future.cancel(false)
+      }
       val future = SettableFuture.create<MutableList<MediaItem>>()
-      pendingTrackRequests[trackId] = future
-      listener.invoke(trackId)
-      requestHandler.postAtTime({
-        if (pendingTrackRequests.remove(trackId, future)) {
+      lateinit var pendingRequest: PendingTrackRequest
+      val timeout = Runnable {
+        if (pendingTrackRequests.remove(trackId, pendingRequest)) {
           future.setException(IllegalStateException("LumaMusic could not resolve this track in time."))
         }
-      }, trackId, android.os.SystemClock.uptimeMillis() + TimeUnit.SECONDS.toMillis(45))
+      }
+      pendingRequest = PendingTrackRequest(future, timeout)
+      pendingTrackRequests[trackId] = pendingRequest
+      requestHandler.postDelayed(timeout, 45_000L)
+
+      // Media-library callbacks may arrive off the UI thread. Dispatch the
+      // React Native event on the main looper and ignore requests already
+      // completed, replaced, or cancelled before the event is delivered.
+      requestHandler.post {
+        if (pendingTrackRequests[trackId] !== pendingRequest) return@post
+        try {
+          listener.invoke(trackId)
+        } catch (error: Exception) {
+          if (pendingTrackRequests.remove(trackId, pendingRequest)) {
+            requestHandler.removeCallbacks(timeout)
+            future.setException(
+              IllegalStateException("LumaMusic could not request this track from the app.", error)
+            )
+          }
+        }
+      }
       @Suppress("UNCHECKED_CAST")
       return future
     }
