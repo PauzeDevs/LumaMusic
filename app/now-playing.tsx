@@ -63,6 +63,7 @@ export default function NowPlayingScreen() {
   const [stylePickerVisible, setStylePickerVisible] = useState(false);
   const [sleepTimerVisible, setSleepTimerVisible] = useState(false);
   const [previousArtwork, setPreviousArtwork] = useState<string | null>(null);
+  const previousTrackArtwork = useRef<string | null>(null);
   const artworkCrossfade = useRef(new Animated.Value(1)).current;
   const artworkEntranceY = useRef(new Animated.Value(0)).current;
   const vinylRotation = useRef(new Animated.Value(0)).current;
@@ -81,14 +82,19 @@ export default function NowPlayingScreen() {
   }, [playerStyle, isPlaying, motionStyle, vinylRotation]);
   useEffect(() => {
     setArtworkFailed(false);
-    if (!track?.artwork) return;
+    const outgoingArtwork = previousTrackArtwork.current;
+    previousTrackArtwork.current = track?.artwork ?? null;
+    if (!track?.artwork) {
+      setPreviousArtwork(null);
+      return;
+    }
     if (motionStyle === "off") {
       setPreviousArtwork(null);
       artworkCrossfade.stopAnimation();
       artworkCrossfade.setValue(1);
       return;
     }
-    setPreviousArtwork((current) => current && current !== track.artwork ? current : null);
+    setPreviousArtwork(outgoingArtwork && outgoingArtwork !== track.artwork ? outgoingArtwork : null);
     artworkCrossfade.stopAnimation();
     artworkEntranceY.stopAnimation();
     // Artwork enters from above with a restrained settle. Its measured size

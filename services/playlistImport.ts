@@ -40,7 +40,7 @@ function parseDelimited(input: string, delimiter: string): string[][] {
     if (!quoted && (char === "\n" || char === "\r") && rows.length >= 500) break;
   }
 
-  if (quoted) return [];
+  if (quoted) throw new Error("This CSV has an unfinished quoted field. Check the export and try again.");
   row.push(cell.trim());
   if (row.some((value) => value.length > 0)) rows.push(row);
   return rows;
