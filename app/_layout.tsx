@@ -25,7 +25,6 @@ function ThemedNavigator() {
       <Stack.Screen name="(tabs)" options={{ animation: screenAnimation("fade"), animationDuration: transitionDuration }} />
       <Stack.Screen name="notifications" options={{ presentation: "card", animation: screenAnimation("slide_from_right"), animationDuration: transitionDuration }} />
       <Stack.Screen name="privacy" options={{ presentation: "card", animation: screenAnimation("slide_from_right"), animationDuration: transitionDuration }} />
-      <Stack.Screen name="account" options={{ presentation: "card", animation: screenAnimation("slide_from_right"), animationDuration: transitionDuration }} />
       <Stack.Screen name="appearance" options={{ presentation: "card", animation: screenAnimation("slide_from_right"), animationDuration: transitionDuration }} />
       <Stack.Screen name="modules" options={{ presentation: "card", animation: screenAnimation("slide_from_right"), animationDuration: transitionDuration }} />
       <Stack.Screen name="now-playing" options={{ presentation: "fullScreenModal", animation: screenAnimation("slide_from_bottom"), animationDuration: transitionDuration, contentStyle: { flex: 1, alignSelf: "stretch", backgroundColor: colors.background } }} />

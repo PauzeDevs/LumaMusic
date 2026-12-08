@@ -17,7 +17,7 @@ export default function PrivacyScreen() {
 
   const confirmClearLibrary = () => Alert.alert(
     "Clear this device's library?",
-    "This permanently removes LumaMusic data from this device:\n\n• Liked tracks and playlists\n• Recent listening history\n• Listening statistics and play counts\n• Imported local-track entries\n\nThis does not delete audio files from your device or remove a Google Drive backup. This action cannot be undone.",
+    "This permanently removes LumaMusic data from this device:\n\n• Liked tracks and playlists\n• Recent listening history\n• Listening statistics and play counts\n• Imported local-track entries\n\nThis does not delete audio files from your device. This action cannot be undone.",
     [
       { text: "Keep my library", style: "cancel" },
       { text: "Clear library and stats", style: "destructive", onPress: () => {
@@ -41,7 +41,7 @@ export default function PrivacyScreen() {
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.heroIcon}><Ionicons name="shield-checkmark-outline" size={30} color={colors.accent} /></View>
         <Text style={styles.heroTitle}>Your listening data stays yours.</Text>
-        <Text style={styles.copy}>Review what LumaMusic keeps on this device and manage your library or cloud backup separately.</Text>
+        <Text style={styles.copy}>Review what LumaMusic keeps on this device and manage your local library.</Text>
 
         <Text style={styles.sectionTitle}>ON THIS DEVICE</Text>
         <GlassSurface style={styles.panel} contentStyle={styles.dataPanel}>
@@ -54,16 +54,6 @@ export default function PrivacyScreen() {
           <Ionicons name="information-circle-outline" size={17} color={colors.accent} />
           <Text style={styles.noteText}>Your library is stored locally by LumaMusic. Imported track entries are references to audio files; clearing the library does not erase those files.</Text>
         </View>
-
-        <Text style={styles.sectionTitle}>CLOUD BACKUP</Text>
-        <Pressable onPress={() => router.push("/account")} style={styles.actionRow}>
-          <View style={styles.actionIcon}><Ionicons name="cloud-outline" size={19} color={colors.accent} /></View>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.actionTitle}>Google Drive backup</Text>
-            <Text style={styles.actionSub}>Review your connected account and backup controls</Text>
-          </View>
-          <Ionicons name="chevron-forward" size={17} color={colors.subtle} />
-        </Pressable>
 
         <Text style={styles.sectionTitle}>DATA MANAGEMENT</Text>
         <Pressable onPress={confirmClearLibrary} style={styles.dangerRow}>

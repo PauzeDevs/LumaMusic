@@ -1,7 +1,7 @@
 import { Ionicons } from "@react-native-vector-icons/ionicons/static";
 import { router } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Animated, Easing, Image, Modal, PanResponder, Pressable, Share, StyleSheet, Text, View, ScrollView, useWindowDimensions } from "react-native";
+import { Animated, Easing, Image, Modal, PanResponder, Pressable, Share, StyleSheet, Text, View, ScrollView, useWindowDimensions } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { BlurView } from "expo-blur";
 import type { ThemePalette } from "../theme/colors";
@@ -61,6 +61,7 @@ export default function NowPlayingScreen() {
   const isLocalPlayback = track?.source === "local";
   const [artworkFailed, setArtworkFailed] = useState(false);
   const [stylePickerVisible, setStylePickerVisible] = useState(false);
+  const [sleepTimerVisible, setSleepTimerVisible] = useState(false);
   const [previousArtwork, setPreviousArtwork] = useState<string | null>(null);
   const artworkCrossfade = useRef(new Animated.Value(1)).current;
   const artworkEntranceY = useRef(new Animated.Value(0)).current;
@@ -139,17 +140,9 @@ export default function NowPlayingScreen() {
     const index = speeds.indexOf(playbackRate);
     setPlaybackRate(speeds[(index + 1) % speeds.length]);
   };
-  const chooseSleepTimer = () => {
-    Alert.alert("Sleep timer", "Pause playback after", [
-    { text: "15 minutes", onPress: () => setSleepTimer(15) },
-    { text: "30 minutes", onPress: () => setSleepTimer(30) },
-    { text: "45 minutes", onPress: () => setSleepTimer(45) },
-    { text: "1 hour", onPress: () => setSleepTimer(60) },
-    { text: "End of this track", onPress: () => setSleepTimer(-1) },
-    ...(sleepTimerMinutes !== null ? [{ text: "Cancel timer", style: "destructive" as const, onPress: () => setSleepTimer(null) }] : []),
-    { text: "Close", style: "cancel" as const }
-    ]);
-  };
+  const chooseSleepTimer = () => setSleepTimerVisible(true);
+  const applySleepTimer = (minutes: number | null) => { setSleepTimer(minutes); setSleepTimerVisible(false); };
+  const sleepTimerOptions = [{ minutes: 15, label: "15 minutes" }, { minutes: 30, label: "30 minutes" }, { minutes: 45, label: "45 minutes" }, { minutes: 60, label: "1 hour" }, { minutes: -1, label: "End of this track" }];
 
   return (
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
@@ -236,6 +229,21 @@ export default function NowPlayingScreen() {
       </View>
       <Text style={styles.disclaimer}>{isLocalPlayback ? "LumaMusic · Local audio" : "LumaMusic"}</Text>
       </View>
+      <Modal visible={sleepTimerVisible} transparent animationType="slide" onRequestClose={() => setSleepTimerVisible(false)}>
+        <Pressable style={styles.stylePickerBackdrop} onPress={() => setSleepTimerVisible(false)}>
+          <Pressable style={styles.stylePickerSheet} onPress={() => undefined}>
+            <View style={{ height: 4, width: 38, borderRadius: 3, backgroundColor: colors.subtle, alignSelf: "center", marginBottom: 18 }} />
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+              <View><Text style={styles.stylePickerEyebrow}>LISTEN ON YOUR TERMS</Text><Text style={styles.stylePickerTitle}>Sleep timer</Text></View>
+              <Pressable onPress={() => setSleepTimerVisible(false)} accessibilityRole="button" accessibilityLabel="Close sleep timer" style={{ width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", backgroundColor: colors.surfaceSoft }}><Ionicons name="close" size={21} color={colors.text} /></Pressable>
+            </View>
+            <Text style={styles.stylePickerSubtitle}>{sleepTimerMinutes === null ? "No timer is active" : sleepTimerMinutes === -1 ? "Playback stops at the end of this track" : "Timer set · " + sleepTimerMinutes + " minutes"}</Text>
+            {sleepTimerOptions.map((option) => <Pressable key={option.minutes} onPress={() => applySleepTimer(option.minutes)} accessibilityRole="button" style={{ minHeight: 52, flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 14, borderRadius: 14, borderWidth: 1, borderColor: sleepTimerMinutes === option.minutes ? colors.accent : colors.border, backgroundColor: colors.surfaceSoft, marginTop: 7 }}><Text style={{ color: colors.text, fontSize: 13, fontWeight: "700" }}>{option.label}</Text>{sleepTimerMinutes === option.minutes ? <Ionicons name="checkmark-circle" size={20} color={colors.accent} /> : <Ionicons name="chevron-forward" size={17} color={colors.subtle} />}</Pressable>)}
+            {sleepTimerMinutes !== null ? <Pressable onPress={() => applySleepTimer(null)} style={{ minHeight: 42, alignItems: "center", justifyContent: "center", marginTop: 8 }}><Text style={{ color: colors.danger, fontSize: 12, fontWeight: "800" }}>Cancel timer</Text></Pressable> : null}
+            <Pressable onPress={() => setSleepTimerVisible(false)} style={{ minHeight: 44, alignItems: "center", justifyContent: "center", borderRadius: 14, borderWidth: 1, borderColor: colors.border, marginTop: 6 }}><Text style={{ color: colors.text, fontSize: 12, fontWeight: "800" }}>Close</Text></Pressable>
+          </Pressable>
+        </Pressable>
+      </Modal>
       <Modal visible={stylePickerVisible} transparent animationType="fade" onRequestClose={() => setStylePickerVisible(false)}>
         <Pressable style={styles.stylePickerBackdrop} onPress={() => setStylePickerVisible(false)}>
           <Pressable style={styles.stylePickerSheet} onPress={() => undefined}>
