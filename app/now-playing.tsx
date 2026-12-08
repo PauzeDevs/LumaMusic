@@ -166,13 +166,16 @@ export default function NowPlayingScreen() {
         <Pressable onPress={chooseSleepTimer} style={styles.headerButton}><Ionicons name="moon-outline" size={22} color={sleepTimerMinutes !== null ? colors.accent : colors.text} /></Pressable>
       </View>
       <View style={styles.main}>
-        <Animated.View {...artworkGesture.panHandlers} accessibilityRole="image" accessibilityLabel={`${track.title} artwork. Swipe left or right to change tracks, swipe down to close, or hold to change player style.`} style={[styles.artFrame, { borderRadius: playerStyle === "vinyl" ? 999 : playerStyle === "poster" ? 16 : 28, transform: [{ rotate: playerStyle === "vinyl" ? vinylRotate : "0deg" }] }]}>
+        <View style={styles.artworkStage}>
+          <View pointerEvents="none" style={[styles.artworkGlow, { borderRadius: playerStyle === "vinyl" ? 999 : playerStyle === "poster" ? 16 : 28 }]} />
+          <Animated.View {...artworkGesture.panHandlers} accessibilityRole="image" accessibilityLabel={`${track.title} artwork. Swipe left or right to change tracks, swipe down to close, or hold to change player style.`} style={[styles.artFrame, { borderRadius: playerStyle === "vinyl" ? 999 : playerStyle === "poster" ? 16 : 28, transform: [{ rotate: playerStyle === "vinyl" ? vinylRotate : "0deg" }] }]}>
           <Pressable onLongPress={() => setStylePickerVisible(true)} delayLongPress={420} style={StyleSheet.absoluteFill}>
           {previousArtwork ? <Image source={{ uri: previousArtwork }} resizeMethod="resize" resizeMode="cover" style={[styles.artwork, StyleSheet.absoluteFill]} /> : null}
           {track.artwork && !artworkFailed ? <Animated.Image source={{ uri: track.artwork }} resizeMethod="resize" resizeMode="cover" style={[styles.artwork, { opacity: artworkCrossfade, transform: [{ translateY: artworkEntranceY }] }]} onError={() => setArtworkFailed(true)} /> : <View style={styles.artworkFallback}><Ionicons name="musical-notes" size={56} color={colors.accent} /></View>}
           {playerStyle === "vinyl" ? <View pointerEvents="none" style={styles.vinylGrooves}><View style={styles.vinylGrooveOuter} /><View style={styles.vinylGrooveInner} /><View style={styles.vinylSpindle} /></View> : null}
           </Pressable>
-        </Animated.View>
+          </Animated.View>
+        </View>
         <View style={styles.trackInfo}>
           <View style={{ flex: 1 }}>
             <Text numberOfLines={1} style={styles.trackTitle}>{track.title}</Text>
@@ -275,7 +278,9 @@ function createStyles(colors: ThemePalette, isDark: boolean, surfaceStyle: Surfa
   overline: { color: colors.accent, fontSize: 8, fontWeight: "800", letterSpacing: 1.7 },
   headerTitle: { color: colors.muted, fontSize: 12, lineHeight: 16, fontWeight: "600", includeFontPadding: false, textAlign: "center" },
   main: { flex: 1, minHeight: 0, alignSelf: "stretch", justifyContent: "flex-start", paddingTop: 8, paddingBottom: 12 },
-  artFrame: { width: artworkSize, maxWidth: "100%", alignSelf: "center", flexShrink: 0, aspectRatio: 1, borderRadius: 8, overflow: "hidden", backgroundColor: colors.surfaceElevated, marginBottom: 14, borderWidth: 1, borderColor: colors.border, shadowColor: "#000", shadowOpacity: isDark ? 0.28 : 0.10, shadowRadius: 20, shadowOffset: { width: 0, height: 10 }, elevation: 8 },
+  artworkStage: { width: artworkSize, maxWidth: "100%", alignSelf: "center", flexShrink: 0, aspectRatio: 1, marginBottom: 14, position: "relative", overflow: "visible" },
+  artworkGlow: { ...StyleSheet.absoluteFillObject, transform: [{ scale: 1.035 }], backgroundColor: isDark ? "rgba(255,255,255,0.055)" : "rgba(255,255,255,0.16)", borderWidth: 1, borderColor: isDark ? "rgba(255,255,255,0.12)" : "rgba(255,255,255,0.7)", shadowColor: "#FFFFFF", shadowOpacity: isDark ? 0.46 : 0.22, shadowRadius: isDark ? 34 : 24, shadowOffset: { width: 0, height: 0 }, elevation: isDark ? 12 : 5 },
+  artFrame: { ...StyleSheet.absoluteFillObject, width: "100%", height: "100%", borderRadius: 8, overflow: "hidden", backgroundColor: colors.surfaceElevated, borderWidth: 1, borderColor: isDark ? "rgba(255,255,255,0.20)" : colors.border, shadowColor: "#000", shadowOpacity: isDark ? 0.16 : 0.10, shadowRadius: 14, shadowOffset: { width: 0, height: 8 }, elevation: 3 },
   artwork: { width: "100%", height: "100%" },
   vinylGrooves: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center" },
   vinylGrooveOuter: { position: "absolute", width: "84%", height: "84%", borderRadius: 999, borderWidth: 1, borderColor: "rgba(255,255,255,0.18)" },
