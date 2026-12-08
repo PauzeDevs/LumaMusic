@@ -46,12 +46,20 @@ export const useListeningStatsStore = create<StatsState>()(persist((set) => ({
   days: {},
   beginTrack: () => { flushPending(set); lastSample = null; activeSessionTrackId = null; suppressedTrackId = null; },
   recordProgress: (track, position, playing) => {
+    if (!playing || !Number.isFinite(position)) {
+      flushPending(set);
+      lastSample = null;
+      // Clearing stats suppresses the current playback session. A real pause
+      // ends that session, so a later resume of the same track can be counted.
+      if (suppressedTrackId === track.id) {
+        suppressedTrackId = null;
+        activeSessionTrackId = null;
+      }
+      return;
+    }
     // Clearing stats during playback must not immediately recreate the current
     // track's play count and listening time on the next status tick.
     if (suppressedTrackId === track.id) return;
-    if (!playing || !Number.isFinite(position)) {
-      flushPending(set); lastSample = null; return;
-    }
     if (activeSessionTrackId !== track.id) {
       activeSessionTrackId = track.id;
       const key = dateKey();
