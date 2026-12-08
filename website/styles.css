@@ -45,3 +45,5 @@
 .js-reveal{opacity:0;transform:translateY(24px);filter:blur(3px);transition:opacity .7s var(--ease),transform .7s var(--ease),filter .7s}.js-reveal.is-visible{opacity:1;transform:none;filter:none}
 @media(max-width:760px){.device-side{width:145px;height:300px;transform:rotate(12deg) translate(108px,40px)}.feature-section,.faq-section{padding:82px 22px}.feature-card,.feature-card.feature-large,.feature-card.feature-wide{flex-basis:min(82vw,330px);min-height:405px}.tour-section{width:calc(100% - 40px);padding:85px 0}.tour-heading,.faq-heading{display:block;margin-bottom:30px}.tour-heading>p,.faq-heading>p{margin-top:20px}.tour-layout{grid-template-columns:1fr;gap:24px;padding:14px}.tour-preview{min-height:460px}.tour-device{width:min(230px,70%)}.faq-section{padding:85px 22px}}
 @media(prefers-reduced-motion:reduce){.hero-marquee span,.eq-bars i{animation:none!important}.js-reveal{opacity:1!important;transform:none!important;filter:none!important}.device-side,.feature-card,.tour-device,.faq-list summary span{transition:none!important}}
+
+.feature-card.js-reveal.is-visible:hover{transform:translateY(-5px) rotateX(var(--tilt-y,0deg)) rotateY(var(--tilt-x,0deg))}
