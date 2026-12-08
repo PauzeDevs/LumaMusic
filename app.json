@@ -15,12 +15,6 @@
         "@react-native-vector-icons/ionicons"
       ],
       [
-        "@react-native-google-signin/google-signin",
-        {
-          "iosUrlScheme": "com.googleusercontent.apps.REPLACE_WITH_IOS_CLIENT_ID"
-        }
-      ],
-      [
         "expo-audio",
         {
           "enableBackgroundPlayback": true,

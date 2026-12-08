@@ -14,7 +14,6 @@ import { useMemo, useState } from "react";
 
 const settings = [
   { icon: "stats-chart-outline", title: "Listening Stats", subtitle: "Your Replay, listening time and top tracks" },
-  { icon: "person-outline", title: "Account", subtitle: "Your LumaMusic profile" },
   { icon: "notifications-outline", title: "Notifications", subtitle: "New music and updates" },
   { icon: "extension-puzzle-outline", title: "Modules", subtitle: "Add features and build your own look" },
   { icon: "color-palette-outline", title: "Appearance", subtitle: "Colours, motion and listening layout" },
@@ -41,7 +40,6 @@ export default function ProfileScreen() {
       case "Listening Stats": router.push("/stats"); break;
       case "Playback": router.push("/audio-settings"); break;
       case "Privacy": router.push("/privacy"); break;
-      case "Account": router.push("/account"); break;
       case "Notifications": router.push("/notifications"); break;
       case "Modules": router.push("/modules"); break;
       case "Appearance": router.push("/appearance"); break;
