@@ -18,7 +18,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="./styles.css?v=12">
+  <link rel="stylesheet" href="./styles.css?v=13">
 </head>
 <body>
 <div class="scroll-progress" id="scroll-progress" aria-hidden="true"></div>
@@ -64,42 +64,24 @@
   </section>
 
   <section class="feature-section" id="features">
-    <div class="section-heading"><div><p class="eyebrow">02 / THE TOOLKIT</p><h2>Made for how<br><em>you listen.</em></h2></div><p class="section-description">The little details that make a listening session feel effortless.</p></div>
-    <div class="feature-grid">
-      <article class="feature-card feature-large">
-        <div class="feature-card-top"><span>01 / DISCOVERY</span><span>FIND YOUR NEXT</span></div>
-        <div class="feature-art search-art" aria-hidden="true"><div class="search-glass">⌕</div><div class="search-rings"></div><span class="art-label">A WORLD OF SOUND</span></div>
-        <div><h3>Find the feeling.</h3><p>Search for tracks, artists and playlists, then follow the sound wherever it takes you.</p></div>
+    <div class="feature-intro">
+      <p class="eyebrow">02 / THE LISTENING EXPERIENCE</p>
+      <h2>Made to feel<br><em>like your music.</em></h2>
+      <p class="feature-lede">No noisy dashboards. No feature clutter. Just the parts of listening that matter, brought together in one place.</p>
+    </div>
+    <div class="feature-marquee" aria-hidden="true"><span>DISCOVER · COLLECT · PLAY · REPEAT · DISCOVER · COLLECT · PLAY · REPEAT ·</span></div>
+    <div class="feature-rows">
+      <article class="feature-row">
+        <div class="feature-row-copy"><p class="feature-index">01 / DISCOVER</p><h3>Follow the<br><em>feeling.</em></h3><p>Find tracks, artists and playlists. One search can take you somewhere completely unexpected.</p></div>
+        <figure class="feature-screen feature-screen-discovery"><img src="./assets/app-discovery.png" alt="LumaMusic discovery screen"></figure>
       </article>
-      <article class="feature-card">
-        <div class="feature-card-top"><span>02 / YOUR LIBRARY</span><span>KEEP CLOSE</span></div>
-        <div class="feature-art library-art" aria-hidden="true"><div class="sleeve sleeve-one"></div><div class="sleeve sleeve-two"></div><div class="sleeve sleeve-three"></div></div>
-        <div><h3>Keep what moves you.</h3><p>Like tracks, revisit recent listens and build playlists around your taste.</p></div>
+      <article class="feature-row feature-row-reverse">
+        <div class="feature-row-copy"><p class="feature-index">02 / YOUR LIBRARY</p><h3>Keep close<br><em>what moves you.</em></h3><p>Your liked tracks, playlists and listening history stay together, ready whenever you are.</p></div>
+        <figure class="feature-screen feature-screen-library"><img src="./assets/app-library.png" alt="LumaMusic library screen"></figure>
       </article>
-      <article class="feature-card">
-        <div class="feature-card-top"><span>03 / UP NEXT</span><span>YOUR FLOW</span></div>
-        <div class="feature-art queue-art" aria-hidden="true"><div class="queue-line active"><b></b><i></i><span></span></div><div class="queue-line"><b></b><i></i><span></span></div><div class="queue-line"><b></b><i></i><span></span></div><div class="queue-line"><b></b><i></i><span></span></div></div>
-        <div><h3>Shape the next track.</h3><p>Manage what comes next, reorder your queue and keep the session moving.</p></div>
-      </article>
-      <article class="feature-card feature-wide">
-        <div class="feature-card-top"><span>04 / THE PLAYER</span><span>STAY IN THE MOMENT</span></div>
-        <div class="player-art" aria-hidden="true"><div class="player-disc"><div></div></div><div class="player-wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
-        <div><h3>All the controls. None of the clutter.</h3><p>Playback, progress and queue controls come together in one focused player.</p></div>
-      </article>
-          <article class="feature-card">
-        <div class="feature-card-top"><span>05 / AUDIOLAB</span><span>SHAPE YOUR SOUND</span></div>
-        <div class="feature-art eq-art" aria-hidden="true"><div class="eq-bars"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><span>FIVE-BAND EQUALIZER</span></div>
-        <div><h3>Make it sound like yours.</h3><p>Fine-tune your listening with a five-band EQ, preamp, limiter, reverb and spatial balance.</p></div>
-      </article>
-      <article class="feature-card">
-        <div class="feature-card-top"><span>06 / LYRICS</span><span>IN SYNC</span></div>
-        <div class="feature-art lyrics-art" aria-hidden="true"><div class="lyric-lines"><i></i><i></i><i></i><i></i><i></i></div><span>LINE BY LINE</span></div>
-        <div><h3>Stay close to every line.</h3><p>Follow synchronized lyrics and tap a line to move playback to that moment.</p></div>
-      </article>
-      <article class="feature-card">
-        <div class="feature-card-top"><span>07 / ANDROID AUTO</span><span>TAKE IT WITH YOU</span></div>
-        <div class="feature-art auto-art" aria-hidden="true"><div class="auto-dash"><div class="auto-screen"><b>LUMA</b><i></i><i></i><i></i><span>NOW PLAYING</span></div><div class="auto-knob"></div></div></div>
-        <div><h3>Your music, along for the ride.</h3><p>Browse your music and control playback through the Android Auto experience.</p></div>
+      <article class="feature-row">
+        <div class="feature-row-copy"><p class="feature-index">03 / THE PLAYER</p><h3>Stay in<br><em>the moment.</em></h3><p>Focused playback controls, synchronized lyrics and a queue that moves with you.</p><div class="feature-capabilities"><span>FIVE-BAND EQ</span><span>SYNCED LYRICS</span><span>ANDROID AUTO</span></div></div>
+        <figure class="feature-screen feature-screen-player"><img src="./assets/app-player.png" alt="LumaMusic now playing screen"></figure>
       </article>
     </div>
   </section>
@@ -152,6 +134,6 @@
   <p>Independent by design. Made by <a href="https://github.com/PauzeDevs" target="_blank" rel="noopener noreferrer">PauzeDevs</a> · <span id="year"></span></p>
   <div class="footer-links"><a href="./privacy.html">Privacy</a><a href="./terms.html">Terms</a><a href="https://github.com/PauzeDevs/LumaMusic" target="_blank" rel="noopener noreferrer">GitHub ↗</a></div>
 </footer>
-<script src="./script.js?v=12?v=11" defer></script>
+<script src="./script.js?v=13" defer></script>
 </body>
 </html>
