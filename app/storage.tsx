@@ -50,7 +50,7 @@ export default function StorageScreen() {
         catch { Alert.alert("Couldn't remove file", "The audio file could not be deleted. Your library entry was kept."); return; }
       }
       removeLocalTrack(row.track.id);
-      await refresh();
+      setRows((current) => current.filter((item) => item.track.id !== row.track.id));
     })(); } }
   ]);
 
@@ -62,7 +62,6 @@ export default function StorageScreen() {
       </View>
       <View style={styles.summary}>
         <View style={styles.summaryTop}><View><Text style={styles.summaryLabel}>LOCAL AUDIO</Text><Text style={styles.summaryValue}>{formatBytes(totalBytes)}</Text></View><View style={styles.summaryIcon}><Ionicons name="disc-outline" size={23} color={colors.accent} /></View></View>
-        <View style={styles.meter}><View style={[styles.meterFill, { width: rows.length ? `${Math.max(2, Math.min(100, (rows.filter((row) => row.exists).length / rows.length) * 100))}%` : "0%" }]} /></View>
         <View style={styles.summaryFoot}><Text style={styles.summaryMeta}>{tracks.length} {tracks.length === 1 ? "track" : "tracks"}</Text><Text style={styles.summaryMeta}>{unavailableCount} unavailable</Text></View>
       </View>
       <View style={styles.sectionHead}><Text style={styles.sectionTitle}>Imported audio</Text><Text style={styles.sectionMeta}>LOCAL FILES</Text></View>
@@ -87,8 +86,6 @@ function createStyles(colors: ThemePalette) { return StyleSheet.create({
   summaryLabel: { color: colors.subtle, fontSize: 8, fontWeight: "800", letterSpacing: 1.7 },
   summaryValue: { color: colors.text, fontSize: 30, fontWeight: "800", letterSpacing: -1, marginTop: 6 },
   summaryIcon: { width: 44, height: 44, borderRadius: 15, backgroundColor: colors.surfaceSoft, alignItems: "center", justifyContent: "center" },
-  meter: { height: 5, borderRadius: 3, overflow: "hidden", backgroundColor: colors.surfaceSoft, marginTop: 17 },
-  meterFill: { height: 5, borderRadius: 3, backgroundColor: colors.accent },
   summaryFoot: { flexDirection: "row", justifyContent: "space-between", marginTop: 9 }, summaryMeta: { color: colors.muted, fontSize: 10 },
   sectionHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 12 },
   sectionTitle: { color: colors.text, fontSize: 17, fontWeight: "800" }, sectionMeta: { color: colors.subtle, fontSize: 8, fontWeight: "800", letterSpacing: 1.5 },
