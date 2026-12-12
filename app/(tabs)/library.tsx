@@ -115,6 +115,7 @@ export default function LibraryScreen() {
           <ScrollReveal scrollY={scrollY}><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingBottom: 28 }}>
             <GlassActionPill icon="heart" label="Liked songs" onPress={() => router.push("/liked")} active />
             <GlassActionPill icon="download-outline" label="Local music" onPress={() => void importLocalAudio()} />
+            <GlassActionPill icon="folder-outline" label="Manage storage" onPress={() => router.push("/storage")} />
             <GlassActionPill icon="add" label="New playlist" onPress={() => setCreateVisible(true)} />
             <GlassActionPill icon="swap-horizontal" label="Import playlist" onPress={() => router.push("/import-playlist")} />
           </ScrollView></ScrollReveal>
