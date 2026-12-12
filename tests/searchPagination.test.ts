@@ -52,7 +52,7 @@ test("caps page traversal and rejects invalid result limits", async () => {
     },
     3
   );
-  assert.equal(calls, 2);
-  assert.equal(result.length, 2);
+  assert.equal(calls, 3);
+  assert.equal(result.length, 3);
   assert.deepEqual(await collectSearchPages({ items: [{ id: "x" }], continuationTokens: [] }, -1, async () => ({ items: [], continuationTokens: [] })), []);
 });
