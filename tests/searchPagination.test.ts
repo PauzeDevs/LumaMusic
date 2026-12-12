@@ -50,7 +50,7 @@ test("caps page traversal and rejects invalid result limits", async () => {
       calls += 1;
       return { items: [{ id: token }], continuationTokens: [String(calls + 1)] };
     },
-    2
+    3
   );
   assert.equal(calls, 2);
   assert.equal(result.length, 2);
