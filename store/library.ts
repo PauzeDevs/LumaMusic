@@ -6,7 +6,7 @@ export type LocalPlaylist = { id: string; name: string; tracks: MusicTrack[]; cr
 type LibraryState = {
   likedTracks: MusicTrack[]; recentTracks: MusicTrack[]; localTracks: MusicTrack[]; playlists: LocalPlaylist[];
   toggleLike: (track: MusicTrack) => void; addRecentTrack: (track: MusicTrack) => void;
-  addLocalTracks: (tracks: MusicTrack[]) => void; addTracksToPlaylist: (playlistId: string, tracks: MusicTrack[]) => void; createPlaylist: (name: string) => void;
+  addLocalTracks: (tracks: MusicTrack[]) => void; removeLocalTrack: (trackId: string) => void; addTracksToPlaylist: (playlistId: string, tracks: MusicTrack[]) => void; createPlaylist: (name: string) => void;
   renamePlaylist: (playlistId: string, name: string) => void; updatePlaylistDetails: (playlistId: string, details: { description?: string; coverUri?: string }) => void; deletePlaylist: (playlistId: string) => void;
   clearLibrary: () => void; addTrackToPlaylist: (playlistId: string, track: MusicTrack) => void;
   removeTrackFromPlaylist: (playlistId: string, trackId: string) => void;
@@ -32,6 +32,12 @@ export const useLibraryStore = create<LibraryState>()(
       const additions = validTracks.filter((track) => !knownIds.has(track.id) && Boolean(knownIds.add(track.id)));
       return { localTracks: [...additions, ...state.localTracks] };
     }),
+    removeLocalTrack: (trackId) => set((state) => ({
+      localTracks: state.localTracks.filter((track) => track.id !== trackId),
+      likedTracks: state.likedTracks.filter((track) => track.id !== trackId),
+      recentTracks: state.recentTracks.filter((track) => track.id !== trackId),
+      playlists: state.playlists.map((playlist) => ({ ...playlist, tracks: playlist.tracks.filter((track) => track.id !== trackId) }))
+    })),
     addTracksToPlaylist: (playlistId, tracks) => set((state) => ({
       playlists: state.playlists.map((playlist) => {
         if (playlist.id !== playlistId || !Array.isArray(tracks) || tracks.length === 0) return playlist;
