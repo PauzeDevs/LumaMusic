@@ -1,9 +1,10 @@
 import { Ionicons } from "@react-native-vector-icons/ionicons/static";
 import { router } from "expo-router";
 import { useMemo, useState } from "react";
-import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Image, Modal, Pressable, ScrollView, Share, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useListeningStatsStore, type ListeningTrackStat } from "../store/listeningStats";
+import { buildListeningRecap } from "../services/listeningRecap";
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const COLORS = ["#3687E8", "#E47739", "#16A078", "#9C6BE8", "#D8B84B", "#E45E7B"];
@@ -69,13 +70,31 @@ export default function ListeningStatsScreen() {
   const topGenres = expandedGenre ? summary.genres : summary.genres.slice(0, 4);
   const topTracks = expandedTop ? summary.tracks : summary.tracks.slice(0, 5);
 
+  const shareRecap = async () => {
+    const message = buildListeningRecap({
+      period: mode === "year" ? "Yearly" : "Monthly",
+      label: titlePeriod,
+      seconds: summary.seconds,
+      plays: summary.plays,
+      songs: summary.tracks.length,
+      artists: summary.artists,
+      albums: summary.albums,
+      topGenre: summary.genres[0]?.[0],
+      topTracks: summary.tracks.slice(0, 3)
+    });
+    await Share.share({ message, title: "Your LumaMusic recap" });
+  };
+
   return (
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
           <Pressable onPress={() => router.back()} style={styles.back}><Ionicons name="chevron-back" size={24} color="#F5F5F7" /></Pressable>
           <View style={{ flex: 1 }}><Text style={styles.eyebrow}>YOUR LISTENING, OVER TIME</Text><Text style={styles.title}>Stats <Text style={styles.year}>{year} Re’cap</Text></Text></View>
-          <Pressable onPress={() => setSheetOpen(true)} style={styles.filter}><Ionicons name="options-outline" size={21} color="#F4F4F5" /></Pressable>
+          <View style={{ flexDirection: "row", gap: 8 }}>
+            <Pressable onPress={() => void shareRecap()} style={styles.filter} accessibilityLabel="Share listening recap"><Ionicons name="share-outline" size={20} color="#F4F4F5" /></Pressable>
+            <Pressable onPress={() => setSheetOpen(true)} style={styles.filter} accessibilityLabel="Choose recap period"><Ionicons name="options-outline" size={21} color="#F4F4F5" /></Pressable>
+          </View>
         </View>
 
         <View style={styles.periodRow}><Text style={styles.period}>{titlePeriod}</Text><Text style={styles.periodHint}>{mode === "year" ? "YEARLY OVERVIEW" : "MONTHLY OVERVIEW"}</Text></View>
