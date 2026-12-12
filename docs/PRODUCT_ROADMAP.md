@@ -23,7 +23,7 @@ LumaMusic already includes YouTube Music discovery and streaming, Android native
 ## Delivery order
 
 1. Run playback regression tests on a freshly built Android app and collect build-tagged logs for any failures.
-2. Add safe local-library storage accounting and removal controls. Remote offline downloads remain blocked unless a provider explicitly permits them.
+2. Ship safe local-library storage accounting and per-track removal for imported files. Remote offline downloads remain blocked unless a provider explicitly permits them.
 3. Finish the immersive, word-synced lyrics experience and test LRC edge cases.
 4. Add opt-in shareable monthly/yearly listening recaps.
 5. Validate search pagination and add provider import formats only when there is a reliable export contract.

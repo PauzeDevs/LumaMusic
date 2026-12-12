@@ -30,6 +30,7 @@ function ThemedNavigator() {
       <Stack.Screen name="now-playing" options={{ presentation: "fullScreenModal", animation: screenAnimation("slide_from_bottom"), animationDuration: transitionDuration, contentStyle: { flex: 1, alignSelf: "stretch", backgroundColor: colors.background } }} />
       <Stack.Screen name="lyrics" options={{ presentation: "card", animation: screenAnimation("fade_from_bottom"), animationDuration: transitionDuration }} />
       <Stack.Screen name="stats" options={{ presentation: "card", animation: screenAnimation("fade_from_bottom"), animationDuration: transitionDuration }} />
+      <Stack.Screen name="storage" options={{ presentation: "card", animation: screenAnimation("slide_from_right"), animationDuration: transitionDuration }} />
       <Stack.Screen name="queue" options={{ presentation: "card", animation: screenAnimation("slide_from_right"), animationDuration: transitionDuration }} />
       <Stack.Screen name="artist/[id]" options={{ animation: screenAnimation("slide_from_right"), animationDuration: transitionDuration }} />
       <Stack.Screen name="release/[id]" options={{ animation: screenAnimation("slide_from_right"), animationDuration: transitionDuration }} />
