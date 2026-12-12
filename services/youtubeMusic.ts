@@ -1,5 +1,6 @@
 import { Linking } from "react-native";
 import type { MusicArtist, MusicPlaylist, MusicTrack } from "../types/music";
+import { collectSearchPages } from "./searchPagination";
 
 const SEARCH_URL = "https://music.youtube.com/youtubei/v1/search?prettyPrint=false";
 const BROWSE_URL = "https://music.youtube.com/youtubei/v1/browse?prettyPrint=false";
@@ -180,6 +181,24 @@ async function browseTracksWithContinuation(
   }
   return uniqueById(collected).slice(0, limit);
 }
+async function searchWithContinuation<T extends { id: string }>(
+  query: string,
+  params: string | undefined,
+  limit: number,
+  mapItems: (payload: Obj) => T[]
+): Promise<T[]> {
+  const initial = await searchRequest(query, params);
+  return collectSearchPages(
+    { items: mapItems(initial), continuationTokens: continuationTokens(initial) },
+    limit,
+    async (token) => {
+      const payload = await innerTubePost(SEARCH_URL, { continuation: token });
+      return { items: mapItems(payload), continuationTokens: continuationTokens(payload) };
+    },
+    6
+  );
+}
+
 function uniqueById<T extends { id: string }>(items: T[]): T[] {
   const seen = new Set<string>();
   return items.filter((item) => {
@@ -344,20 +363,23 @@ function searchItems(payload: Obj): Obj[] {
 export async function searchYouTubeMusicTracks(query: string, limit = 25): Promise<MusicTrack[]> {
   const normalized = query.trim();
   if (!normalized) return [];
-  // Query with Songs filter first, then fallback to unfiltered if needed
-  const payload = await searchRequest(normalized, FILTER_SONGS);
-  let tracks = collectRenderers(payload, "musicResponsiveListItemRenderer")
+  const mapTracks = (payload: Obj) => collectRenderers(payload, "musicResponsiveListItemRenderer")
     .map(mapTrack)
     .filter((item): item is MusicTrack => Boolean(item));
-
-  if (tracks.length === 0) {
-    const fallbackPayload = await searchRequest(normalized);
-    tracks = collectRenderers(fallbackPayload, "musicResponsiveListItemRenderer")
-      .map(mapTrack)
-      .filter((item): item is MusicTrack => Boolean(item));
+  const initial = await searchRequest(normalized, FILTER_SONGS);
+  const initialTracks = mapTracks(initial);
+  if (initialTracks.length > 0) {
+    return collectSearchPages(
+      { items: initialTracks, continuationTokens: continuationTokens(initial) },
+      limit,
+      async (token) => {
+        const payload = await innerTubePost(SEARCH_URL, { continuation: token });
+        return { items: mapTracks(payload), continuationTokens: continuationTokens(payload) };
+      },
+      6
+    );
   }
-
-  return uniqueById(tracks).slice(0, limit);
+  return searchWithContinuation(normalized, undefined, limit, mapTracks);
 }
 
 export async function getDiscoveryTracks(limit = 20): Promise<MusicTrack[]> {
@@ -367,8 +389,8 @@ export async function getDiscoveryTracks(limit = 20): Promise<MusicTrack[]> {
 export async function searchYouTubeMusicPlaylists(query: string, limit = 12): Promise<MusicPlaylist[]> {
   const normalized = query.trim();
   if (!normalized) return [];
-  const payload = await searchRequest(normalized, FILTER_PLAYLISTS);
-  return uniqueById(searchItems(payload).map(mapPlaylist).filter((item): item is MusicPlaylist => Boolean(item))).slice(0, limit);
+  return searchWithContinuation(normalized, FILTER_PLAYLISTS, limit, (payload) =>
+    searchItems(payload).map(mapPlaylist).filter((item): item is MusicPlaylist => Boolean(item)));
 }
 
 export async function getFeaturedPlaylists(limit = 8): Promise<MusicPlaylist[]> {
@@ -378,20 +400,19 @@ export async function getFeaturedPlaylists(limit = 8): Promise<MusicPlaylist[]> 
 export async function searchYouTubeMusicArtists(query: string, limit = 20): Promise<MusicArtist[]> {
   const normalized = query.trim();
   if (!normalized) return [];
-  const payload = await searchRequest(normalized, FILTER_ARTISTS);
-  return uniqueById(searchItems(payload).map(mapArtist).filter((item): item is MusicArtist => Boolean(item))).slice(0, limit);
+  return searchWithContinuation(normalized, FILTER_ARTISTS, limit, (payload) =>
+    searchItems(payload).map(mapArtist).filter((item): item is MusicArtist => Boolean(item)));
 }
 
 /** Search YouTube Music album and EP shelves. */
 export async function searchYouTubeMusicAlbums(query: string, limit = 20): Promise<MusicRelease[]> {
   const normalized = query.trim();
   if (!normalized) return [];
-  const payload = await searchRequest(normalized, FILTER_ALBUMS);
-  return uniqueById(searchItems(payload)
-    .map(mapRelease)
-    .filter((item): item is MusicRelease => Boolean(item))
-    .filter((item) => /^(MPRE|OLAK|M)/.test(item.browseId)))
-    .slice(0, limit);
+  return searchWithContinuation(normalized, FILTER_ALBUMS, limit, (payload) =>
+    searchItems(payload)
+      .map(mapRelease)
+      .filter((item): item is MusicRelease => Boolean(item))
+      .filter((item) => /^(MPRE|OLAK|M)/.test(item.browseId)));
 }
 
 /**
