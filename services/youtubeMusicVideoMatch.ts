@@ -143,7 +143,7 @@ function scoreCandidate(track: MusicTrack, candidate: VideoCandidate): number {
  * required so unrelated covers or live performances are not offered as matches.
  */
 export async function findMatchingYouTubeMusicVideo(track: MusicTrack): Promise<string | null> {
-  if (track.source !== "youtube_music" || !track.title.trim() || !track.artist.trim()) return null;
+  if (track.source !== "youtube_music" || !track.title.trim() || !track.artist.trim() || track.artist === "Unknown Artist") return null;
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 12_000);
