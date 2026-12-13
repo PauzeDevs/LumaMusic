@@ -16,7 +16,7 @@ export async function collectSearchPages<T extends { id: string }>(
   const seenTokens = new Set<string>();
   let page = initialPage;
 
-  for (let pageIndex = 0; pageIndex < Math.max(1, Math.min(12, Math.floor(maxPages))); pageIndex += 1) {
+  for (let pageIndex = 0; pageIndex < Math.max(1, Math.min(12, Math.floor(maxPages))) - 1; pageIndex += 1) {
     for (const item of page.items) {
       if (!item?.id || seenIds.has(item.id)) continue;
       seenIds.add(item.id);
