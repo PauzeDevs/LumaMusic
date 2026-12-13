@@ -155,6 +155,7 @@ export default function NowPlayingScreen() {
     if (isPlaying) togglePlayback();
     setVideoPosition(videoStartPositionRef.current);
     setVideoDuration(0);
+    setVideoPlaying(false);
     setVideoBuffering(true);
     setVideoAutoplayBlocked(false);
     setVideoMode(true);
@@ -163,7 +164,9 @@ export default function NowPlayingScreen() {
     const resumeAudio = videoPlaying;
     const position = Math.max(0, videoPosition);
     setVideoMode(false);
+    setVideoPlaying(false);
     setVideoBuffering(false);
+    setVideoAutoplayBlocked(false);
     await seekTo(position);
     if (resumeAudio) togglePlayback();
   }, [videoPlaying, videoPosition, seekTo, togglePlayback]);
@@ -171,7 +174,9 @@ export default function NowPlayingScreen() {
     const resumeAudio = wasAudioPlayingRef.current;
     const position = Math.max(0, videoPosition);
     setVideoMode(false);
+    setVideoPlaying(false);
     setVideoBuffering(false);
+    setVideoAutoplayBlocked(false);
     await seekTo(position);
     if (resumeAudio) togglePlayback();
   }, [videoPosition, seekTo, togglePlayback]);
@@ -238,7 +243,7 @@ export default function NowPlayingScreen() {
           </Pressable>
           <View style={styles.brand}><Image source={require("../assets/lumamusic-icon.png")} style={styles.brandLogo} /><Text style={styles.brandName}>LumaMusic</Text></View>
         </View>
-        <Pressable onPress={chooseSleepTimer} style={styles.headerButton}><Ionicons name="moon-outline" size={22} color={sleepTimerMinutes !== null ? colors.accent : colors.text} /></Pressable>
+        {!videoMode ? <Pressable onPress={chooseSleepTimer} style={styles.headerButton}><Ionicons name="moon-outline" size={22} color={sleepTimerMinutes !== null ? colors.accent : colors.text} /></Pressable> : null}
       </View>
       <View style={styles.main}>
         <Animated.View {...(!videoMode ? artworkGesture.panHandlers : {})} accessibilityRole="image" accessibilityLabel={videoMode ? `${track.title} music video` : `${track.title} artwork. Swipe left or right to change tracks, swipe down to close, or hold to change player style.`} style={[styles.artFrame, { width: videoMode ? Math.max(200, artworkSize) : artworkSize, borderRadius: videoMode ? 18 : playerStyle === "vinyl" ? 999 : playerStyle === "poster" ? 16 : 28, transform: [{ rotate: !videoMode && playerStyle === "vinyl" ? vinylRotate : "0deg" }] }]}>
@@ -276,7 +281,7 @@ export default function NowPlayingScreen() {
             <Ionicons name="musical-notes" size={14} color={colors.accent} />
             <Text style={styles.videoSwitchText}>Switch to Audio</Text>
           </Pressable>
-        ) : videoId && windowWidth >= 244 ? (
+        ) : videoId && windowWidth >= 244 && sleepTimerMinutes === null ? (
           <Pressable style={styles.videoSwitchButton} onPress={switchToVideo} accessibilityRole="button" accessibilityLabel="Switch to music video">
             <Ionicons name="videocam-outline" size={14} color={colors.accent} />
             <Text style={styles.videoSwitchText}>Switch to Music Video</Text>
@@ -317,10 +322,12 @@ export default function NowPlayingScreen() {
           <Pressable onPress={() => { void playNext(); }}><Ionicons name="play-skip-forward" size={27} color={colors.text} /></Pressable>
           <Pressable onPress={cycleRepeat}><Ionicons name="repeat" size={22} color={repeatMode === "off" ? colors.muted : colors.accent} /></Pressable>
         </View>
-        <View style={styles.extraControls}>
+        {!videoMode ? (
+          <View style={styles.extraControls}>
             <Pressable style={styles.extraButton} onPress={cycleSpeed}><Ionicons name="speedometer-outline" size={16} color={colors.accent} /><Text style={styles.extraText}>{playbackRate}× speed</Text></Pressable>
             <Pressable style={styles.extraButton} onPress={chooseSleepTimer}><Ionicons name="moon-outline" size={16} color={colors.accent} /><Text style={styles.extraText}>{sleepTimerMinutes === -1 ? "End of track" : sleepTimerMinutes !== null ? `${sleepTimerMinutes} min timer` : "Sleep timer"}</Text></Pressable>
-        </View>
+          </View>
+        ) : null}
       </View>
       <View style={styles.bottomGlass}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ justifyContent: "center", alignItems: "center", gap: 14, paddingHorizontal: 8 }}>
