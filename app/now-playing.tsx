@@ -1,7 +1,7 @@
 import { Ionicons } from "@react-native-vector-icons/ionicons/static";
 import { router } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Animated, Easing, Image, Modal, PanResponder, Pressable, Share, StyleSheet, Text, View, ScrollView, useWindowDimensions } from "react-native";
+import { Animated, Easing, Image, Modal, PanResponder, Pressable, Share, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { BlurView } from "expo-blur";
 import { darkColors, type ThemePalette } from "../theme/colors";
@@ -229,13 +229,19 @@ export default function NowPlayingScreen() {
         </View>
       </View>
       <View style={styles.bottomGlass}>
-        <LiquidGlassView cornerRadius={28} style={StyleSheet.absoluteFill} />
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ justifyContent: "center", alignItems: "center", gap: 14, paddingHorizontal: 8 }}>
-          <GlassActionPill icon="list" label="Queue" onPress={() => router.push("/queue")} />
-          <GlassActionPill icon="share-social-outline" label="Share" onPress={() => Share.share({ message: track.title + " by " + track.artist + " · " + (track.permalink ?? track.youtubeUrl ?? "LumaMusic") })} />
-          <GlassActionPill icon="text" label="Lyrics" onPress={() => router.push("/lyrics")} />
-          <GlassActionPill icon="options-outline" label="Audio" onPress={() => router.push("/audio-settings")} />
-        </ScrollView>
+        <LiquidGlassView cornerRadius={34} style={StyleSheet.absoluteFill} />
+        <Pressable onPress={() => router.push("/queue")} accessibilityRole="button" accessibilityLabel="Queue" style={({ pressed }) => [styles.bottomPillAction, pressed && styles.bottomPillActionPressed]}>
+          <Ionicons name="list" size={23} color="#F5F3F4" />
+        </Pressable>
+        <Pressable onPress={() => Share.share({ message: track.title + " by " + track.artist + " · " + (track.permalink ?? track.youtubeUrl ?? "LumaMusic") })} accessibilityRole="button" accessibilityLabel="Share" style={({ pressed }) => [styles.bottomPillAction, pressed && styles.bottomPillActionPressed]}>
+          <Ionicons name="share-social-outline" size={22} color="#F5F3F4" />
+        </Pressable>
+        <Pressable onPress={() => router.push("/lyrics")} accessibilityRole="button" accessibilityLabel="Lyrics" style={({ pressed }) => [styles.bottomPillAction, pressed && styles.bottomPillActionPressed]}>
+          <Ionicons name="text" size={23} color="#F5F3F4" />
+        </Pressable>
+        <Pressable onPress={() => router.push("/audio-settings")} accessibilityRole="button" accessibilityLabel="Audio settings" style={({ pressed }) => [styles.bottomPillAction, pressed && styles.bottomPillActionPressed]}>
+          <Ionicons name="options-outline" size={23} color="#F5F3F4" />
+        </Pressable>
       </View>
       <Text style={styles.disclaimer}>{isLocalPlayback ? "LumaMusic · Local audio" : "LumaMusic"}</Text>
       </View>
@@ -342,7 +348,9 @@ function createStyles(colors: ThemePalette, isDark: boolean, surfaceStyle: Surfa
   extraControls: { flexDirection: "row", justifyContent: "center", gap: 10, marginTop: 10, flexShrink: 0 },
   extraButton: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 16, paddingVertical: 11, borderRadius: 22, backgroundColor: "rgba(255,255,255,0.075)", borderWidth: 1, borderColor: "rgba(255,255,255,0.14)" },
   extraText: { color: colors.text, fontSize: 10, fontWeight: "700" },
-  bottomGlass: { flexShrink: 0, marginBottom: 4, paddingVertical: 9, borderRadius: 28, overflow: "hidden", borderWidth: 1, borderColor: "rgba(255,255,255,0.13)", backgroundColor: "rgba(255,255,255,0.045)" },
+  bottomGlass: { width: "88%", maxWidth: 340, height: 64, flexShrink: 0, alignSelf: "center", flexDirection: "row", alignItems: "center", justifyContent: "space-around", marginBottom: 8, paddingHorizontal: 6, borderRadius: 34, overflow: "hidden", borderWidth: 1, borderColor: "rgba(255,255,255,0.17)", backgroundColor: "rgba(255,255,255,0.075)" },
+  bottomPillAction: { flex: 1, height: 50, marginHorizontal: 3, borderRadius: 26, alignItems: "center", justifyContent: "center" },
+  bottomPillActionPressed: { backgroundColor: "rgba(255,255,255,0.17)", transform: [{ scale: 0.94 }] },
   bottomSheen: { position: "absolute", top: 0, left: 18, right: 18, height: 1, backgroundColor: surfaceStyle === "liquid" ? (isDark ? "rgba(255,255,255,0.3)" : "rgba(255,255,255,0.95)") : "transparent" },
   bottom: { flexDirection: "row", alignItems: "center", paddingVertical: 10, paddingHorizontal: 8 },
   bottomAction: { flexGrow: 1, flexBasis: 0, minWidth: 0, flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 5, paddingVertical: 5 },
