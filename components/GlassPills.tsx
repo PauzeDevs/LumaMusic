@@ -1,6 +1,5 @@
 import { Ionicons } from "@react-native-vector-icons/ionicons/static";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { LiquidGlassView } from "../modules/liquid-glass/src";
 import { useTheme } from "../theme/useTheme";
 
 type ActionProps = { icon: string; label: string; onPress: () => void; active?: boolean };
@@ -8,7 +7,6 @@ export function GlassActionPill({ icon, label, onPress, active = false }: Action
   const { colors } = useTheme();
   return <Pressable onPress={onPress} style={({ pressed }) => [styles.action, { opacity: pressed ? 0.78 : 1, transform: [{ scale: pressed ? 0.96 : 1 }] }]} accessibilityRole="button" accessibilityLabel={label}>
     <View style={[styles.actionDisc, { borderColor: active ? "rgba(255,255,255,0.18)" : "rgba(255,255,255,0.08)" }]}>
-      <LiquidGlassView cornerRadius={28} style={StyleSheet.absoluteFill} />
       {active ? <View pointerEvents="none" style={styles.activeWash} /> : null}
       <Ionicons name={icon as never} size={20} color={active ? colors.accent : "#F5F3F4"} />
     </View>
@@ -19,7 +17,6 @@ export function GlassActionPill({ icon, label, onPress, active = false }: Action
 type SegmentProps<T extends string> = { values: readonly T[]; selected: T; onSelect: (value: T) => void };
 export function GlassSegmentedPill<T extends string>({ values, selected, onSelect }: SegmentProps<T>) {
   return <View style={styles.segmentShell}>
-    <LiquidGlassView cornerRadius={28} style={StyleSheet.absoluteFill} />
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.segmentContent} keyboardShouldPersistTaps="handled">
       {values.map((value) => {
         const active = value === selected;

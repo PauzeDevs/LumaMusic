@@ -49,13 +49,12 @@ const styles = StyleSheet.create({
     overflow: "hidden",
     borderWidth: 1,
     borderRadius: 22,
-    shadowColor: "#000000",
-    shadowOpacity: 0.10,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0,
+    shadowRadius: 0,
+    shadowOffset: { width: 0, height: 0 },
     elevation: 0
   },
-  androidShell: { shadowOpacity: 0, elevation: 0 },
+  androidShell: { shadowOpacity: 0, shadowRadius: 0, shadowOffset: { width: 0, height: 0 }, elevation: 0 },
   content: { flex: 1, zIndex: 1 },
   frostedHighlight: { opacity: 1 },
   clearHighlight: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 21 }
