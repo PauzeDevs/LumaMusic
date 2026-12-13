@@ -97,7 +97,7 @@ function normalizedWords(value: string): string[] {
     .toLowerCase()
     .replace(/\b(official|music video|video|visualizer|lyrics|audio|4k|hd)\b/g, " ")
     .replace(/\b(feat|featuring|ft)\b/g, " ")
-    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/[^\p{L}\p{N}\p{M}]+/gu, " ")
     .trim()
     .split(/\s+/)
     .filter(Boolean);
