@@ -38,7 +38,8 @@ function buildPlayerHtml(videoId: string, startAt: number): string {
       var startAt = ${safeStartAt};
       var player = null;
       var poller = null;
-      var pendingCommand = null;
+      var pendingCommand = window.__lumaPendingCommand || null;
+      window.__lumaPendingCommand = null;
       function send(payload) {
         if (window.ReactNativeWebView) {
           window.ReactNativeWebView.postMessage(JSON.stringify(payload));
@@ -130,8 +131,7 @@ export const YouTubeMusicVideoPlayer = forwardRef<YouTubeMusicVideoPlayerHandle,
     const html = useMemo(() => buildPlayerHtml(videoId, startAt), [videoId, startAt]);
 
     const sendCommand = useCallback((command: string, value?: number) => {
-      const script = "window.__lumaPlayerCommand && window.__lumaPlayerCommand(" +
-        JSON.stringify(command) + ", " + JSON.stringify(value ?? null) + "); true;";
+      const script = "(function(){var command=" + JSON.stringify(command) + ";var value=" + JSON.stringify(value ?? null) + ";if(window.__lumaPlayerCommand)window.__lumaPlayerCommand(command,value);else window.__lumaPendingCommand={command:command,value:value};})(); true;";
       webViewRef.current?.injectJavaScript(script);
     }, []);
 
@@ -166,6 +166,7 @@ export const YouTubeMusicVideoPlayer = forwardRef<YouTubeMusicVideoPlayerHandle,
           originWhitelist={["https://*"]}
           javaScriptEnabled
           domStorageEnabled
+          thirdPartyCookiesEnabled
           allowsInlineMediaPlayback
           allowsFullscreenVideo
           mediaPlaybackRequiresUserAction={false}
@@ -174,6 +175,7 @@ export const YouTubeMusicVideoPlayer = forwardRef<YouTubeMusicVideoPlayerHandle,
           setSupportMultipleWindows={false}
           onMessage={handleMessage}
           onError={() => onError(-1)}
+          onRenderProcessGone={() => onError(-2)}
           style={styles.webView}
           containerStyle={styles.webView}
         />
