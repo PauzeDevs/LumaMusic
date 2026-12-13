@@ -56,7 +56,7 @@ function collectRenderers(root: unknown, rendererName: string): RecordValue[] {
 }
 
 function parseDuration(value: string): number {
-  const match = value.match(/(?:^|\\D)(\\d{1,2}:\\d{2}(?::\\d{2})?)(?:\\D|$)/);
+  const match = value.match(/(?:^|\D)(\d{1,2}:\d{2}(?::\d{2})?)(?:\D|$)/);
   if (!match) return 0;
   return match[1].split(":").map(Number).reduce((total, part) => total * 60 + part, 0);
 }
@@ -84,9 +84,9 @@ function candidateFrom(item: RecordValue): VideoCandidate | null {
     subtitle
   );
   const artist = subtitle
-    .split(/\\s*[•·]\\s*/)
-    .filter((part) => !/^\\d{1,2}:\\d{2}(?::\\d{2})?$/.test(part.trim()))
-    .filter((part) => !/^\\d{4}$/.test(part.trim()))
+    .split(/\s*[•·]\s*/)
+    .filter((part) => !/^\d{1,2}:\d{2}(?::\d{2})?$/.test(part.trim()))
+    .filter((part) => !/^\d{4}$/.test(part.trim()))
     .join(" ");
 
   return { videoId, title, artist, durationSeconds: parseDuration(durationText) };
@@ -95,11 +95,11 @@ function candidateFrom(item: RecordValue): VideoCandidate | null {
 function normalizedWords(value: string): string[] {
   return value
     .toLowerCase()
-    .replace(/\\b(official|music video|video|visualizer|lyrics|audio|4k|hd)\\b/g, " ")
-    .replace(/\\b(feat|featuring|ft)\\b/g, " ")
+    .replace(/\b(official|music video|video|visualizer|lyrics|audio|4k|hd)\b/g, " ")
+    .replace(/\b(feat|featuring|ft)\b/g, " ")
     .replace(/[^a-z0-9]+/g, " ")
     .trim()
-    .split(/\\s+/)
+    .split(/\s+/)
     .filter(Boolean);
 }
 
