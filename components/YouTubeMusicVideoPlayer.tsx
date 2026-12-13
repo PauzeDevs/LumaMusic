@@ -77,7 +77,7 @@ function buildPlayerHtml(videoId: string, startAt: number): string {
           videoId: videoId,
           playerVars: {
             autoplay: 1,
-            controls: 0,
+            controls: 1,
             playsinline: 1,
             rel: 0,
             enablejsapi: 1,
