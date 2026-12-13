@@ -8,6 +8,8 @@ export type YouTubeMusicVideoPlayerHandle = {
   seekTo: (seconds: number) => void;
 };
 
+const YOUTUBE_ORIGIN_WHITELIST = ["https://*"];
+
 type Props = {
   videoId: string;
   startAt: number;
@@ -131,6 +133,9 @@ export const YouTubeMusicVideoPlayer = forwardRef<YouTubeMusicVideoPlayerHandle,
     const html = useMemo(() => buildPlayerHtml(videoId, startAt), [videoId, startAt]);
     const source = useMemo(() => ({ html, baseUrl: "https://lumamusic.devs.surf" }), [html]);
 
+    const handleWebViewError = useCallback(() => onError(-1), [onError]);
+    const handleRenderProcessGone = useCallback(() => onError(-2), [onError]);
+
     const sendCommand = useCallback((command: string, value?: number) => {
       const script = "(function(){var command=" + JSON.stringify(command) + ";var value=" + JSON.stringify(value ?? null) + ";if(window.__lumaPlayerCommand)window.__lumaPlayerCommand(command,value);else window.__lumaPendingCommand={command:command,value:value};})(); true;";
       webViewRef.current?.injectJavaScript(script);
@@ -164,7 +169,7 @@ export const YouTubeMusicVideoPlayer = forwardRef<YouTubeMusicVideoPlayerHandle,
         <WebView
           ref={webViewRef}
           source={source}
-          originWhitelist={["https://*"]}
+          originWhitelist={YOUTUBE_ORIGIN_WHITELIST}
           javaScriptEnabled
           domStorageEnabled
           thirdPartyCookiesEnabled
@@ -175,8 +180,8 @@ export const YouTubeMusicVideoPlayer = forwardRef<YouTubeMusicVideoPlayerHandle,
           bounces={false}
           setSupportMultipleWindows={false}
           onMessage={handleMessage}
-          onError={() => onError(-1)}
-          onRenderProcessGone={() => onError(-2)}
+          onError={handleWebViewError}
+          onRenderProcessGone={handleRenderProcessGone}
           style={styles.webView}
           containerStyle={styles.webView}
         />
