@@ -129,6 +129,7 @@ export const YouTubeMusicVideoPlayer = forwardRef<YouTubeMusicVideoPlayerHandle,
   }, ref) {
     const webViewRef = useRef<WebView>(null);
     const html = useMemo(() => buildPlayerHtml(videoId, startAt), [videoId, startAt]);
+    const source = useMemo(() => ({ html, baseUrl: "https://lumamusic.devs.surf" }), [html]);
 
     const sendCommand = useCallback((command: string, value?: number) => {
       const script = "(function(){var command=" + JSON.stringify(command) + ";var value=" + JSON.stringify(value ?? null) + ";if(window.__lumaPlayerCommand)window.__lumaPlayerCommand(command,value);else window.__lumaPendingCommand={command:command,value:value};})(); true;";
@@ -162,7 +163,7 @@ export const YouTubeMusicVideoPlayer = forwardRef<YouTubeMusicVideoPlayerHandle,
       <View style={styles.container}>
         <WebView
           ref={webViewRef}
-          source={{ html, baseUrl: "https://www.youtube.com" }}
+          source={source}
           originWhitelist={["https://*"]}
           javaScriptEnabled
           domStorageEnabled
