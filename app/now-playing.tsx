@@ -1,7 +1,7 @@
 import { Ionicons } from "@react-native-vector-icons/ionicons/static";
 import { router } from "expo-router";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Animated, Easing, Image, Modal, PanResponder, Pressable, Share, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Alert, Animated, Easing, Image, Modal, PanResponder, Pressable, Share, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { BlurView } from "expo-blur";
 import { darkColors, type ThemePalette } from "../theme/colors";
@@ -12,6 +12,8 @@ import { useAudioEngine } from "../providers/AudioPlayerProvider";
 import { usePreferencesStore } from "../store/preferences";
 import { useNowPlayingSeeking } from "../hooks/useNowPlayingSeeking";
 import { GlassActionPill } from "../components/GlassPills";
+import { YouTubeMusicVideoPlayer, type YouTubeMusicVideoPlayerHandle } from "../components/YouTubeMusicVideoPlayer";
+import { findMatchingYouTubeMusicVideo } from "../services/youtubeMusicVideoMatch";
 
 function playerStyleForLayout(style: PlayerStyle, width: number, height: number) {
   // Keep the artwork proportional to the available viewport so the transport
@@ -64,6 +66,17 @@ export default function NowPlayingScreen() {
   const [stylePickerVisible, setStylePickerVisible] = useState(false);
   const [sleepTimerVisible, setSleepTimerVisible] = useState(false);
   const [previousArtwork, setPreviousArtwork] = useState<string | null>(null);
+  const [videoId, setVideoId] = useState<string | null>(null);
+  const [videoMatchTrackId, setVideoMatchTrackId] = useState<string | null>(null);
+  const [videoMode, setVideoMode] = useState(false);
+  const [videoPosition, setVideoPosition] = useState(0);
+  const [videoDuration, setVideoDuration] = useState(0);
+  const [videoPlaying, setVideoPlaying] = useState(false);
+  const [videoBuffering, setVideoBuffering] = useState(false);
+  const [videoAutoplayBlocked, setVideoAutoplayBlocked] = useState(false);
+  const videoPlayerRef = useRef<YouTubeMusicVideoPlayerHandle>(null);
+  const videoStartPositionRef = useRef(0);
+  const wasAudioPlayingRef = useRef(false);
   const previousTrackArtwork = useRef<string | null>(null);
   const artworkCrossfade = useRef(new Animated.Value(1)).current;
   const artworkEntranceY = useRef(new Animated.Value(0)).current;
@@ -119,7 +132,121 @@ export default function NowPlayingScreen() {
       if (finished) setPreviousArtwork(null);
     });
   }, [track?.id, track?.artwork, motionStyle, artworkCrossfade, artworkEntranceY]);
-  const { progressRef, progressPanResponder, onProgressLayout } = useNowPlayingSeeking(duration, seekTo);
+  useEffect(() => {
+    let cancelled = false;
+    setVideoMode(false);
+    setVideoPosition(0);
+    setVideoDuration(0);
+    setVideoPlaying(false);
+    setVideoBuffering(false);
+    setVideoAutoplayBlocked(false);
+    setVideoId(null);
+    setVideoMatchTrackId(null);
+    if (track?.source !== "youtube_music") return () => { cancelled = true; };
+    void findMatchingYouTubeMusicVideo(track).then((match) => {
+      if (!cancelled) {
+        setVideoId(match);
+        setVideoMatchTrackId(match ? track.id : null);
+      }
+    }).catch(() => {
+      if (!cancelled) setVideoId(null);
+    });
+    return () => { cancelled = true; };
+  }, [track?.id, track?.source, track?.title, track?.artist]);
+  const displayDuration = videoMode && videoDuration > 0 ? videoDuration : duration;
+  const displayPosition = videoMode ? videoPosition : playbackPosition;
+  const displayIsPlaying = videoMode ? videoPlaying : isPlaying;
+  const displayIsBuffering = videoMode ? videoBuffering : isBuffering;
+  const handleSeek = useCallback((seconds: number) => {
+    if (videoMode) {
+      setVideoPosition(seconds);
+      videoPlayerRef.current?.seekTo(seconds);
+      return Promise.resolve();
+    }
+    return seekTo(seconds);
+  }, [videoMode, seekTo]);
+  const handlePlaybackToggle = useCallback(() => {
+    if (videoMode) {
+      setVideoAutoplayBlocked(false);
+      if (videoPlaying) videoPlayerRef.current?.pause();
+      else videoPlayerRef.current?.play();
+      return;
+    }
+    togglePlayback();
+  }, [videoMode, videoPlaying, togglePlayback]);
+  const switchToVideo = useCallback(() => {
+    if (!videoId || !track || videoMatchTrackId !== track.id) return;
+    videoStartPositionRef.current = Math.max(0, playbackPosition);
+    wasAudioPlayingRef.current = isPlaying;
+    if (isPlaying) togglePlayback();
+    setVideoPosition(videoStartPositionRef.current);
+    setVideoDuration(0);
+    setVideoPlaying(false);
+    setVideoBuffering(true);
+    setVideoAutoplayBlocked(false);
+    setVideoMode(true);
+  }, [videoId, track?.id, videoMatchTrackId, playbackPosition, isPlaying, togglePlayback]);
+  const switchToAudio = useCallback(async () => {
+    const resumeAudio = videoPlaying || ((videoBuffering || videoAutoplayBlocked) && wasAudioPlayingRef.current);
+    const position = videoPosition > 0 ? videoPosition : videoStartPositionRef.current;
+    setVideoMode(false);
+    setVideoPlaying(false);
+    setVideoBuffering(false);
+    setVideoAutoplayBlocked(false);
+    await seekTo(position);
+    if (resumeAudio) togglePlayback();
+  }, [videoPlaying, videoBuffering, videoAutoplayBlocked, videoPosition, seekTo, togglePlayback]);
+  const recoverAudioFromVideoError = useCallback(async () => {
+    const resumeAudio = wasAudioPlayingRef.current;
+    const position = videoPosition > 0 ? videoPosition : videoStartPositionRef.current;
+    setVideoMode(false);
+    setVideoPlaying(false);
+    setVideoBuffering(false);
+    setVideoAutoplayBlocked(false);
+    await seekTo(position);
+    if (resumeAudio) togglePlayback();
+  }, [videoPosition, seekTo, togglePlayback]);
+  const handleVideoReady = useCallback(() => setVideoBuffering(false), []);
+  const handleVideoAutoplayBlocked = useCallback(() => {
+    setVideoAutoplayBlocked(true);
+    setVideoBuffering(false);
+  }, []);
+  const handleVideoProgress = useCallback((position: number, videoLength: number) => {
+    setVideoPosition(position);
+    if (videoLength > 0) setVideoDuration(videoLength);
+  }, []);
+  const handleVideoStateChange = useCallback((state: number) => {
+    setVideoPlaying(state === 1);
+    setVideoBuffering(state === 3);
+    if (state === 0) {
+      if (repeatMode === "one" || (repeatMode === "all" && queue.length <= 1)) {
+        setVideoPosition(0);
+        videoPlayerRef.current?.seekTo(0);
+        videoPlayerRef.current?.play();
+      } else {
+        void playNext();
+      }
+    }
+  }, [playNext, repeatMode, queue.length]);
+  const handleNextTrack = useCallback(() => {
+    if (videoMode) {
+      videoPlayerRef.current?.pause();
+      setVideoMode(false);
+    }
+    void playNext();
+  }, [videoMode, playNext]);
+  const handlePreviousTrack = useCallback(() => {
+    if (videoMode) {
+      videoPlayerRef.current?.pause();
+      setVideoMode(false);
+    }
+    void playPrevious();
+  }, [videoMode, playPrevious]);
+  const handleVideoError = useCallback((code: number) => {
+    Alert.alert("Music video unavailable", "YouTube could not play this video (error " + code + "). Returning to audio playback.");
+    void recoverAudioFromVideoError();
+  }, [recoverAudioFromVideoError]);
+  const { progressRef, progressPanResponder, onProgressLayout } = useNowPlayingSeeking(displayDuration, handleSeek);
   // Mochy-inspired player gestures: swipe the artwork to change tracks and
   // swipe down to dismiss. Keep taps and the transport controls untouched.
   const artworkGesture = useMemo(() => PanResponder.create({
@@ -141,7 +268,7 @@ export default function NowPlayingScreen() {
   }
 
   const liked = likedTracks.some((item) => item.id === track.id);
-  const progress = duration > 0 ? Math.min(100, (playbackPosition / duration) * 100) : 0;
+  const progress = displayDuration > 0 ? Math.min(100, (displayPosition / displayDuration) * 100) : 0;
   const cycleSpeed = () => {
     const speeds = [0.75, 1, 1.25, 1.5, 2];
     const index = speeds.indexOf(playbackRate);
@@ -164,17 +291,21 @@ export default function NowPlayingScreen() {
           </Pressable>
           <View style={styles.brand}><Image source={require("../assets/lumamusic-icon.png")} style={styles.brandLogo} /><Text style={styles.brandName}>LumaMusic</Text></View>
         </View>
-        <Pressable onPress={chooseSleepTimer} style={styles.headerButton}><Ionicons name="moon-outline" size={22} color={sleepTimerMinutes !== null ? colors.accent : colors.text} /></Pressable>
+        {!videoMode ? <Pressable onPress={chooseSleepTimer} style={styles.headerButton}><Ionicons name="moon-outline" size={22} color={sleepTimerMinutes !== null ? colors.accent : colors.text} /></Pressable> : null}
       </View>
       <View style={styles.main}>
-        <View style={styles.artworkStage}>
-          <View pointerEvents="none" style={[styles.artworkGlow, { borderRadius: playerStyle === "vinyl" ? 999 : playerStyle === "poster" ? 16 : 28 }]} />
-          <Animated.View {...artworkGesture.panHandlers} accessibilityRole="image" accessibilityLabel={`${track.title} artwork. Swipe left or right to change tracks, swipe down to close, or hold to change player style.`} style={[styles.artFrame, { borderRadius: playerStyle === "vinyl" ? 999 : playerStyle === "poster" ? 16 : 28, transform: [{ rotate: playerStyle === "vinyl" ? vinylRotate : "0deg" }] }]}>
-          <Pressable onLongPress={() => setStylePickerVisible(true)} delayLongPress={420} style={StyleSheet.absoluteFill}>
-          {previousArtwork ? <Image source={{ uri: previousArtwork }} resizeMethod="resize" resizeMode="cover" style={[styles.artwork, StyleSheet.absoluteFill]} /> : null}
-          {track.artwork && !artworkFailed ? <Animated.Image source={{ uri: track.artwork }} resizeMethod="resize" resizeMode="cover" style={[styles.artwork, { opacity: artworkCrossfade, transform: [{ translateY: artworkEntranceY }] }]} onError={() => setArtworkFailed(true)} /> : <View style={styles.artworkFallback}><Ionicons name="musical-notes" size={56} color={colors.accent} /></View>}
-          {playerStyle === "vinyl" ? <View pointerEvents="none" style={styles.vinylGrooves}><View style={styles.vinylGrooveOuter} /><View style={styles.vinylGrooveInner} /><View style={styles.vinylSpindle} /></View> : null}
-          </Pressable>
+        <View style={[styles.artworkStage, videoMode && { width: Math.max(200, artworkSize) }]}>
+          <View pointerEvents="none" style={[styles.artworkGlow, { borderRadius: videoMode ? 18 : playerStyle === "vinyl" ? 999 : playerStyle === "poster" ? 16 : 28 }]} />
+          <Animated.View {...(!videoMode ? artworkGesture.panHandlers : {})} accessibilityRole={videoMode ? undefined : "image"} accessibilityLabel={videoMode ? `${track.title} music video` : `${track.title} artwork. Swipe left or right to change tracks, swipe down to close, or hold to change player style.`} style={[styles.artFrame, { borderRadius: videoMode ? 18 : playerStyle === "vinyl" ? 999 : playerStyle === "poster" ? 16 : 28, transform: [{ rotate: !videoMode && playerStyle === "vinyl" ? vinylRotate : "0deg" }] }]}>
+          {videoMode && videoId && videoMatchTrackId === track.id ? (
+            <YouTubeMusicVideoPlayer ref={videoPlayerRef} videoId={videoId} startAt={videoStartPositionRef.current} onReady={handleVideoReady} onProgress={handleVideoProgress} onStateChange={handleVideoStateChange} onError={handleVideoError} onAutoplayBlocked={handleVideoAutoplayBlocked} />
+          ) : (
+            <Pressable onLongPress={() => setStylePickerVisible(true)} delayLongPress={420} style={StyleSheet.absoluteFill}>
+              {previousArtwork ? <Image source={{ uri: previousArtwork }} resizeMethod="resize" resizeMode="cover" style={[styles.artwork, StyleSheet.absoluteFill]} /> : null}
+              {track.artwork && !artworkFailed ? <Animated.Image source={{ uri: track.artwork }} resizeMethod="resize" resizeMode="cover" style={[styles.artwork, { opacity: artworkCrossfade, transform: [{ translateY: artworkEntranceY }] }]} onError={() => setArtworkFailed(true)} /> : <View style={styles.artworkFallback}><Ionicons name="musical-notes" size={56} color={colors.accent} /></View>}
+              {playerStyle === "vinyl" ? <View pointerEvents="none" style={styles.vinylGrooves}><View style={styles.vinylGrooveOuter} /><View style={styles.vinylGrooveInner} /><View style={styles.vinylSpindle} /></View> : null}
+            </Pressable>
+          )}
           </Animated.View>
         </View>
         <View style={styles.trackInfo}>
@@ -187,6 +318,11 @@ export default function NowPlayingScreen() {
             <Ionicons name={liked ? "heart" : "heart-outline"} size={24} color={colors.accent} />
           </Pressable>
         </View>
+        {videoMode ? (
+          <Pressable style={styles.videoSwitchButton} onPress={() => { void switchToAudio(); }} accessibilityRole="button" accessibilityLabel="Switch to audio"><Ionicons name="musical-notes" size={14} color={colors.accent} /><Text style={styles.videoSwitchText}>Switch to Audio</Text></Pressable>
+        ) : videoId && videoMatchTrackId === track.id && windowWidth >= 244 && sleepTimerMinutes === null ? (
+          <Pressable style={styles.videoSwitchButton} onPress={switchToVideo} accessibilityRole="button" accessibilityLabel="Switch to music video"><Ionicons name="videocam-outline" size={14} color={colors.accent} /><Text style={styles.videoSwitchText}>Switch to Music Video</Text></Pressable>
+        ) : null}
         <View style={styles.progressArea}>
             <View ref={progressRef} style={[
               styles.progressTrack,
@@ -209,23 +345,25 @@ export default function NowPlayingScreen() {
               )}
             </View>
             <View style={styles.timeRow}>
-              <Text style={styles.time}>{formatTime(playbackPosition)}</Text>
-              <Text style={[styles.time, styles.timeRight]}>{progressBarStyle === "waveform" ? `-${formatTime(Math.max(0, duration - playbackPosition))}` : formatTime(duration)}</Text>
+              <Text style={styles.time}>{formatTime(displayPosition)}</Text>
+              <Text style={[styles.time, styles.timeRight]}>{progressBarStyle === "waveform" ? `-${formatTime(Math.max(0, displayDuration - displayPosition))}` : formatTime(displayDuration)}</Text>
             </View>
         </View>
-        {isBuffering ? <Text style={styles.status}>Buffering audio…</Text> : null}
+        {displayIsBuffering ? <Text style={styles.status}>{videoMode ? "Buffering video…" : "Buffering audio…"}</Text> : videoMode && videoAutoplayBlocked ? <Text style={styles.status}>Tap play to start the video</Text> : null}
         {playbackError ? <Text style={styles.error}>{playbackError}</Text> : null}
         <View style={styles.controls}>
           <Pressable onPress={toggleShuffle}><Ionicons name="shuffle" size={22} color={isShuffled ? colors.accent : colors.muted} /></Pressable>
-          <Pressable onPress={() => { void playPrevious(); }}><Ionicons name="play-skip-back" size={27} color={colors.text} /></Pressable>
-          <Pressable style={styles.play} onPress={togglePlayback} accessibilityRole="button" accessibilityLabel={isPlaying ? "Pause playback" : "Start playback"}><View style={styles.playFace}><Ionicons name={isPlaying ? "pause" : "play"} size={27} color={colors.accent} /></View></Pressable>
-          <Pressable onPress={() => { void playNext(); }}><Ionicons name="play-skip-forward" size={27} color={colors.text} /></Pressable>
+          <Pressable onPress={handlePreviousTrack}><Ionicons name="play-skip-back" size={27} color={colors.text} /></Pressable>
+          <Pressable style={styles.play} onPress={handlePlaybackToggle} accessibilityRole="button" accessibilityLabel={displayIsPlaying ? "Pause playback" : "Start playback"}><View style={styles.playFace}><Ionicons name={displayIsPlaying ? "pause" : "play"} size={27} color={colors.accent} /></View></Pressable>
+          <Pressable onPress={handleNextTrack}><Ionicons name="play-skip-forward" size={27} color={colors.text} /></Pressable>
           <Pressable onPress={cycleRepeat}><Ionicons name="repeat" size={22} color={repeatMode === "off" ? colors.muted : colors.accent} /></Pressable>
         </View>
+        {!videoMode ? (
         <View style={styles.extraControls}>
             <Pressable style={styles.extraButton} onPress={cycleSpeed}><Ionicons name="speedometer-outline" size={16} color={colors.accent} /><Text style={styles.extraText}>{playbackRate}× speed</Text></Pressable>
             <Pressable style={styles.extraButton} onPress={chooseSleepTimer}><Ionicons name="moon-outline" size={16} color={colors.accent} /><Text style={styles.extraText}>{sleepTimerMinutes === -1 ? "End of track" : sleepTimerMinutes !== null ? `${sleepTimerMinutes} min timer` : "Sleep timer"}</Text></Pressable>
         </View>
+        ) : null}
       </View>
       <View style={styles.bottomGlass}>
         <Pressable onPress={() => router.push("/queue")} accessibilityRole="button" accessibilityLabel="Queue" style={({ pressed }) => [styles.bottomPillAction, pressed && styles.bottomPillActionPressed]}>
@@ -346,6 +484,8 @@ function createStyles(colors: ThemePalette, isDark: boolean, surfaceStyle: Surfa
   extraControls: { flexDirection: "row", justifyContent: "center", gap: 10, marginTop: 10, flexShrink: 0 },
   extraButton: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 16, paddingVertical: 11, borderRadius: 22, backgroundColor: "rgba(255,255,255,0.075)", borderWidth: 1, borderColor: "rgba(255,255,255,0.14)" },
   extraText: { color: colors.text, fontSize: 10, fontWeight: "700" },
+  videoSwitchButton: { alignSelf: "center", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, minHeight: 32, paddingHorizontal: 13, borderRadius: 16, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceSoft },
+  videoSwitchText: { color: colors.text, fontSize: 11, fontWeight: "700" },
   bottomGlass: { width: "88%", maxWidth: 340, height: 64, flexShrink: 0, alignSelf: "center", flexDirection: "row", alignItems: "center", justifyContent: "space-around", marginBottom: 8, paddingHorizontal: 6, borderRadius: 34, overflow: "hidden", borderWidth: StyleSheet.hairlineWidth, borderColor: "rgba(255,255,255,0.10)", backgroundColor: "rgba(20,22,27,0.94)", shadowOpacity: 0, shadowRadius: 0, shadowOffset: { width: 0, height: 0 }, elevation: 0 },
   bottomPillAction: { flex: 1, height: 50, marginHorizontal: 3, borderRadius: 26, alignItems: "center", justifyContent: "center" },
   bottomPillActionPressed: { backgroundColor: "rgba(255,255,255,0.17)", transform: [{ scale: 0.94 }] },
