@@ -175,7 +175,7 @@ export default function NowPlayingScreen() {
     togglePlayback();
   }, [videoMode, videoPlaying, togglePlayback]);
   const switchToVideo = useCallback(() => {
-    if (!videoId || !track || videoMatchTrackId !== track.id) return;
+    if (!videoId || !track || videoMatchTrackId !== track.id || isBuffering) return;
     videoStartPositionRef.current = Math.max(0, playbackPosition);
     wasAudioPlayingRef.current = isPlaying;
     if (isPlaying) togglePlayback();
@@ -185,7 +185,7 @@ export default function NowPlayingScreen() {
     setVideoBuffering(true);
     setVideoAutoplayBlocked(false);
     setVideoMode(true);
-  }, [videoId, track?.id, videoMatchTrackId, playbackPosition, isPlaying, togglePlayback]);
+  }, [videoId, track?.id, videoMatchTrackId, playbackPosition, isPlaying, isBuffering, togglePlayback]);
   const switchToAudio = useCallback(async () => {
     const resumeAudio = videoPlaying || ((videoBuffering || videoAutoplayBlocked) && wasAudioPlayingRef.current);
     const position = videoPosition > 0 ? videoPosition : videoStartPositionRef.current;
@@ -320,7 +320,7 @@ export default function NowPlayingScreen() {
         </View>
         {videoMode ? (
           <Pressable style={styles.videoSwitchButton} onPress={() => { void switchToAudio(); }} accessibilityRole="button" accessibilityLabel="Switch to audio"><Ionicons name="musical-notes" size={14} color={colors.accent} /><Text style={styles.videoSwitchText}>Switch to Audio</Text></Pressable>
-        ) : videoId && videoMatchTrackId === track.id && windowWidth >= 244 && sleepTimerMinutes === null ? (
+        ) : videoId && videoMatchTrackId === track.id && windowWidth >= 244 && sleepTimerMinutes === null && !isBuffering ? (
           <Pressable style={styles.videoSwitchButton} onPress={switchToVideo} accessibilityRole="button" accessibilityLabel="Switch to music video"><Ionicons name="videocam-outline" size={14} color={colors.accent} /><Text style={styles.videoSwitchText}>Switch to Music Video</Text></Pressable>
         ) : null}
         <View style={styles.progressArea}>
