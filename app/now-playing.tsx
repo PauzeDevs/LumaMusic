@@ -60,6 +60,7 @@ export default function NowPlayingScreen() {
   const toggleLike = useLibraryStore((s) => s.toggleLike);
   const { togglePlayback, playNext, playPrevious, toggleShuffle, cycleRepeat, seekTo, setPlaybackRate, setSleepTimer } = useAudioEngine();
   const [videoId, setVideoId] = useState<string | null>(null);
+  const [videoMatchTrackId, setVideoMatchTrackId] = useState<string | null>(null);
   const [videoMode, setVideoMode] = useState(false);
   const [videoPosition, setVideoPosition] = useState(0);
   const [videoDuration, setVideoDuration] = useState(0);
@@ -102,9 +103,13 @@ export default function NowPlayingScreen() {
     setVideoBuffering(false);
     setVideoAutoplayBlocked(false);
     setVideoId(null);
+    setVideoMatchTrackId(null);
     if (track?.source !== "youtube_music") return () => { cancelled = true; };
     void findMatchingYouTubeMusicVideo(track).then((match) => {
-      if (!cancelled) setVideoId(match);
+      if (!cancelled) {
+        setVideoId(match);
+        setVideoMatchTrackId(match ? track.id : null);
+      }
     }).catch(() => {
       if (!cancelled) setVideoId(null);
     });
@@ -149,7 +154,7 @@ export default function NowPlayingScreen() {
     togglePlayback();
   }, [videoMode, videoPlaying, togglePlayback]);
   const switchToVideo = useCallback(() => {
-    if (!videoId) return;
+    if (!videoId || !track || videoMatchTrackId !== track.id) return;
     videoStartPositionRef.current = Math.max(0, playbackPosition);
     wasAudioPlayingRef.current = isPlaying;
     if (isPlaying) togglePlayback();
@@ -159,7 +164,7 @@ export default function NowPlayingScreen() {
     setVideoBuffering(true);
     setVideoAutoplayBlocked(false);
     setVideoMode(true);
-  }, [videoId, playbackPosition, isPlaying, togglePlayback]);
+  }, [videoId, track?.id, videoMatchTrackId, playbackPosition, isPlaying, togglePlayback]);
   const switchToAudio = useCallback(async () => {
     const resumeAudio = videoPlaying;
     const position = Math.max(0, videoPosition);
@@ -180,6 +185,11 @@ export default function NowPlayingScreen() {
     await seekTo(position);
     if (resumeAudio) togglePlayback();
   }, [videoPosition, seekTo, togglePlayback]);
+  const handleVideoReady = useCallback(() => setVideoBuffering(false), []);
+  const handleVideoAutoplayBlocked = useCallback(() => {
+    setVideoAutoplayBlocked(true);
+    setVideoBuffering(false);
+  }, []);
   const handleVideoProgress = useCallback((position: number, videoLength: number) => {
     setVideoPosition(position);
     if (videoLength > 0) setVideoDuration(videoLength);
@@ -247,16 +257,16 @@ export default function NowPlayingScreen() {
       </View>
       <View style={styles.main}>
         <Animated.View {...(!videoMode ? artworkGesture.panHandlers : {})} accessibilityRole="image" accessibilityLabel={videoMode ? `${track.title} music video` : `${track.title} artwork. Swipe left or right to change tracks, swipe down to close, or hold to change player style.`} style={[styles.artFrame, { width: videoMode ? Math.max(200, artworkSize) : artworkSize, borderRadius: videoMode ? 18 : playerStyle === "vinyl" ? 999 : playerStyle === "poster" ? 16 : 28, transform: [{ rotate: !videoMode && playerStyle === "vinyl" ? vinylRotate : "0deg" }] }]}>
-          {videoMode && videoId ? (
+          {videoMode && videoId && videoMatchTrackId === track.id ? (
             <YouTubeMusicVideoPlayer
               ref={videoPlayerRef}
               videoId={videoId}
               startAt={videoStartPositionRef.current}
-              onReady={() => setVideoBuffering(false)}
+              onReady={handleVideoReady}
               onProgress={handleVideoProgress}
               onStateChange={handleVideoStateChange}
               onError={handleVideoError}
-              onAutoplayBlocked={() => { setVideoAutoplayBlocked(true); setVideoBuffering(false); }}
+              onAutoplayBlocked={handleVideoAutoplayBlocked}
             />
           ) : (
             <Pressable onLongPress={() => setStylePickerVisible(true)} delayLongPress={420} style={StyleSheet.absoluteFill}>
@@ -281,7 +291,7 @@ export default function NowPlayingScreen() {
             <Ionicons name="musical-notes" size={14} color={colors.accent} />
             <Text style={styles.videoSwitchText}>Switch to Audio</Text>
           </Pressable>
-        ) : videoId && windowWidth >= 244 && sleepTimerMinutes === null ? (
+        ) : videoId && videoMatchTrackId === track.id && windowWidth >= 244 && sleepTimerMinutes === null ? (
           <Pressable style={styles.videoSwitchButton} onPress={switchToVideo} accessibilityRole="button" accessibilityLabel="Switch to music video">
             <Ionicons name="videocam-outline" size={14} color={colors.accent} />
             <Text style={styles.videoSwitchText}>Switch to Music Video</Text>
