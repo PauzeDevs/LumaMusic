@@ -166,15 +166,15 @@ export default function NowPlayingScreen() {
     setVideoMode(true);
   }, [videoId, track?.id, videoMatchTrackId, playbackPosition, isPlaying, togglePlayback]);
   const switchToAudio = useCallback(async () => {
-    const resumeAudio = videoPlaying;
-    const position = Math.max(0, videoPosition);
+    const resumeAudio = videoPlaying || ((videoBuffering || videoAutoplayBlocked) && wasAudioPlayingRef.current);
+    const position = videoPosition > 0 ? videoPosition : videoStartPositionRef.current;
     setVideoMode(false);
     setVideoPlaying(false);
     setVideoBuffering(false);
     setVideoAutoplayBlocked(false);
     await seekTo(position);
     if (resumeAudio) togglePlayback();
-  }, [videoPlaying, videoPosition, seekTo, togglePlayback]);
+  }, [videoPlaying, videoBuffering, videoAutoplayBlocked, videoPosition, seekTo, togglePlayback]);
   const recoverAudioFromVideoError = useCallback(async () => {
     const resumeAudio = wasAudioPlayingRef.current;
     const position = Math.max(0, videoPosition);
@@ -197,7 +197,30 @@ export default function NowPlayingScreen() {
   const handleVideoStateChange = useCallback((state: number) => {
     setVideoPlaying(state === 1);
     setVideoBuffering(state === 3);
-  }, []);
+    if (state === 0) {
+      if (repeatMode === "one" || (repeatMode === "all" && queue.length <= 1)) {
+        setVideoPosition(0);
+        videoPlayerRef.current?.seekTo(0);
+        videoPlayerRef.current?.play();
+      } else {
+        void playNext();
+      }
+    }
+  }, [playNext, repeatMode, queue.length]);
+  const handleNextTrack = useCallback(() => {
+    if (videoMode) {
+      videoPlayerRef.current?.pause();
+      setVideoMode(false);
+    }
+    void playNext();
+  }, [videoMode, playNext]);
+  const handlePreviousTrack = useCallback(() => {
+    if (videoMode) {
+      videoPlayerRef.current?.pause();
+      setVideoMode(false);
+    }
+    void playPrevious();
+  }, [videoMode, playPrevious]);
   const handleVideoError = useCallback((code: number) => {
     Alert.alert("Music video unavailable", "YouTube could not play this video (error " + code + "). Returning to audio playback.");
     void recoverAudioFromVideoError();
@@ -327,9 +350,9 @@ export default function NowPlayingScreen() {
         {playbackError ? <Text style={styles.error}>{playbackError}</Text> : null}
         <View style={styles.controls}>
           <Pressable onPress={toggleShuffle}><Ionicons name="shuffle" size={22} color={isShuffled ? colors.accent : colors.muted} /></Pressable>
-          <Pressable onPress={() => { void playPrevious(); }}><Ionicons name="play-skip-back" size={27} color={colors.text} /></Pressable>
+          <Pressable onPress={handlePreviousTrack}><Ionicons name="play-skip-back" size={27} color={colors.text} /></Pressable>
           <Pressable style={styles.play} onPress={handlePlaybackToggle} accessibilityRole="button" accessibilityLabel={displayIsPlaying ? "Pause playback" : "Start playback"}><View style={styles.playFace}><Ionicons name={displayIsPlaying ? "pause" : "play"} size={27} color={colors.accent} /></View></Pressable>
-          <Pressable onPress={() => { void playNext(); }}><Ionicons name="play-skip-forward" size={27} color={colors.text} /></Pressable>
+          <Pressable onPress={handleNextTrack}><Ionicons name="play-skip-forward" size={27} color={colors.text} /></Pressable>
           <Pressable onPress={cycleRepeat}><Ionicons name="repeat" size={22} color={repeatMode === "off" ? colors.muted : colors.accent} /></Pressable>
         </View>
         {!videoMode ? (
