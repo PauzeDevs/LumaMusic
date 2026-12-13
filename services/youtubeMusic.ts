@@ -8,17 +8,17 @@ const NEXT_URL = "https://music.youtube.com/youtubei/v1/next?prettyPrint=false";
 const CONTEXT = {
   client: {
     clientName: "WEB_REMIX",
-    clientVersion: "1.20250521.01.00",
+    clientVersion: "1.20260707.12.00",
     hl: "en",
     gl: "US"
   }
 };
 
 // InnerTube search filter params
-const FILTER_SONGS = "EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D";
-const FILTER_PLAYLISTS = "EgWKAQIoAWoKEAkQBRAKEAMQBA%3D%3D";
-const FILTER_ARTISTS = "EgWKAQIgAWoKEAkQBRAKEAMQBA%3D%3D";
-const FILTER_ALBUMS = "EgWKAQIYAWoKEAkQBRAKEAMQBA%3D%3D";
+const FILTER_SONGS = "EgWKAQIIAWoKEAkQBRAKEAMQBA==";
+const FILTER_PLAYLISTS = "EgWKAQIoAWoKEAkQBRAKEAMQBA==";
+const FILTER_ARTISTS = "EgWKAQIgAWoKEAkQBRAKEAMQBA==";
+const FILTER_ALBUMS = "EgWKAQIYAWoKEAkQBRAKEAMQBA==";
 
 type Obj = Record<string, any>;
 
@@ -202,7 +202,9 @@ async function innerTubePost(url: string, body: Obj): Promise<Obj> {
         Origin: "https://music.youtube.com",
         Referer: "https://music.youtube.com/",
         "User-Agent":
-          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "X-YouTube-Client-Name": "67",
+        "X-YouTube-Client-Version": CONTEXT.client.clientVersion
       },
       body: JSON.stringify({ context: CONTEXT, ...body })
     });
@@ -234,7 +236,14 @@ async function innerTubePost(url: string, body: Obj): Promise<Obj> {
 }
 
 async function searchRequest(query: string, params?: string): Promise<Obj> {
-  return innerTubePost(SEARCH_URL, { query, ...(params ? { params } : {}) });
+  try {
+    return await innerTubePost(SEARCH_URL, { query, ...(params ? { params } : {}) });
+  } catch (error) {
+    // A stale or rejected category filter must not make the whole search fail.
+    // Retry once without the filter so users still get general catalogue results.
+    if (!params) throw error;
+    return innerTubePost(SEARCH_URL, { query });
+  }
 }
 
 function parseDuration(value: string): number {
