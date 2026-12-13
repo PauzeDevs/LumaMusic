@@ -298,7 +298,7 @@ export default function NowPlayingScreen() {
           <View pointerEvents="none" style={[styles.artworkGlow, { borderRadius: videoMode ? 18 : playerStyle === "vinyl" ? 999 : playerStyle === "poster" ? 16 : 28 }]} />
           <Animated.View {...(!videoMode ? artworkGesture.panHandlers : {})} accessibilityRole={videoMode ? undefined : "image"} accessibilityLabel={videoMode ? `${track.title} music video` : `${track.title} artwork. Swipe left or right to change tracks, swipe down to close, or hold to change player style.`} style={[styles.artFrame, { borderRadius: videoMode ? 18 : playerStyle === "vinyl" ? 999 : playerStyle === "poster" ? 16 : 28, transform: [{ rotate: !videoMode && playerStyle === "vinyl" ? vinylRotate : "0deg" }] }]}>
           {videoMode && videoId && videoMatchTrackId === track.id ? (
-            <YouTubeMusicVideoPlayer ref={videoPlayerRef} videoId={videoId} startAt={videoStartPositionRef.current} onReady={handleVideoReady} onProgress={handleVideoProgress} onStateChange={handleVideoStateChange} onError={handleVideoError} onAutoplayBlocked={handleVideoAutoplayBlocked} />
+            <YouTubeMusicVideoPlayer ref={videoPlayerRef} videoId={videoId} startAt={videoStartPositionRef.current} autoPlay={wasAudioPlayingRef.current} onReady={handleVideoReady} onProgress={handleVideoProgress} onStateChange={handleVideoStateChange} onError={handleVideoError} onAutoplayBlocked={handleVideoAutoplayBlocked} />
           ) : (
             <Pressable onLongPress={() => setStylePickerVisible(true)} delayLongPress={420} style={StyleSheet.absoluteFill}>
               {previousArtwork ? <Image source={{ uri: previousArtwork }} resizeMethod="resize" resizeMode="cover" style={[styles.artwork, StyleSheet.absoluteFill]} /> : null}
