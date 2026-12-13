@@ -4,15 +4,15 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Animated, Easing, Image, Modal, PanResponder, Pressable, Share, StyleSheet, Text, View, ScrollView, useWindowDimensions } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { BlurView } from "expo-blur";
-import type { ThemePalette } from "../theme/colors";
+import { darkColors, type ThemePalette } from "../theme/colors";
 import type { PlayerStyle, SurfaceStyle } from "../store/preferences";
-import { useTheme } from "../theme/useTheme";
 import { usePlayerStore } from "../store/player";
 import { useLibraryStore } from "../store/library";
 import { useAudioEngine } from "../providers/AudioPlayerProvider";
 import { usePreferencesStore } from "../store/preferences";
 import { useNowPlayingSeeking } from "../hooks/useNowPlayingSeeking";
 import { GlassActionPill } from "../components/GlassPills";
+import { LiquidGlassView } from "../modules/liquid-glass/src";
 
 function playerStyleForLayout(style: PlayerStyle, width: number, height: number) {
   // Keep the artwork proportional to the available viewport so the transport
@@ -21,7 +21,7 @@ function playerStyleForLayout(style: PlayerStyle, width: number, height: number)
   const compact = style === "compact";
   const preferred = compact
     ? Math.min(width * 0.58, height * 0.22, 228)
-    : Math.min(availableWidth, height * 0.30, 344);
+    : Math.min(availableWidth, height * (height < 760 ? 0.22 : 0.26), 320);
   const minimum = compact ? 132 : 144;
   return Math.max(minimum, Math.min(availableWidth, preferred));
 }
@@ -32,7 +32,9 @@ function formatTime(seconds: number) {
 }
 
 export default function NowPlayingScreen() {
-  const { colors, blurTint, isDark } = useTheme();
+  // Now Playing keeps a consistent dark, artwork-first identity in both app themes.
+  const colors = darkColors;
+  const isDark = true;
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const track = usePlayerStore((s) => s.currentTrack);
   const isPlaying = usePlayerStore((s) => s.isPlaying);
@@ -153,7 +155,8 @@ export default function NowPlayingScreen() {
   return (
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
       {track.artwork ? <Animated.Image source={{ uri: track.artwork }} resizeMode="cover" blurRadius={28} style={[styles.ambientArtwork, { opacity: motionStyle === "off" ? 0.08 : 0.2 }]} /> : null}
-      <BlurView tint={blurTint} intensity={surfaceStyle === "liquid" ? 58 : surfaceStyle === "frosted" ? 76 : surfaceStyle === "clear" ? 88 : 52} style={styles.ambientBlur} />
+      <BlurView tint="dark" intensity={72} style={styles.ambientBlur} />
+      <View pointerEvents="none" style={styles.ambientScrim} />
       <View style={styles.content}>
       <View style={styles.header}>
         <View style={styles.headerLeading}>
@@ -226,6 +229,7 @@ export default function NowPlayingScreen() {
         </View>
       </View>
       <View style={styles.bottomGlass}>
+        <LiquidGlassView cornerRadius={28} style={StyleSheet.absoluteFill} />
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ justifyContent: "center", alignItems: "center", gap: 14, paddingHorizontal: 8 }}>
           <GlassActionPill icon="list" label="Queue" onPress={() => router.push("/queue")} />
           <GlassActionPill icon="share-social-outline" label="Share" onPress={() => Share.share({ message: track.title + " by " + track.artist + " · " + (track.permalink ?? track.youtubeUrl ?? "LumaMusic") })} />
@@ -278,11 +282,12 @@ export default function NowPlayingScreen() {
 }
 
 function createStyles(colors: ThemePalette, isDark: boolean, surfaceStyle: SurfaceStyle, artworkSize: number) { return StyleSheet.create({
-  safe: { ...StyleSheet.absoluteFill, backgroundColor: colors.background, paddingHorizontal: 0, overflow: "hidden" },
+  safe: { ...StyleSheet.absoluteFill, backgroundColor: "#07090D", paddingHorizontal: 0, overflow: "hidden" },
   content: { flex: 1, minWidth: 0, alignSelf: "stretch", paddingHorizontal: 22 },
   ambientArtwork: { ...StyleSheet.absoluteFill },
-  ambientBlur: { ...StyleSheet.absoluteFill, opacity: 0.92 },
-  header: { height: 58, flexDirection: "row", alignItems: "center", justifyContent: "space-between", position: "relative" },
+  ambientBlur: { ...StyleSheet.absoluteFill, opacity: 0.78 },
+  ambientScrim: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(4,7,11,0.68)" },
+  header: { height: 54, flexDirection: "row", alignItems: "center", justifyContent: "space-between", position: "relative" },
   headerLeading: { flexDirection: "row", alignItems: "center", gap: 10 },
   headerButton: { width: 42, height: 42, alignItems: "center", justifyContent: "center", borderRadius: 21, backgroundColor: isDark ? "rgba(255,255,255,0.075)" : "rgba(255,255,255,0.52)", borderWidth: 1, borderColor: isDark ? "rgba(255,255,255,0.18)" : "rgba(255,255,255,0.82)" },
   brand: { flexDirection: "row", alignItems: "center", gap: 9 },
@@ -291,8 +296,8 @@ function createStyles(colors: ThemePalette, isDark: boolean, surfaceStyle: Surfa
   headerCopy: { position: "absolute", left: 52, right: 52, top: 0, bottom: 0, alignItems: "center", justifyContent: "center", gap: 3 },
   overline: { color: colors.accent, fontSize: 8, fontWeight: "800", letterSpacing: 1.7 },
   headerTitle: { color: colors.muted, fontSize: 12, lineHeight: 16, fontWeight: "600", includeFontPadding: false, textAlign: "center" },
-  main: { flex: 1, minHeight: 0, alignSelf: "stretch", justifyContent: "flex-start", paddingTop: 8, paddingBottom: 12 },
-  artworkStage: { width: artworkSize, maxWidth: "100%", alignSelf: "center", flexShrink: 0, aspectRatio: 1, marginBottom: 14, position: "relative", overflow: "visible" },
+  main: { flex: 1, minHeight: 0, alignSelf: "stretch", justifyContent: "space-evenly", paddingTop: 4, paddingBottom: 6 },
+  artworkStage: { width: artworkSize, maxWidth: "100%", alignSelf: "center", flexShrink: 0, aspectRatio: 1, marginBottom: 8, position: "relative", overflow: "visible" },
   artworkGlow: { ...StyleSheet.absoluteFill, transform: [{ scale: 1.035 }], backgroundColor: isDark ? "rgba(255,255,255,0.055)" : "rgba(255,255,255,0.16)", borderWidth: 1, borderColor: isDark ? "rgba(255,255,255,0.12)" : "rgba(255,255,255,0.7)", shadowColor: "#FFFFFF", shadowOpacity: isDark ? 0.46 : 0.22, shadowRadius: isDark ? 34 : 24, shadowOffset: { width: 0, height: 0 }, elevation: isDark ? 12 : 5 },
   artFrame: { ...StyleSheet.absoluteFill, width: "100%", height: "100%", borderRadius: 8, overflow: "hidden", backgroundColor: colors.surfaceElevated, borderWidth: 1, borderColor: isDark ? "rgba(255,255,255,0.20)" : colors.border, shadowColor: "#000", shadowOpacity: isDark ? 0.16 : 0.10, shadowRadius: 14, shadowOffset: { width: 0, height: 8 }, elevation: 3 },
   artwork: { width: "100%", height: "100%" },
@@ -307,7 +312,7 @@ function createStyles(colors: ThemePalette, isDark: boolean, surfaceStyle: Surfa
   qualityBadge: { alignSelf: "flex-start", marginTop: 7, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 7, backgroundColor: colors.surfaceSoft, borderWidth: 1, borderColor: colors.border },
   qualityText: { color: colors.muted, fontSize: 10, fontWeight: "700", letterSpacing: 0.35 },
   like: { padding: 8 },
-  progressArea: { marginTop: 20 },
+  progressArea: { marginTop: 12 },
   externalPlayback: { marginTop: 24, minHeight: 92, alignItems: "center", justifyContent: "center", gap: 10 },
   externalPlaybackHeader: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7 },
   externalPlaybackText: { color: colors.muted, fontSize: 10 },
@@ -331,13 +336,13 @@ function createStyles(colors: ThemePalette, isDark: boolean, surfaceStyle: Surfa
   timeRight: { textAlign: "right", alignSelf: "flex-end" },
   status: { color: colors.muted, fontSize: 10, textAlign: "center", marginTop: 12 },
   error: { color: colors.danger, fontSize: 10, textAlign: "center", marginTop: 12 },
-  controls: { flexDirection: "row", justifyContent: "space-around", alignItems: "center", marginTop: 26, paddingHorizontal: 8 },
-  play: { width: 72, height: 72, borderRadius: 36, backgroundColor: colors.surfaceElevated, borderWidth: 1, borderColor: colors.border, alignItems: "center", justifyContent: "center", shadowColor: "#000000", shadowOpacity: isDark ? 0.18 : 0.06, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 3 },
-  playFace: { width: 58, height: 58, borderRadius: 29, backgroundColor: colors.surfaceSoft, borderWidth: 1, borderColor: colors.border, alignItems: "center", justifyContent: "center" },
-  extraControls: { flexDirection: "row", justifyContent: "center", gap: 10, marginTop: 14, flexShrink: 0 },
-  extraButton: { flexDirection: "row", alignItems: "center", gap: 7, paddingHorizontal: 13, paddingVertical: 9, borderRadius: 15, backgroundColor: isDark ? "rgba(255,255,255,0.075)" : "rgba(255,255,255,0.58)", borderWidth: 1, borderColor: colors.border },
+  controls: { flexDirection: "row", justifyContent: "space-around", alignItems: "center", marginTop: 16, paddingHorizontal: 8 },
+  play: { width: 76, height: 76, borderRadius: 38, backgroundColor: colors.surfaceElevated, borderWidth: 1, borderColor: colors.border, alignItems: "center", justifyContent: "center", shadowColor: "#000000", shadowOpacity: isDark ? 0.18 : 0.06, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 3 },
+  playFace: { width: 62, height: 62, borderRadius: 31, backgroundColor: colors.surfaceSoft, borderWidth: 1, borderColor: colors.border, alignItems: "center", justifyContent: "center" },
+  extraControls: { flexDirection: "row", justifyContent: "center", gap: 10, marginTop: 10, flexShrink: 0 },
+  extraButton: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 16, paddingVertical: 11, borderRadius: 22, backgroundColor: "rgba(255,255,255,0.075)", borderWidth: 1, borderColor: "rgba(255,255,255,0.14)" },
   extraText: { color: colors.text, fontSize: 10, fontWeight: "700" },
-  bottomGlass: { flexShrink: 0, marginBottom: 6, paddingVertical: 4 },
+  bottomGlass: { flexShrink: 0, marginBottom: 4, paddingVertical: 9, borderRadius: 28, overflow: "hidden", borderWidth: 1, borderColor: "rgba(255,255,255,0.13)", backgroundColor: "rgba(255,255,255,0.045)" },
   bottomSheen: { position: "absolute", top: 0, left: 18, right: 18, height: 1, backgroundColor: surfaceStyle === "liquid" ? (isDark ? "rgba(255,255,255,0.3)" : "rgba(255,255,255,0.95)") : "transparent" },
   bottom: { flexDirection: "row", alignItems: "center", paddingVertical: 10, paddingHorizontal: 8 },
   bottomAction: { flexGrow: 1, flexBasis: 0, minWidth: 0, flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 5, paddingVertical: 5 },
