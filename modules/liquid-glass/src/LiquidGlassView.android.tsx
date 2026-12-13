@@ -27,7 +27,7 @@ export function LiquidGlassView({ style, cornerRadius = 24 }: LiquidGlassViewPro
 
 const styles = StyleSheet.create({
   surface: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: "transparent",
     borderWidth: StyleSheet.hairlineWidth,
     overflow: "hidden"
