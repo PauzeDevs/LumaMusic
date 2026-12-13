@@ -13,6 +13,7 @@ const YOUTUBE_ORIGIN_WHITELIST = ["https://*"];
 type Props = {
   videoId: string;
   startAt: number;
+  autoPlay: boolean;
   onReady: () => void;
   onProgress: (position: number, duration: number) => void;
   onStateChange: (state: number) => void;
@@ -20,9 +21,10 @@ type Props = {
   onAutoplayBlocked: () => void;
 };
 
-function buildPlayerHtml(videoId: string, startAt: number): string {
+function buildPlayerHtml(videoId: string, startAt: number, autoPlay: boolean): string {
   const safeVideoId = JSON.stringify(videoId);
   const safeStartAt = String(Math.max(0, Math.floor(startAt)));
+  const safeAutoPlay = autoPlay ? "1" : "0";
   return `<!doctype html>
 <html>
 <head>
@@ -76,7 +78,7 @@ function buildPlayerHtml(videoId: string, startAt: number): string {
           height: "100%",
           videoId: videoId,
           playerVars: {
-            autoplay: 1,
+            autoplay: ${safeAutoPlay},
             controls: 1,
             playsinline: 1,
             rel: 0,
@@ -87,7 +89,7 @@ function buildPlayerHtml(videoId: string, startAt: number): string {
             onReady: function (event) {
               send({ type: "ready" });
               if (startAt > 0) event.target.seekTo(startAt, true);
-              event.target.playVideo();
+              if (${safeAutoPlay} === "1") event.target.playVideo();
               if (pendingCommand) {
                 var command = pendingCommand;
                 pendingCommand = null;
@@ -123,6 +125,7 @@ export const YouTubeMusicVideoPlayer = forwardRef<YouTubeMusicVideoPlayerHandle,
   function YouTubeMusicVideoPlayer({
     videoId,
     startAt,
+    autoPlay,
     onReady,
     onProgress,
     onStateChange,
@@ -130,7 +133,7 @@ export const YouTubeMusicVideoPlayer = forwardRef<YouTubeMusicVideoPlayerHandle,
     onAutoplayBlocked
   }, ref) {
     const webViewRef = useRef<WebView>(null);
-    const html = useMemo(() => buildPlayerHtml(videoId, startAt), [videoId, startAt]);
+    const html = useMemo(() => buildPlayerHtml(videoId, startAt, autoPlay), [videoId, startAt, autoPlay]);
     const source = useMemo(() => ({ html, baseUrl: "https://lumamusic.devs.surf" }), [html]);
 
     const handleWebViewError = useCallback(() => onError(-1), [onError]);
