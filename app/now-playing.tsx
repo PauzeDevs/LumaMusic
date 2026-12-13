@@ -12,7 +12,6 @@ import { useAudioEngine } from "../providers/AudioPlayerProvider";
 import { usePreferencesStore } from "../store/preferences";
 import { useNowPlayingSeeking } from "../hooks/useNowPlayingSeeking";
 import { GlassActionPill } from "../components/GlassPills";
-import { LiquidGlassView } from "../modules/liquid-glass/src";
 
 function playerStyleForLayout(style: PlayerStyle, width: number, height: number) {
   // Keep the artwork proportional to the available viewport so the transport
@@ -229,7 +228,6 @@ export default function NowPlayingScreen() {
         </View>
       </View>
       <View style={styles.bottomGlass}>
-        <LiquidGlassView cornerRadius={34} style={StyleSheet.absoluteFill} />
         <Pressable onPress={() => router.push("/queue")} accessibilityRole="button" accessibilityLabel="Queue" style={({ pressed }) => [styles.bottomPillAction, pressed && styles.bottomPillActionPressed]}>
           <Ionicons name="list" size={23} color="#F5F3F4" />
         </Pressable>
@@ -348,7 +346,7 @@ function createStyles(colors: ThemePalette, isDark: boolean, surfaceStyle: Surfa
   extraControls: { flexDirection: "row", justifyContent: "center", gap: 10, marginTop: 10, flexShrink: 0 },
   extraButton: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 16, paddingVertical: 11, borderRadius: 22, backgroundColor: "rgba(255,255,255,0.075)", borderWidth: 1, borderColor: "rgba(255,255,255,0.14)" },
   extraText: { color: colors.text, fontSize: 10, fontWeight: "700" },
-  bottomGlass: { width: "88%", maxWidth: 340, height: 64, flexShrink: 0, alignSelf: "center", flexDirection: "row", alignItems: "center", justifyContent: "space-around", marginBottom: 8, paddingHorizontal: 6, borderRadius: 34, overflow: "hidden", borderWidth: 1, borderColor: "rgba(255,255,255,0.17)", backgroundColor: "rgba(255,255,255,0.075)" },
+  bottomGlass: { width: "88%", maxWidth: 340, height: 64, flexShrink: 0, alignSelf: "center", flexDirection: "row", alignItems: "center", justifyContent: "space-around", marginBottom: 8, paddingHorizontal: 6, borderRadius: 34, overflow: "hidden", borderWidth: StyleSheet.hairlineWidth, borderColor: "rgba(255,255,255,0.10)", backgroundColor: "rgba(20,22,27,0.94)", shadowOpacity: 0, shadowRadius: 0, shadowOffset: { width: 0, height: 0 }, elevation: 0 },
   bottomPillAction: { flex: 1, height: 50, marginHorizontal: 3, borderRadius: 26, alignItems: "center", justifyContent: "center" },
   bottomPillActionPressed: { backgroundColor: "rgba(255,255,255,0.17)", transform: [{ scale: 0.94 }] },
   bottomSheen: { position: "absolute", top: 0, left: 18, right: 18, height: 1, backgroundColor: surfaceStyle === "liquid" ? (isDark ? "rgba(255,255,255,0.3)" : "rgba(255,255,255,0.95)") : "transparent" },

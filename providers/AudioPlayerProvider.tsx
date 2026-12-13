@@ -468,6 +468,7 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
     pendingResumePositionRef.current = Number.isFinite(resumePosition) && resumePosition !== undefined && resumePosition > 0 ? resumePosition : null;
     if (!isExternalTrack(track) && !isLocalTrack(track)) throw new Error("This track has no supported playback source.");
     const requestId = ++playbackRequestSequence.current;
+    const isCurrentRequest = () => requestId === playbackRequestSequence.current && usePlayerStore.getState().currentTrack?.id === track.id;
     preloadedNativeNextTrack.current = null;
     crossfadeTriggeredForTrack.current = null;
     void cancelNativeAudioCrossfade().catch(() => undefined);
@@ -525,6 +526,7 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
               durationSeconds: stream.durationSeconds,
               sourceKind: "youtube_music"
             }, resumePosition ?? 0);
+            if (!isCurrentRequest()) return;
             // DSP preferences must never be a prerequisite for starting audio.
             // If the native effect bridge is unavailable on a device/build, keep
             // the decoded stream playable and let the normal fallback handle errors.
@@ -542,7 +544,9 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
               reverbPreset,
               spatialBalance,
             }).catch(() => undefined);
+            if (!isCurrentRequest()) return;
             await setNativeAudioPlaybackRate(playbackRate).catch(() => undefined);
+            if (!isCurrentRequest()) return;
             nativePlaybackActive.current = true;
             nativeEndedHandled.current = false;
             usePlayerStore.getState().setPlaybackStatus({
@@ -552,9 +556,12 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
               playbackDuration: stream.durationSeconds,
               playbackError: null
             });
+            if (!isCurrentRequest()) return;
             await playNativeAudio();
+            if (!isCurrentRequest()) return;
             usingNativePlayback = true;
           } catch {
+            if (!isCurrentRequest()) return;
             nativePlaybackActive.current = false;
             void pauseNativeAudio().catch(() => undefined);
           }
@@ -626,6 +633,7 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
         // Media3 and the Audio API bridge now own their respective status updates.
         return;
       } catch (error) {
+        if (!isCurrentRequest()) return;
         nativePlaybackActive.current = false;
         void pauseNativeAudio().catch(() => undefined);
         if (startupTimeoutRef.current) {
@@ -663,14 +671,18 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
             reverbPreset,
             spatialBalance
           }).catch(() => undefined);
+          if (!isCurrentRequest()) return;
           await setNativeAudioPlaybackRate(playbackRate).catch(() => undefined);
+          if (!isCurrentRequest()) return;
           nativePlaybackActive.current = true;
           nativeEndedHandled.current = false;
+          if (!isCurrentRequest()) return;
           await playNativeAudio();
+          if (!isCurrentRequest()) return;
           return;
         } catch (error) {
+          if (!isCurrentRequest()) return;
           nativePlaybackActive.current = false;
-          if (requestId !== playbackRequestSequence.current) return;
           const message = error instanceof Error ? error.message : "Could not play this local track in Android Auto.";
           usePlayerStore.getState().setPlaybackStatus({ isPlaying: false, isBuffering: false, playbackPosition: 0, playbackDuration: Math.max(0, track.durationMs / 1000), playbackError: message });
           setPlaybackError(message);
