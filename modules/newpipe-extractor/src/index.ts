@@ -9,7 +9,7 @@ export type NewPipeAudioResult = {
 };
 
 type NewPipeNativeModule = {
-  extractAudio(videoId: string, requestId: string): Promise<NewPipeAudioResult>;
+  extractAudio(videoId: string, requestId: string, quality: "standard" | "high" | "very_high"): Promise<NewPipeAudioResult>;
   cancelExtraction(requestId: string): void;
 };
 
@@ -24,7 +24,8 @@ function createRequestId(): string {
 
 export async function resolveWithNewPipe(
   videoId: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  quality: "standard" | "high" | "very_high" = "standard"
 ): Promise<NewPipeAudioResult | null> {
   if (!nativeModule || signal?.aborted) return null;
 
@@ -45,7 +46,7 @@ export async function resolveWithNewPipe(
 
     // The request ID is unique per extraction: cancelling one playback attempt
     // must not disconnect another attempt for the same YouTube video.
-    const extraction = nativeModule.extractAudio(videoId, requestId);
+    const extraction = nativeModule.extractAudio(videoId, requestId, quality);
     if (signal?.aborted) abortHandler?.();
 
     return await (aborted
