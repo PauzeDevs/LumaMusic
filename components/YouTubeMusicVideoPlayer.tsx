@@ -89,7 +89,7 @@ function buildPlayerHtml(videoId: string, startAt: number, autoPlay: boolean): s
             onReady: function (event) {
               send({ type: "ready" });
               if (startAt > 0) event.target.seekTo(startAt, true);
-              if (${safeAutoPlay} === "1") event.target.playVideo();
+              if (${safeAutoPlay} === 1) event.target.playVideo();
               if (pendingCommand) {
                 var command = pendingCommand;
                 pendingCommand = null;
