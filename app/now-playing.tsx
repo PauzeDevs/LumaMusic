@@ -176,7 +176,7 @@ export default function NowPlayingScreen() {
   }, [videoMode, videoPlaying, togglePlayback]);
   const switchToVideo = useCallback(() => {
     if (!videoId || !track || videoMatchTrackId !== track.id || isBuffering) return;
-    videoStartPositionRef.current = Math.max(0, playbackPosition);
+    videoStartPositionRef.current = Number.isFinite(playbackPosition) ? Math.max(0, playbackPosition) : 0;
     wasAudioPlayingRef.current = isPlaying;
     if (isPlaying) togglePlayback();
     setVideoPosition(videoStartPositionRef.current);
@@ -188,7 +188,7 @@ export default function NowPlayingScreen() {
   }, [videoId, track?.id, videoMatchTrackId, playbackPosition, isPlaying, isBuffering, togglePlayback]);
   const switchToAudio = useCallback(async () => {
     const resumeAudio = videoPlaying || ((videoBuffering || videoAutoplayBlocked) && wasAudioPlayingRef.current);
-    const position = videoPosition > 0 ? videoPosition : videoStartPositionRef.current;
+    const position = Number.isFinite(videoPosition) ? Math.max(0, videoPosition) : videoStartPositionRef.current;
     setVideoMode(false);
     setVideoPlaying(false);
     setVideoBuffering(false);
@@ -198,7 +198,7 @@ export default function NowPlayingScreen() {
   }, [videoPlaying, videoBuffering, videoAutoplayBlocked, videoPosition, seekTo, togglePlayback]);
   const recoverAudioFromVideoError = useCallback(async () => {
     const resumeAudio = wasAudioPlayingRef.current;
-    const position = videoPosition > 0 ? videoPosition : videoStartPositionRef.current;
+    const position = Number.isFinite(videoPosition) ? Math.max(0, videoPosition) : videoStartPositionRef.current;
     setVideoMode(false);
     setVideoPlaying(false);
     setVideoBuffering(false);
