@@ -7,7 +7,6 @@ import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.downloader.Downloader
 import org.schabi.newpipe.extractor.downloader.Request
 import org.schabi.newpipe.extractor.downloader.Response
-import org.schabi.newpipe.extractor.stream.AudioStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
@@ -135,7 +134,7 @@ class NewPipeExtractorModule : Module() {
       }
     }
 
-    AsyncFunction("extractAudio") { videoId: String, requestId: String ->
+    AsyncFunction("extractAudio") { videoId: String, requestId: String, quality: String ->
       require(videoId.matches(Regex("[A-Za-z0-9_-]{11}"))) {
         "Invalid YouTube video ID."
       }
@@ -158,15 +157,13 @@ class NewPipeExtractorModule : Module() {
         )
         extractor.fetchPage()
 
-        val audioStreams = extractor.audioStreams
-          .filter { it.isUrl && it.content.isNotBlank() }
-          .sortedWith(
-            compareByDescending<AudioStream> { it.format?.mimeType?.contains("audio/mp4") == true }
-              .thenByDescending { it.averageBitrate }
-          )
-
-        val best = audioStreams.firstOrNull()
-          ?: throw IllegalStateException("NewPipe did not return a direct audio stream.")
+        require(quality in setOf("standard", "high", "very_high")) { "Invalid audio quality preference." }
+        val audioStreams = extractor.audioStreams.filter { it.isUrl && it.content.isNotBlank() }
+        val target = when (quality) { "high" -> 160_000; "very_high" -> 256_000; else -> 0 }
+        val preferred = if (target > 0) audioStreams.filter { it.averageBitrate >= target } else emptyList()
+        val best = if (preferred.isNotEmpty()) preferred.maxByOrNull { it.averageBitrate } else {
+          audioStreams.sortedWith(compareByDescending<org.schabi.newpipe.extractor.stream.AudioStream> { it.format?.mimeType?.contains("audio/mp4") == true }.thenByDescending { it.averageBitrate }).firstOrNull()
+        } ?: throw IllegalStateException("NewPipe did not return a direct audio stream.")
 
         mapOf(
           "url" to best.content,

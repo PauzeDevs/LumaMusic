@@ -57,8 +57,8 @@ async function resolvePoTokenQuickly(videoId: string) {
  * NewPipe resolves YouTube's signed and throttled stream URLs before returning
  * them. Prefer it on Android; the InnerTube shortcut is retained as fallback.
  */
-async function resolveNewPipeStream(videoId: string, track: MusicTrack, signal?: AbortSignal): Promise<ResolvedYouTubeAudio | null> {
-  const result = await resolveWithNewPipe(videoId, signal);
+async function resolveNewPipeStream(videoId: string, track: MusicTrack, signal: AbortSignal | undefined, quality: "standard" | "high" | "very_high"): Promise<ResolvedYouTubeAudio | null> {
+  const result = await resolveWithNewPipe(videoId, signal, quality);
   if (!result?.url) return null;
 
   const validatedUrl = validateStreamUrl(result.url, "NewPipe");
@@ -176,14 +176,15 @@ export function extractYouTubeVideoId(track: MusicTrack): string {
  * Resolves a playable YouTube audio stream. Android uses NewPipe first so signed
  * and throttled URLs are deciphered; InnerTube client profiles remain fallback.
  */
-async function resolveYouTubeMusicAudioUncached(track: MusicTrack, videoId: string): Promise<ResolvedYouTubeAudio> {
+async function resolveYouTubeMusicAudioUncached(track: MusicTrack, videoId: string, quality: "standard" | "high" | "very_high", dataSaverEnabled: boolean): Promise<ResolvedYouTubeAudio> {
   const errors: string[] = [];
+  const effectiveQuality = dataSaverEnabled ? "standard" : quality;
 
   // Give NewPipe a short head start. On timeout, abort the native extraction
   // so its active HTTP connections are disconnected before InnerTube fallback.
   const newPipeController = new AbortController();
   let newPipeTimer: ReturnType<typeof setTimeout> | undefined;
-  const newPipeAttempt = resolveNewPipeStream(videoId, track, newPipeController.signal);
+  const newPipeAttempt = resolveNewPipeStream(videoId, track, newPipeController.signal, effectiveQuality);
   const boundedNewPipeAttempt = Promise.race([
     newPipeAttempt,
     new Promise<null>((resolve) => {
@@ -240,8 +241,7 @@ async function resolveYouTubeMusicAudioUncached(track: MusicTrack, videoId: stri
       const streamingData = payload?.streamingData;
       const adaptiveFormats: Record<string, any>[] = Array.isArray(streamingData?.adaptiveFormats) ? streamingData.adaptiveFormats : [];
       const formats: Record<string, any>[] = Array.isArray(streamingData?.formats) ? streamingData.formats : [];
-      const dataSaverEnabled = usePreferencesStore.getState().dataSaverEnabled;
-      const bestFormat = selectBestYouTubeAudioFormat([...adaptiveFormats, ...formats], dataSaverEnabled) as Record<string, any> | undefined;
+      const bestFormat = selectBestYouTubeAudioFormat([...adaptiveFormats, ...formats], dataSaverEnabled, effectiveQuality) as Record<string, any> | undefined;
       const hlsManifestUrl: string | undefined = typeof streamingData?.hlsManifestUrl === "string"
         ? streamingData.hlsManifestUrl
         : undefined;
@@ -302,31 +302,34 @@ async function resolveYouTubeMusicAudioUncached(track: MusicTrack, videoId: stri
 export async function resolveYouTubeMusicAudio(track: MusicTrack, forceRefresh = false): Promise<ResolvedYouTubeAudio> {
   const videoId = extractYouTubeVideoId(track);
   if (!VIDEO_ID_PATTERN.test(videoId)) throw new Error("Invalid YouTube video ID for this track.");
-
+  const preferences = usePreferencesStore.getState();
+  const quality = preferences.audioQuality;
+  const dataSaverEnabled = preferences.dataSaverEnabled;
+  const cacheKey = `${videoId}:${dataSaverEnabled ? "data-saver" : quality}`;
   if (forceRefresh) {
-    streamCache.delete(videoId);
+    streamCache.delete(cacheKey);
   } else {
-    const cached = getCachedStream(videoId);
+    const cached = getCachedStream(cacheKey);
     if (cached) return cached;
-    const pending = inFlightResolutions.get(videoId);
+    const pending = inFlightResolutions.get(cacheKey);
     if (pending) return pending;
   }
 
-  const version = (resolutionVersions.get(videoId) ?? 0) + 1;
-  resolutionVersions.set(videoId, version);
-  const request = resolveYouTubeMusicAudioUncached(track, videoId)
+  const version = (resolutionVersions.get(cacheKey) ?? 0) + 1;
+  resolutionVersions.set(cacheKey, version);
+  const request = resolveYouTubeMusicAudioUncached(track, videoId, quality, dataSaverEnabled)
     .then((stream) => {
-      if (resolutionVersions.get(videoId) === version) {
-        cacheStream(videoId, stream);
-        resolutionVersions.delete(videoId);
+      if (resolutionVersions.get(cacheKey) === version) {
+        cacheStream(cacheKey, stream);
+        resolutionVersions.delete(cacheKey);
       }
       return stream;
     })
     .finally(() => {
-      if (inFlightResolutions.get(videoId) === request) inFlightResolutions.delete(videoId);
-      if (resolutionVersions.get(videoId) === version) resolutionVersions.delete(videoId);
+      if (inFlightResolutions.get(cacheKey) === request) inFlightResolutions.delete(cacheKey);
+      if (resolutionVersions.get(cacheKey) === version) resolutionVersions.delete(cacheKey);
     });
 
-  inFlightResolutions.set(videoId, request);
+  inFlightResolutions.set(cacheKey, request);
   return request;
 }

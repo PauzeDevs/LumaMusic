@@ -99,6 +99,8 @@ export default function AudioSettingsScreen() {
   const crossfadeDurationSeconds = usePreferencesStore((state) => state.crossfadeDurationSeconds);
   const dataSaverEnabled = usePreferencesStore((state) => state.dataSaverEnabled);
   const setDataSaverEnabled = usePreferencesStore((state) => state.setDataSaverEnabled);
+  const audioQuality = usePreferencesStore((state) => state.audioQuality);
+  const setAudioQuality = usePreferencesStore((state) => state.setAudioQuality);
   const setCrossfadeDurationSeconds = usePreferencesStore((state) => state.setCrossfadeDurationSeconds);
   const spatialBalance = usePreferencesStore((state) => state.spatialBalance);
   const setSpatialBalance = usePreferencesStore((state) => state.setSpatialBalance);
@@ -227,16 +229,28 @@ export default function AudioSettingsScreen() {
           <View style={stylesForScreen.soonPill}><Text style={stylesForScreen.soonText}>{sourceQuality.status}</Text></View>
         </View>
         <Text style={stylesForScreen.cardSub}>{sourceQuality.title} · {sourceQuality.detail}</Text>
+        <View style={{ marginTop: 18 }}>
+          <Text style={stylesForScreen.sectionLabel}>STREAM QUALITY</Text>
+          <Text style={stylesForScreen.cardSub}>Preferred source bitrate; actual quality depends on formats available for each track.</Text>
+          <View style={{ flexDirection: "row", gap: 8, marginTop: 10 }}>
+            {([{ value: "standard", label: "Standard", detail: "Best available" }, { value: "high", label: "High", detail: "Target 160 kbps" }, { value: "very_high", label: "Very High", detail: "Target 256 kbps" }] as const).map((option) => (
+              <Pressable key={option.value} accessibilityRole="radio" accessibilityState={{ selected: audioQuality === option.value }} onPress={() => setAudioQuality(option.value)} style={{ flex: 1, padding: 10, borderRadius: 12, borderWidth: 1, borderColor: audioQuality === option.value ? colors.accent : colors.border, backgroundColor: audioQuality === option.value ? colors.surface : "transparent" }}>
+                <Text style={{ color: colors.text, fontSize: 12, fontWeight: "700" }}>{option.label}</Text>
+                <Text style={{ color: colors.muted, fontSize: 9, marginTop: 4 }}>{option.detail}</Text>
+              </Pressable>
+            ))}
+          </View>
+        </View>
         <View style={[stylesForScreen.cardHeader, { marginTop: 18 }]}>
           <View style={{ flex: 1 }}>
             <Text style={stylesForScreen.sectionLabel}>DATA SAVER</Text>
-            <Text style={stylesForScreen.cardSub}>Prefer audio formats at or below 128 kbps when the source exposes a suitable alternative.</Text>
+            <Text style={stylesForScreen.cardSub}>Overrides quality preference and prefers formats at or below 128 kbps when available.</Text>
           </View>
           <Pressable accessibilityRole="switch" accessibilityState={{ checked: dataSaverEnabled }} onPress={() => setDataSaverEnabled(!dataSaverEnabled)} style={[stylesForScreen.toggle, dataSaverEnabled && stylesForScreen.toggleOn]}>
             <View style={[stylesForScreen.toggleDot, dataSaverEnabled && stylesForScreen.toggleDotOn]} />
           </Pressable>
         </View>
-        <Text style={stylesForScreen.sourceNote}>This is a preference, not a guaranteed cap. Some stream resolvers expose only one format, and local files are not transcoded.</Text>
+        <Text style={stylesForScreen.sourceNote}>High targets 160 kbps and Very High targets 256 kbps, falling back to the best available stream if unavailable. These are preferences, not guarantees; local files are not transcoded. Data Saver takes priority.</Text>
         <View style={stylesForScreen.qualityMetaRow}>
           <View style={stylesForScreen.qualityMeta}><Text style={stylesForScreen.smallNote}>FORMAT</Text><Text style={stylesForScreen.qualityMetaValue}>{sourceQuality.format}</Text></View>
           <View style={stylesForScreen.qualityMeta}><Text style={stylesForScreen.smallNote}>MIME TYPE</Text><Text style={stylesForScreen.qualityMetaValue}>{sourceQuality.mimeType}</Text></View>
