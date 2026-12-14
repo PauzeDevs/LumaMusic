@@ -339,8 +339,7 @@ export default function NowPlayingScreen() {
                 </View>
               ) : (
                 <>
-                  <View style={[styles.progressFill, progressBarStyle === "classic" && styles.progressFillClassic, { width: `${progress}%`, backgroundColor: accentColor }]} />
-                  <View style={[styles.progressThumb, progressBarStyle === "classic" && styles.progressThumbClassic, { left: `${progress}%`, borderColor: accentColor }]} />
+                  <View style={[styles.progressFill, { width: `${progress}%` }]} />
                 </>
               )}
             </View>
@@ -352,11 +351,13 @@ export default function NowPlayingScreen() {
         {displayIsBuffering ? <Text style={styles.status}>{videoMode ? "Buffering video…" : "Buffering audio…"}</Text> : videoMode && videoAutoplayBlocked ? <Text style={styles.status}>Tap play to start the video</Text> : null}
         {playbackError ? <Text style={styles.error}>{playbackError}</Text> : null}
         <View style={styles.controls}>
-          <Pressable onPress={toggleShuffle}><Ionicons name="shuffle" size={22} color={isShuffled ? colors.accent : colors.muted} /></Pressable>
-          <Pressable style={styles.skipButton} onPress={handlePreviousTrack} accessibilityRole="button" accessibilityLabel="Previous track"><Ionicons name="play-skip-back" size={31} color={colors.text} /></Pressable>
-          <Pressable style={styles.play} onPress={handlePlaybackToggle} accessibilityRole="button" accessibilityLabel={displayIsPlaying ? "Pause playback" : "Start playback"}><Ionicons name={displayIsPlaying ? "pause" : "play"} size={30} color="#111318" /></Pressable>
-          <Pressable style={styles.skipButton} onPress={handleNextTrack} accessibilityRole="button" accessibilityLabel="Next track"><Ionicons name="play-skip-forward" size={31} color={colors.text} /></Pressable>
-          <Pressable onPress={cycleRepeat}><Ionicons name="repeat" size={22} color={repeatMode === "off" ? colors.muted : colors.accent} /></Pressable>
+          <Pressable style={styles.skipButton} onPress={handlePreviousTrack} accessibilityRole="button" accessibilityLabel="Previous track"><Ionicons name="play-back" size={34} color={colors.text} /></Pressable>
+          <Pressable style={styles.play} onPress={handlePlaybackToggle} accessibilityRole="button" accessibilityLabel={displayIsPlaying ? "Pause playback" : "Start playback"}><Ionicons name={displayIsPlaying ? "pause" : "play"} size={31} color={colors.text} /></Pressable>
+          <Pressable style={styles.skipButton} onPress={handleNextTrack} accessibilityRole="button" accessibilityLabel="Next track"><Ionicons name="play-forward" size={34} color={colors.text} /></Pressable>
+        </View>
+        <View style={styles.transportOptions}>
+          <Pressable onPress={toggleShuffle} accessibilityRole="button" accessibilityLabel="Toggle shuffle"><Ionicons name="shuffle" size={19} color={isShuffled ? colors.accent : colors.muted} /></Pressable>
+          <Pressable onPress={cycleRepeat} accessibilityRole="button" accessibilityLabel="Change repeat mode"><Ionicons name="repeat" size={19} color={repeatMode === "off" ? colors.muted : colors.accent} /></Pressable>
         </View>
         {!videoMode ? (
         <View style={styles.extraControls}>
@@ -462,15 +463,15 @@ function createStyles(colors: ThemePalette, isDark: boolean, surfaceStyle: Surfa
   externalDurationLabel: { color: colors.subtle, fontSize: 8, fontWeight: "800", letterSpacing: 1.5 },
   externalDuration: { color: colors.text, fontSize: 20, fontWeight: "700", fontVariant: ["tabular-nums"] },
   externalPlaybackHint: { color: colors.subtle, fontSize: 9, textAlign: "center" },
-  progressTrack: { height: 5, borderRadius: 5, backgroundColor: colors.border, overflow: "visible", position: "relative" },
-  progressTrackClassic: { height: 8, borderRadius: 8 },
+  progressTrack: { height: 4, borderRadius: 4, backgroundColor: "rgba(255,255,255,0.28)", overflow: "hidden", position: "relative" },
+  progressTrackClassic: { height: 4, borderRadius: 4 },
   progressTrackWaveform: { height: 34, backgroundColor: "transparent", justifyContent: "center" },
   waveformBars: { width: "100%", height: 34, flexDirection: "row", alignItems: "center", justifyContent: "space-between", position: "relative" },
   waveformBar: { width: 3, borderRadius: 3 },
   waveformThumb: { position: "absolute", width: 7, height: 7, borderRadius: 4, top: 13, marginLeft: -3.5, borderWidth: 1, borderColor: "#FFFFFF" },
   progressHitArea: { position: "absolute", top: -14, bottom: -14, left: 0, right: 0 },
-  progressFill: { height: 4, backgroundColor: colors.accent, borderRadius: 4 },
-  progressFillClassic: { height: 8, borderRadius: 8 },
+  progressFill: { height: 4, backgroundColor: "#FFFFFF", borderRadius: 4 },
+  progressFillClassic: { height: 4, borderRadius: 4 },
   progressThumb: { position: "absolute", width: 12, height: 12, borderRadius: 6, backgroundColor: colors.text, top: -4, marginLeft: -6, borderWidth: 2, borderColor: colors.accent },
   progressThumbClassic: { width: 14, height: 14, borderRadius: 7, top: -3, marginLeft: -7 },
   timeRow: { flexDirection: "row", justifyContent: "space-between", marginTop: 8 },
@@ -478,9 +479,10 @@ function createStyles(colors: ThemePalette, isDark: boolean, surfaceStyle: Surfa
   timeRight: { textAlign: "right", alignSelf: "flex-end" },
   status: { color: colors.muted, fontSize: 10, textAlign: "center", marginTop: 12 },
   error: { color: colors.danger, fontSize: 10, textAlign: "center", marginTop: 12 },
-  controls: { flexDirection: "row", justifyContent: "space-around", alignItems: "center", marginTop: 16, paddingHorizontal: 8, minHeight: 82 },
-  skipButton: { width: 52, height: 56, alignItems: "center", justifyContent: "center" },
-  play: { width: 78, height: 78, borderRadius: 39, backgroundColor: "#F5F5F7", borderWidth: 0, alignItems: "center", justifyContent: "center", shadowColor: "#000000", shadowOpacity: isDark ? 0.28 : 0.10, shadowRadius: 14, shadowOffset: { width: 0, height: 5 }, elevation: 5 },
+  controls: { flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 58, marginTop: 22, paddingHorizontal: 8, minHeight: 66 },
+  skipButton: { width: 48, height: 56, alignItems: "center", justifyContent: "center" },
+  play: { width: 52, height: 56, alignItems: "center", justifyContent: "center" },
+  transportOptions: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingHorizontal: 22, marginTop: 4 },
   extraControls: { flexDirection: "row", justifyContent: "center", gap: 10, marginTop: 10, flexShrink: 0 },
   extraButton: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 16, paddingVertical: 11, borderRadius: 22, backgroundColor: "rgba(255,255,255,0.075)", borderWidth: 1, borderColor: "rgba(255,255,255,0.14)" },
   extraText: { color: colors.text, fontSize: 10, fontWeight: "700" },
