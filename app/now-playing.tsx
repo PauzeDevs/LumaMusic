@@ -54,7 +54,6 @@ export default function NowPlayingScreen() {
   const artworkSize = playerStyleForLayout(playerStyle, windowWidth, windowHeight);
   // Let the artwork emerge from the physical top edge while keeping its lower
   // edge in normal layout flow so track metadata never overlaps it.
-  const artworkBleed = Math.min(insets.top + 74, Math.round(artworkSize * 0.64));
   const surfaceStyle = usePreferencesStore((s) => s.surfaceStyle);
   const setPlayerStyle = usePreferencesStore((s) => s.setPlayerStyle);
   const styles = createStyles(colors, isDark, surfaceStyle, artworkSize);
@@ -283,7 +282,7 @@ export default function NowPlayingScreen() {
 
   return (
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
-      {track.artwork && !videoMode ? <Animated.Image source={{ uri: track.artwork }} resizeMode="cover" style={[styles.ambientArtwork, { opacity: motionStyle === "off" ? 0.82 : 0.94 }]} /> : null}
+      {track.artwork && !videoMode ? <Pressable onLongPress={() => setStylePickerVisible(true)} delayLongPress={420} style={StyleSheet.absoluteFill}><Animated.View {...artworkGesture.panHandlers} style={StyleSheet.absoluteFill}><Animated.Image source={{ uri: track.artwork }} resizeMode="cover" style={[styles.ambientArtwork, { opacity: artworkCrossfade }]} /></Animated.View></Pressable> : null}
       <View pointerEvents="none" style={styles.ambientScrim} />
       <View pointerEvents="none" style={styles.artworkShadeTop} />
       <View pointerEvents="none" style={styles.artworkShadeBottom} />
