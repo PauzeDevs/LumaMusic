@@ -2,7 +2,7 @@ import { Ionicons } from "@react-native-vector-icons/ionicons/static";
 import { router } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Animated, Easing, Image, Modal, PanResponder, Pressable, Share, StyleSheet, Text, View, useWindowDimensions } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { BlurView } from "expo-blur";
 import { darkColors, type ThemePalette } from "../theme/colors";
 import type { PlayerStyle, SurfaceStyle } from "../store/preferences";
@@ -37,6 +37,7 @@ export default function NowPlayingScreen() {
   const colors = darkColors;
   const isDark = true;
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const track = usePlayerStore((s) => s.currentTrack);
   const isPlaying = usePlayerStore((s) => s.isPlaying);
   const isBuffering = usePlayerStore((s) => s.isBuffering);
@@ -52,6 +53,9 @@ export default function NowPlayingScreen() {
   const progressBarStyle = usePreferencesStore((s) => s.progressBarStyle);
   const playerStyle = usePreferencesStore((s) => s.playerStyle);
   const artworkSize = playerStyleForLayout(playerStyle, windowWidth, windowHeight);
+  // Let the artwork emerge from the physical top edge while keeping its lower
+  // edge in normal layout flow so track metadata never overlaps it.
+  const artworkBleed = Math.min(insets.top + 74, Math.round(artworkSize * 0.64));
   const surfaceStyle = usePreferencesStore((s) => s.surfaceStyle);
   const setPlayerStyle = usePreferencesStore((s) => s.setPlayerStyle);
   const styles = createStyles(colors, isDark, surfaceStyle, artworkSize);
@@ -294,9 +298,10 @@ export default function NowPlayingScreen() {
         {!videoMode ? <Pressable onPress={chooseSleepTimer} style={styles.headerButton}><Ionicons name="moon-outline" size={22} color={sleepTimerMinutes !== null ? colors.accent : colors.text} /></Pressable> : null}
       </View>
       <View style={styles.main}>
-        <View style={[styles.artworkStage, videoMode && { width: Math.max(200, artworkSize) }]}>
+        <View style={[styles.artworkSlot, { width: videoMode ? Math.max(200, artworkSize) : artworkSize, height: videoMode ? artworkSize : Math.max(1, artworkSize - artworkBleed) }]}>
+          <View style={[styles.artworkStage, { top: videoMode ? 0 : -artworkBleed, width: videoMode ? Math.max(200, artworkSize) : artworkSize, height: artworkSize }]}>
           <View pointerEvents="none" style={[styles.artworkGlow, { borderRadius: videoMode ? 18 : playerStyle === "vinyl" ? 999 : playerStyle === "poster" ? 16 : 28 }]} />
-          <Animated.View {...(!videoMode ? artworkGesture.panHandlers : {})} accessibilityRole={videoMode ? undefined : "image"} accessibilityLabel={videoMode ? `${track.title} music video` : `${track.title} artwork. Swipe left or right to change tracks, swipe down to close, or hold to change player style.`} style={[styles.artFrame, { borderRadius: videoMode ? 18 : playerStyle === "vinyl" ? 999 : playerStyle === "poster" ? 16 : 28, transform: [{ rotate: !videoMode && playerStyle === "vinyl" ? vinylRotate : "0deg" }] }]}>
+          <Animated.View {...(!videoMode ? artworkGesture.panHandlers : {})} accessibilityRole={videoMode ? undefined : "image"} accessibilityLabel={videoMode ? `${track.title} music video` : `${track.title} artwork. Swipe left or right to change tracks, swipe down to close, or hold to change player style.`} style={[styles.artFrame, { borderRadius: videoMode ? 18 : playerStyle === "vinyl" ? 999 : playerStyle === "poster" ? 16 : 28, transform: [{ rotate: !videoMode && playerStyle === "vinyl" ? vinylRotate : "0deg" }] }]} >
           {videoMode && videoId && videoMatchTrackId === track.id ? (
             <YouTubeMusicVideoPlayer ref={videoPlayerRef} videoId={videoId} startAt={videoStartPositionRef.current} autoPlay={wasAudioPlayingRef.current} onReady={handleVideoReady} onProgress={handleVideoProgress} onStateChange={handleVideoStateChange} onError={handleVideoError} onAutoplayBlocked={handleVideoAutoplayBlocked} />
           ) : (
@@ -307,6 +312,7 @@ export default function NowPlayingScreen() {
             </Pressable>
           )}
           </Animated.View>
+          </View>
         </View>
         <View style={styles.trackInfo}>
           <View style={{ flex: 1 }}>
@@ -430,7 +436,7 @@ function createStyles(colors: ThemePalette, isDark: boolean, surfaceStyle: Surfa
   ambientArtwork: { ...StyleSheet.absoluteFill },
   ambientBlur: { ...StyleSheet.absoluteFill, opacity: 0.78 },
   ambientScrim: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(4,7,11,0.68)" },
-  header: { height: 54, flexDirection: "row", alignItems: "center", justifyContent: "space-between", position: "relative" },
+  header: { height: 54, flexDirection: "row", alignItems: "center", justifyContent: "space-between", position: "relative", zIndex: 3, elevation: 3 },
   headerLeading: { flexDirection: "row", alignItems: "center", gap: 10 },
   headerButton: { width: 42, height: 42, alignItems: "center", justifyContent: "center", borderRadius: 21, backgroundColor: isDark ? "rgba(255,255,255,0.075)" : "rgba(255,255,255,0.52)", borderWidth: 1, borderColor: isDark ? "rgba(255,255,255,0.18)" : "rgba(255,255,255,0.82)" },
   brand: { flexDirection: "row", alignItems: "center", gap: 9 },
@@ -439,8 +445,9 @@ function createStyles(colors: ThemePalette, isDark: boolean, surfaceStyle: Surfa
   headerCopy: { position: "absolute", left: 52, right: 52, top: 0, bottom: 0, alignItems: "center", justifyContent: "center", gap: 3 },
   overline: { color: colors.accent, fontSize: 8, fontWeight: "800", letterSpacing: 1.7 },
   headerTitle: { color: colors.muted, fontSize: 12, lineHeight: 16, fontWeight: "600", includeFontPadding: false, textAlign: "center" },
-  main: { flex: 1, minHeight: 0, alignSelf: "stretch", justifyContent: "space-between", paddingTop: 8, paddingBottom: 6 },
-  artworkStage: { width: artworkSize, maxWidth: "100%", alignSelf: "center", flexShrink: 0, aspectRatio: 1, marginTop: 6, marginBottom: 12, position: "relative", overflow: "visible" },
+  main: { flex: 1, minHeight: 0, alignSelf: "stretch", justifyContent: "space-between", paddingTop: 8, paddingBottom: 6, zIndex: 1 },
+  artworkSlot: { alignSelf: "center", position: "relative", flexShrink: 0, overflow: "visible", marginBottom: 12 },
+  artworkStage: { position: "absolute", alignSelf: "center", maxWidth: "100%", flexShrink: 0, aspectRatio: 1, overflow: "visible" },
   artworkGlow: { ...StyleSheet.absoluteFill, transform: [{ scale: 1.025 }], backgroundColor: "rgba(255,255,255,0.025)", borderWidth: 1, borderColor: isDark ? "rgba(255,255,255,0.10)" : "rgba(255,255,255,0.7)", shadowColor: "#000000", shadowOpacity: isDark ? 0.52 : 0.22, shadowRadius: isDark ? 38 : 24, shadowOffset: { width: 0, height: 22 }, elevation: isDark ? 18 : 5 },
   artFrame: { ...StyleSheet.absoluteFill, width: "100%", height: "100%", borderRadius: 8, overflow: "hidden", backgroundColor: colors.surfaceElevated, borderWidth: 1, borderColor: isDark ? "rgba(255,255,255,0.20)" : colors.border, shadowColor: "#000", shadowOpacity: isDark ? 0.16 : 0.10, shadowRadius: 14, shadowOffset: { width: 0, height: 8 }, elevation: 3 },
   artwork: { width: "100%", height: "100%" },
