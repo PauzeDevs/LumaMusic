@@ -45,7 +45,6 @@ class LumaAudioEngineModule : Module() {
   private var activeTrackId: String? = null
   private var catalogDurationSeconds: Double = 0.0
   private var lastError: String? = null
-  private var foregroundPlaybackStarted = false
   private var sharedPlayerListener: Player.Listener? = null
 
   private val crossfadeEmitter = object : Runnable {
@@ -101,15 +100,18 @@ class LumaAudioEngineModule : Module() {
       }
       handler.post {
         if (released.get()) return@post
-        player = LumaSharedPlayer.getOrCreate(context).also { sharedPlayer ->
+        // Acquire the module's reference on the main looper, where ExoPlayer
+        // is constructed and all player ownership transitions are serialized.
+        val sharedPlayer = LumaSharedPlayer.attachModule(context)
+        player = sharedPlayer.also { currentPlayer ->
           pcmProcessor = LumaSharedPlayer.processor()
-          sharedPlayerListener?.let(sharedPlayer::removeListener)
+          sharedPlayerListener?.let(currentPlayer::removeListener)
           sharedPlayerListener = object : Player.Listener {
-            override fun onPlaybackStateChanged(playbackState: Int) = emitState(sharedPlayer)
-            override fun onIsPlayingChanged(isPlaying: Boolean) = emitState(sharedPlayer)
-            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = emitState(sharedPlayer)
+            override fun onPlaybackStateChanged(playbackState: Int) = emitState(currentPlayer)
+            override fun onIsPlayingChanged(isPlaying: Boolean) = emitState(currentPlayer)
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = emitState(currentPlayer)
           }
-          sharedPlayer.addListener(sharedPlayerListener!!)
+          currentPlayer.addListener(sharedPlayerListener!!)
         }
         handler.removeCallbacks(progressEmitter)
         handler.post(progressEmitter)
@@ -313,13 +315,14 @@ class LumaAudioEngineModule : Module() {
   }
 
   private fun startMediaLibraryService() {
-    if (foregroundPlaybackStarted) return
     val context = appContext.reactContext?.applicationContext ?: return
     val intent = Intent(context, LumaMediaLibraryService::class.java)
     try {
+      // Starting an already-running service is idempotent. Do not cache a
+      // one-way "started" flag: Android may destroy the service independently,
+      // and a stale flag would prevent playback from starting it again.
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent)
       else context.startService(intent)
-      foregroundPlaybackStarted = true
     } catch (error: Exception) {
       lastError = "Could not start Android media session service: ${error.message ?: "unknown error"}"
     }
@@ -387,7 +390,9 @@ class LumaAudioEngineModule : Module() {
 
   private fun discardIncomingPlayer() {
     handler.removeCallbacks(crossfadeEmitter)
-    incomingPlayer?.let { it.pause(); it.release() }
+    // Clear shared references before releasing. Player callbacks can be
+    // re-entrant during teardown and must not try to release this player twice.
+    val playerToRelease = incomingPlayer
     incomingPlayer = null
     incomingPcmProcessor = null
     incomingTrackId = null
@@ -396,6 +401,10 @@ class LumaAudioEngineModule : Module() {
     crossfadeDurationMs = 0L
     crossfadeStartPositionMs = 0L
     crossfadeBeatDurationMs = 0L
+    playerToRelease?.let {
+      runCatching { it.pause() }
+      runCatching { it.release() }
+    }
   }
 
   private fun cancelCrossfadeInternal() {
@@ -409,10 +418,11 @@ class LumaAudioEngineModule : Module() {
     val outgoing = player ?: return cancelCrossfadeInternal()
     val incoming = incomingPlayer ?: return
     val promotedId = incomingTrackId ?: return cancelCrossfadeInternal()
+    val promotedProcessor = incomingPcmProcessor ?: return cancelCrossfadeInternal()
     incoming.volume = 1f
     player = incoming
-    pcmProcessor = incomingPcmProcessor
-    LumaSharedPlayer.replace(incoming, incomingPcmProcessor!!)
+    pcmProcessor = promotedProcessor
+    LumaSharedPlayer.replace(incoming, promotedProcessor)
     LumaMediaLibraryService.updatePlayer(incoming)
     activeTrackId = promotedId
     catalogDurationSeconds = incomingDurationSeconds
@@ -492,5 +502,6 @@ class LumaAudioEngineModule : Module() {
     sharedPlayerListener = null
     player = null
     pcmProcessor = null
+    LumaSharedPlayer.detachModule()
   }
 }

@@ -102,7 +102,14 @@ class LumaPcmAudioProcessor : BaseAudioProcessor() {
       }
     }
 
-    bpmDetector?.accept(scratch, sampleCount, channels)
+    // Tempo analysis is optional metadata work. A detector failure must
+    // never escape the renderer's audio thread or interrupt playback.
+    try {
+      bpmDetector?.accept(scratch, sampleCount, channels)
+    } catch (error: RuntimeException) {
+      bpmDetector = null
+      Log.w(TAG, "BPM analysis failed; continuing without tempo metadata.", error)
+    }
 
     val output = replaceOutputBuffer(bytes).order(ByteOrder.nativeOrder())
     val processor = dsp

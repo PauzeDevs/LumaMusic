@@ -216,9 +216,20 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
       const latest = usePlayerStore.getState();
       if (!latest.isPlaying || (!isExternalTrack(latest.currentTrack) && !isLocalTrack(latest.currentTrack))) return;
 
-      // Android may leave the custom AudioContext suspended after another app
-      // takes foreground. Resume only when the store still considers playback
-      // active, so returning from ChatGPT never overrides an intentional pause.
+      // Native Android playback is owned by Media3, not the hidden audio
+      // element. Resume the correct engine after returning from another app.
+      if (nativePlaybackActive.current) {
+        const trackId = latest.currentTrack?.id;
+        void playNativeAudio().catch((error: unknown) => {
+          const current = usePlayerStore.getState();
+          if (!trackId || current.currentTrack?.id !== trackId || !current.isPlaying) return;
+          setPlaybackError(error instanceof Error ? error.message : "Could not resume native audio playback.");
+        });
+        return;
+      }
+
+      // The fallback AudioContext can be suspended after another app takes
+      // foreground. Resume only while the same track is still meant to play.
       void audioContextRef.current?.resume().then(() => {
         const current = usePlayerStore.getState();
         if (current.isPlaying && current.currentTrack?.id === latest.currentTrack?.id) {
@@ -227,7 +238,7 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
       }).catch(() => undefined);
     });
     return () => subscription.remove();
-  }, []);
+  }, [setPlaybackError]);
 
   useEffect(() => {
     if (isLocalTrack(currentTrack) || isExternalTrack(currentTrack)) return;

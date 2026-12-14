@@ -26,7 +26,7 @@ class LumaMediaLibraryService : MediaLibraryService() {
 
   override fun onCreate() {
     super.onCreate()
-    val sharedPlayer = LumaSharedPlayer.getOrCreate(applicationContext)
+    val sharedPlayer = LumaSharedPlayer.attachService(applicationContext)
     librarySession = MediaLibrarySession.Builder(this, sessionPlayer(sharedPlayer), LibraryCallback()).build()
     activeSession = librarySession
   }
@@ -35,13 +35,17 @@ class LumaMediaLibraryService : MediaLibraryService() {
     librarySession
 
   override fun onDestroy() {
-    librarySession?.release()
-    librarySession = null
-    activeSession = null
-    pendingTrackRequests.values.forEach { it.cancel(false) }
-    pendingTrackRequests.clear()
-    LumaSharedPlayer.release()
-    super.onDestroy()
+    try {
+      librarySession?.release()
+      librarySession = null
+      activeSession = null
+      pendingTrackRequests.values.forEach { it.cancel(false) }
+      pendingTrackRequests.clear()
+    } finally {
+      // Keep the shared player alive if the React Native module still owns it.
+      LumaSharedPlayer.detachService()
+      super.onDestroy()
+    }
   }
 
   companion object {
