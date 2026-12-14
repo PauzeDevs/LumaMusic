@@ -1,4 +1,4 @@
-import { forwardRef, useCallback, useImperativeHandle, useMemo, useRef } from "react";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef } from "react";
 import { StyleSheet, View } from "react-native";
 import { WebView, type WebViewMessageEvent } from "react-native-webview";
 
@@ -42,12 +42,20 @@ function buildPlayerHtml(videoId: string, startAt: number, autoPlay: boolean): s
       var startAt = ${safeStartAt};
       var player = null;
       var poller = null;
+      var readyTimeout = null;
+      var fatalErrorSent = false;
       var pendingCommand = window.__lumaPendingCommand || null;
       window.__lumaPendingCommand = null;
       function send(payload) {
         if (window.ReactNativeWebView) {
           window.ReactNativeWebView.postMessage(JSON.stringify(payload));
         }
+      }
+      function fail(code) {
+        if (fatalErrorSent) return;
+        fatalErrorSent = true;
+        stopPolling();
+        send({ type: "error", code: code });
       }
       function stopPolling() {
         if (poller) window.clearInterval(poller);
@@ -87,6 +95,8 @@ function buildPlayerHtml(videoId: string, startAt: number, autoPlay: boolean): s
           },
           events: {
             onReady: function (event) {
+              if (readyTimeout) window.clearTimeout(readyTimeout);
+              readyTimeout = null;
               send({ type: "ready" });
               if (startAt > 0) event.target.seekTo(startAt, true);
               if (${safeAutoPlay} === 1) event.target.playVideo();
@@ -102,8 +112,7 @@ function buildPlayerHtml(videoId: string, startAt: number, autoPlay: boolean): s
               else stopPolling();
             },
             onError: function (event) {
-              stopPolling();
-              send({ type: "error", code: event.data });
+              fail(event.data);
             },
             onAutoplayBlocked: function () {
               send({ type: "autoplay-blocked" });
@@ -114,6 +123,10 @@ function buildPlayerHtml(videoId: string, startAt: number, autoPlay: boolean): s
       var tag = document.createElement("script");
       tag.src = "https://www.youtube.com/iframe_api";
       tag.async = true;
+      tag.onerror = function () { fail(-3); };
+      readyTimeout = window.setTimeout(function () {
+        if (!player) fail(-4);
+      }, 15000);
       document.head.appendChild(tag);
     })();
   </script>
@@ -133,11 +146,18 @@ export const YouTubeMusicVideoPlayer = forwardRef<YouTubeMusicVideoPlayerHandle,
     onAutoplayBlocked
   }, ref) {
     const webViewRef = useRef<WebView>(null);
+    const fatalErrorReported = useRef(false);
+    useEffect(() => { fatalErrorReported.current = false; }, [videoId]);
+    const reportFatalError = useCallback((code: number) => {
+      if (fatalErrorReported.current) return;
+      fatalErrorReported.current = true;
+      onError(code);
+    }, [onError]);
     const html = useMemo(() => buildPlayerHtml(videoId, startAt, autoPlay), [videoId, startAt, autoPlay]);
     const source = useMemo(() => ({ html, baseUrl: "https://lumamusic.devs.surf" }), [html]);
 
-    const handleWebViewError = useCallback(() => onError(-1), [onError]);
-    const handleRenderProcessGone = useCallback(() => onError(-2), [onError]);
+    const handleWebViewError = useCallback(() => reportFatalError(-1), [reportFatalError]);
+    const handleRenderProcessGone = useCallback(() => reportFatalError(-2), [reportFatalError]);
 
     const sendCommand = useCallback((command: string, value?: number) => {
       const script = "(function(){var command=" + JSON.stringify(command) + ";var value=" + JSON.stringify(value ?? null) + ";if(window.__lumaPlayerCommand)window.__lumaPlayerCommand(command,value);else window.__lumaPendingCommand={command:command,value:value};})(); true;";
@@ -160,12 +180,12 @@ export const YouTubeMusicVideoPlayer = forwardRef<YouTubeMusicVideoPlayerHandle,
             Number.isFinite(message.duration) ? Math.max(0, message.duration) : 0
           );
         } else if (message.type === "state") onStateChange(Number(message.state));
-        else if (message.type === "error") onError(Number(message.code));
+        else if (message.type === "error") reportFatalError(Number(message.code));
         else if (message.type === "autoplay-blocked") onAutoplayBlocked();
       } catch {
         // Ignore malformed messages from the embedded YouTube player.
       }
-    }, [onReady, onProgress, onStateChange, onError, onAutoplayBlocked]);
+    }, [onReady, onProgress, onStateChange, reportFatalError, onAutoplayBlocked]);
 
     return (
       <View style={styles.container}>
