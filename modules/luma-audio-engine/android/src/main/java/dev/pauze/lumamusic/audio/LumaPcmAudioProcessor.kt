@@ -42,13 +42,23 @@ class LumaPcmAudioProcessor : BaseAudioProcessor() {
     encoding = inputAudioFormat.encoding
     decodedSampleRate = inputAudioFormat.sampleRate
     decodedChannelCount = inputAudioFormat.channelCount
-    bpmDetector = LumaBpmDetector(inputAudioFormat.sampleRate)
-    dspFaulted = false
-    dsp = PauzeAudioDsp(inputAudioFormat.sampleRate, inputAudioFormat.channelCount).also {
-      it.configureEqualizer(equalizerEnabled, bandDb, preampDb)
-      it.setLimiterEnabled(limiterEnabled)
-      it.setAudioEffects(reverbPreset, spatialBalance)
-    }
+    // Unsupported channel layouts should bypass the optional DSP instead of
+    // throwing from renderer configuration and taking down playback.
+    val canProcess = inputAudioFormat.sampleRate > 0 && inputAudioFormat.channelCount in 1..8
+    bpmDetector = if (canProcess) LumaBpmDetector(inputAudioFormat.sampleRate) else null
+    dsp = if (canProcess) {
+      try {
+        PauzeAudioDsp(inputAudioFormat.sampleRate, inputAudioFormat.channelCount).also {
+          it.configureEqualizer(equalizerEnabled, bandDb, preampDb)
+          it.setLimiterEnabled(limiterEnabled)
+          it.setAudioEffects(reverbPreset, spatialBalance)
+        }
+      } catch (error: RuntimeException) {
+        Log.w(TAG, "DSP initialization failed; using transparent PCM bypass.", error)
+        null
+      }
+    } else null
+    dspFaulted = dsp == null
     return inputAudioFormat
   }
 
@@ -87,8 +97,14 @@ class LumaPcmAudioProcessor : BaseAudioProcessor() {
     val bytesPerSample = if (encoding == C.ENCODING_PCM_FLOAT) 4 else 2
     val sampleCount = bytes / bytesPerSample
     val channels = inputAudioFormat.channelCount
-    require(bytes % bytesPerSample == 0 && sampleCount > 0 && sampleCount % channels == 0) {
-      "PCM buffer must contain complete interleaved frames."
+    if (channels <= 0 || bytes % bytesPerSample != 0 || sampleCount <= 0 || sampleCount % channels != 0) {
+      // A malformed or unexpected PCM block must not throw on Media3's audio
+      // render thread. Preserve the original bytes and disable DSP for this format.
+      dspFaulted = true
+      val passthrough = replaceOutputBuffer(bytes)
+      passthrough.put(inputBuffer)
+      passthrough.flip()
+      return
     }
 
     if (scratch.size < sampleCount) scratch = FloatArray(sampleCount)
@@ -102,7 +118,13 @@ class LumaPcmAudioProcessor : BaseAudioProcessor() {
       }
     }
 
-    bpmDetector?.accept(scratch, sampleCount, channels)
+    try {
+      bpmDetector?.accept(scratch, sampleCount, channels)
+    } catch (error: RuntimeException) {
+      // BPM estimation is optional analytics and must never interrupt decoding.
+      bpmDetector = null
+      Log.w(TAG, "BPM analysis failed; continuing audio playback.", error)
+    }
 
     val output = replaceOutputBuffer(bytes).order(ByteOrder.nativeOrder())
     val processor = dsp
