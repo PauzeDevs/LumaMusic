@@ -353,9 +353,9 @@ export default function NowPlayingScreen() {
         {playbackError ? <Text style={styles.error}>{playbackError}</Text> : null}
         <View style={styles.controls}>
           <Pressable onPress={toggleShuffle}><Ionicons name="shuffle" size={22} color={isShuffled ? colors.accent : colors.muted} /></Pressable>
-          <Pressable onPress={handlePreviousTrack}><Ionicons name="play-skip-back" size={27} color={colors.text} /></Pressable>
+          <Pressable style={styles.skipButton} onPress={handlePreviousTrack} accessibilityRole="button" accessibilityLabel="Previous track"><Ionicons name="play-skip-back" size={31} color={colors.text} /></Pressable>
           <Pressable style={styles.play} onPress={handlePlaybackToggle} accessibilityRole="button" accessibilityLabel={displayIsPlaying ? "Pause playback" : "Start playback"}><Ionicons name={displayIsPlaying ? "pause" : "play"} size={30} color="#111318" /></Pressable>
-          <Pressable onPress={handleNextTrack}><Ionicons name="play-skip-forward" size={27} color={colors.text} /></Pressable>
+          <Pressable style={styles.skipButton} onPress={handleNextTrack} accessibilityRole="button" accessibilityLabel="Next track"><Ionicons name="play-skip-forward" size={31} color={colors.text} /></Pressable>
           <Pressable onPress={cycleRepeat}><Ionicons name="repeat" size={22} color={repeatMode === "off" ? colors.muted : colors.accent} /></Pressable>
         </View>
         {!videoMode ? (
@@ -479,8 +479,8 @@ function createStyles(colors: ThemePalette, isDark: boolean, surfaceStyle: Surfa
   status: { color: colors.muted, fontSize: 10, textAlign: "center", marginTop: 12 },
   error: { color: colors.danger, fontSize: 10, textAlign: "center", marginTop: 12 },
   controls: { flexDirection: "row", justifyContent: "space-around", alignItems: "center", marginTop: 16, paddingHorizontal: 8, minHeight: 82 },
+  skipButton: { width: 52, height: 56, alignItems: "center", justifyContent: "center" },
   play: { width: 78, height: 78, borderRadius: 39, backgroundColor: "#F5F5F7", borderWidth: 0, alignItems: "center", justifyContent: "center", shadowColor: "#000000", shadowOpacity: isDark ? 0.28 : 0.10, shadowRadius: 14, shadowOffset: { width: 0, height: 5 }, elevation: 5 },
-  playFace: { width: 62, height: 62, borderRadius: 31, backgroundColor: colors.surfaceSoft, borderWidth: 1, borderColor: colors.border, alignItems: "center", justifyContent: "center" },
   extraControls: { flexDirection: "row", justifyContent: "center", gap: 10, marginTop: 10, flexShrink: 0 },
   extraButton: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 16, paddingVertical: 11, borderRadius: 22, backgroundColor: "rgba(255,255,255,0.075)", borderWidth: 1, borderColor: "rgba(255,255,255,0.14)" },
   extraText: { color: colors.text, fontSize: 10, fontWeight: "700" },
