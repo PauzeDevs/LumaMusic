@@ -1,0 +1,221 @@
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef } from "react";
+import { StyleSheet, View } from "react-native";
+import { WebView, type WebViewMessageEvent } from "react-native-webview";
+
+export type YouTubeMusicVideoPlayerHandle = {
+  play: () => void;
+  pause: () => void;
+  seekTo: (seconds: number) => void;
+};
+
+const YOUTUBE_ORIGIN_WHITELIST = ["https://*"];
+
+type Props = {
+  videoId: string;
+  startAt: number;
+  autoPlay: boolean;
+  onReady: () => void;
+  onProgress: (position: number, duration: number) => void;
+  onStateChange: (state: number) => void;
+  onError: (code: number) => void;
+  onAutoplayBlocked: () => void;
+};
+
+function buildPlayerHtml(videoId: string, startAt: number, autoPlay: boolean): string {
+  const safeVideoId = JSON.stringify(videoId);
+  const safeStartAt = String(Math.max(0, Math.floor(startAt)));
+  const safeAutoPlay = autoPlay ? "1" : "0";
+  return `<!doctype html>
+<html>
+<head>
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <style>
+    html, body, #player { width: 100%; height: 100%; margin: 0; padding: 0; overflow: hidden; background: #000; }
+    iframe { width: 100%; height: 100%; border: 0; }
+  </style>
+</head>
+<body>
+  <div id="player"></div>
+  <script>
+    (function () {
+      var videoId = ${safeVideoId};
+      var startAt = ${safeStartAt};
+      var player = null;
+      var poller = null;
+      var readyTimeout = null;
+      var playerReady = false;
+      var fatalErrorSent = false;
+      var pendingCommand = window.__lumaPendingCommand || null;
+      window.__lumaPendingCommand = null;
+      function send(payload) {
+        if (window.ReactNativeWebView) {
+          window.ReactNativeWebView.postMessage(JSON.stringify(payload));
+        }
+      }
+      function fail(code) {
+        if (fatalErrorSent) return;
+        fatalErrorSent = true;
+        stopPolling();
+        send({ type: "error", code: code });
+      }
+      function stopPolling() {
+        if (poller) window.clearInterval(poller);
+        poller = null;
+      }
+      function startPolling() {
+        stopPolling();
+        poller = window.setInterval(function () {
+          if (!player || typeof player.getCurrentTime !== "function") return;
+          send({
+            type: "progress",
+            position: player.getCurrentTime() || 0,
+            duration: player.getDuration() || 0
+          });
+        }, 500);
+      }
+      window.__lumaPlayerCommand = function (command, value) {
+        if (!player || typeof player[command] !== "function") {
+          pendingCommand = { command: command, value: value };
+          return;
+        }
+        if (command === "seekTo") player.seekTo(Math.max(0, Number(value) || 0), true);
+        else player[command]();
+      };
+      window.onYouTubeIframeAPIReady = function () {
+        player = new YT.Player("player", {
+          width: "100%",
+          height: "100%",
+          videoId: videoId,
+          playerVars: {
+            autoplay: ${safeAutoPlay},
+            controls: 1,
+            playsinline: 1,
+            rel: 0,
+            enablejsapi: 1,
+            origin: window.location.origin
+          },
+          events: {
+            onReady: function (event) {
+              playerReady = true;
+              if (readyTimeout) window.clearTimeout(readyTimeout);
+              readyTimeout = null;
+              send({ type: "ready" });
+              if (startAt > 0) event.target.seekTo(startAt, true);
+              if (${safeAutoPlay} === 1) event.target.playVideo();
+              if (pendingCommand) {
+                var command = pendingCommand;
+                pendingCommand = null;
+                window.__lumaPlayerCommand(command.command, command.value);
+              }
+            },
+            onStateChange: function (event) {
+              send({ type: "state", state: event.data });
+              if (event.data === YT.PlayerState.PLAYING) startPolling();
+              else stopPolling();
+            },
+            onError: function (event) {
+              fail(event.data);
+            },
+            onAutoplayBlocked: function () {
+              send({ type: "autoplay-blocked" });
+            }
+          }
+        });
+      };
+      var tag = document.createElement("script");
+      tag.src = "https://www.youtube.com/iframe_api";
+      tag.async = true;
+      tag.onerror = function () { fail(-3); };
+      readyTimeout = window.setTimeout(function () {
+        if (!playerReady) fail(-4);
+      }, 15000);
+      document.head.appendChild(tag);
+    })();
+  </script>
+</body>
+</html>`;
+}
+
+export const YouTubeMusicVideoPlayer = forwardRef<YouTubeMusicVideoPlayerHandle, Props>(
+  function YouTubeMusicVideoPlayer({
+    videoId,
+    startAt,
+    autoPlay,
+    onReady,
+    onProgress,
+    onStateChange,
+    onError,
+    onAutoplayBlocked
+  }, ref) {
+    const webViewRef = useRef<WebView>(null);
+    const fatalErrorReported = useRef(false);
+    useEffect(() => { fatalErrorReported.current = false; }, [videoId]);
+    const reportFatalError = useCallback((code: number) => {
+      if (fatalErrorReported.current) return;
+      fatalErrorReported.current = true;
+      onError(code);
+    }, [onError]);
+    const html = useMemo(() => buildPlayerHtml(videoId, startAt, autoPlay), [videoId, startAt, autoPlay]);
+    const source = useMemo(() => ({ html, baseUrl: "https://lumamusic.devs.surf" }), [html]);
+
+    const handleWebViewError = useCallback(() => reportFatalError(-1), [reportFatalError]);
+    const handleRenderProcessGone = useCallback(() => reportFatalError(-2), [reportFatalError]);
+
+    const sendCommand = useCallback((command: string, value?: number) => {
+      const script = "(function(){var command=" + JSON.stringify(command) + ";var value=" + JSON.stringify(value ?? null) + ";if(window.__lumaPlayerCommand)window.__lumaPlayerCommand(command,value);else window.__lumaPendingCommand={command:command,value:value};})(); true;";
+      webViewRef.current?.injectJavaScript(script);
+    }, []);
+
+    useImperativeHandle(ref, () => ({
+      play: () => sendCommand("playVideo"),
+      pause: () => sendCommand("pauseVideo"),
+      seekTo: (seconds: number) => sendCommand("seekTo", seconds)
+    }), [sendCommand]);
+
+    const handleMessage = useCallback((event: WebViewMessageEvent) => {
+      try {
+        const message = JSON.parse(event.nativeEvent.data);
+        if (message.type === "ready") onReady();
+        else if (message.type === "progress") {
+          onProgress(
+            Number.isFinite(message.position) ? Math.max(0, message.position) : 0,
+            Number.isFinite(message.duration) ? Math.max(0, message.duration) : 0
+          );
+        } else if (message.type === "state") onStateChange(Number(message.state));
+        else if (message.type === "error") reportFatalError(Number(message.code));
+        else if (message.type === "autoplay-blocked") onAutoplayBlocked();
+      } catch {
+        // Ignore malformed messages from the embedded YouTube player.
+      }
+    }, [onReady, onProgress, onStateChange, reportFatalError, onAutoplayBlocked]);
+
+    return (
+      <View style={styles.container}>
+        <WebView
+          ref={webViewRef}
+          source={source}
+          originWhitelist={YOUTUBE_ORIGIN_WHITELIST}
+          javaScriptEnabled
+          domStorageEnabled
+          thirdPartyCookiesEnabled
+          allowsInlineMediaPlayback
+          allowsFullscreenVideo
+          mediaPlaybackRequiresUserAction={false}
+          scrollEnabled={false}
+          bounces={false}
+          setSupportMultipleWindows={false}
+          onMessage={handleMessage}
+          onError={handleWebViewError}
+          onRenderProcessGone={handleRenderProcessGone}
+          style={styles.webView}
+          containerStyle={styles.webView}
+        />
+      </View>
+    );
+  }
+);
+
+const styles = StyleSheet.create({
+  container: { flex: 1, width: "100%", height: "100%", overflow: "hidden", backgroundColor: "#000" },
+  webView: { flex: 1, width: "100%", height: "100%", backgroundColor: "#000" }
+});
