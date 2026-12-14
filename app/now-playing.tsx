@@ -282,7 +282,7 @@ export default function NowPlayingScreen() {
 
   return (
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
-      {track.artwork && !videoMode ? <Pressable onLongPress={() => setStylePickerVisible(true)} delayLongPress={420} style={StyleSheet.absoluteFill}><Animated.View {...artworkGesture.panHandlers} style={StyleSheet.absoluteFill}><Animated.Image source={{ uri: track.artwork }} resizeMode="cover" style={[styles.ambientArtwork, { opacity: artworkCrossfade }]} /></Animated.View></Pressable> : null}
+      {track.artwork && !videoMode ? <Pressable onLongPress={() => setStylePickerVisible(true)} delayLongPress={420} style={StyleSheet.absoluteFill}><Animated.View {...artworkGesture.panHandlers} style={StyleSheet.absoluteFill}><Animated.Image source={{ uri: track.artwork }} resizeMode="contain" style={[styles.ambientArtwork, { opacity: artworkCrossfade }]} /></Animated.View></Pressable> : null}
       <View pointerEvents="none" style={styles.ambientScrim} />
       <View pointerEvents="none" style={styles.artworkShadeTop} />
       <View pointerEvents="none" style={styles.artworkShadeBottom} />
