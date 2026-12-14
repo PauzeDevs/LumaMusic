@@ -108,6 +108,13 @@ class LumaAudioEngineModule : Module() {
             override fun onPlaybackStateChanged(playbackState: Int) = emitState(sharedPlayer)
             override fun onIsPlayingChanged(isPlaying: Boolean) = emitState(sharedPlayer)
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = emitState(sharedPlayer)
+            // The shared player is the one used for foreground playback. Without
+            // this callback, Media3 failures were never copied into stateMap(),
+            // so the JS recovery path could not see the real decoder/network error.
+            override fun onPlayerError(error: PlaybackException) {
+              lastError = error.message ?: ("Playback failed (Media3 code " + error.errorCode + ").")
+              emitState(sharedPlayer)
+            }
           }
           sharedPlayer.addListener(sharedPlayerListener!!)
         }
