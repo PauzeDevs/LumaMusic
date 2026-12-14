@@ -43,6 +43,7 @@ function buildPlayerHtml(videoId: string, startAt: number, autoPlay: boolean): s
       var player = null;
       var poller = null;
       var readyTimeout = null;
+      var playerReady = false;
       var fatalErrorSent = false;
       var pendingCommand = window.__lumaPendingCommand || null;
       window.__lumaPendingCommand = null;
@@ -95,6 +96,7 @@ function buildPlayerHtml(videoId: string, startAt: number, autoPlay: boolean): s
           },
           events: {
             onReady: function (event) {
+              playerReady = true;
               if (readyTimeout) window.clearTimeout(readyTimeout);
               readyTimeout = null;
               send({ type: "ready" });
@@ -125,7 +127,7 @@ function buildPlayerHtml(videoId: string, startAt: number, autoPlay: boolean): s
       tag.async = true;
       tag.onerror = function () { fail(-3); };
       readyTimeout = window.setTimeout(function () {
-        if (!player) fail(-4);
+        if (!playerReady) fail(-4);
       }, 15000);
       document.head.appendChild(tag);
     })();
