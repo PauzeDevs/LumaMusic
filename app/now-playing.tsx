@@ -298,10 +298,10 @@ export default function NowPlayingScreen() {
         {!videoMode ? <Pressable onPress={chooseSleepTimer} style={styles.headerButton}><Ionicons name="moon-outline" size={22} color={sleepTimerMinutes !== null ? colors.accent : colors.text} /></Pressable> : null}
       </View>
       <View style={styles.main}>
-        <View style={[styles.artworkSlot, { width: videoMode ? Math.max(200, artworkSize) : artworkSize, height: videoMode ? artworkSize : Math.max(96, artworkSize - artworkBleed) }]}>
+        <View style={[styles.artworkSlot, { width: videoMode ? Math.max(200, artworkSize) : artworkSize, height: videoMode ? artworkSize : Math.max(1, artworkSize - artworkBleed) }]}>
           <View style={[styles.artworkStage, { top: videoMode ? 0 : -artworkBleed, width: videoMode ? Math.max(200, artworkSize) : artworkSize, height: artworkSize }]}>
           <View pointerEvents="none" style={[styles.artworkGlow, { borderRadius: videoMode ? 18 : playerStyle === "vinyl" ? 999 : playerStyle === "poster" ? 16 : 28 }]} />
-          <Animated.View {...(!videoMode ? artworkGesture.panHandlers : {})} accessibilityRole={videoMode ? undefined : "image"} accessibilityLabel={videoMode ? `${track.title} music video` : `${track.title} artwork. Swipe left or right to change tracks, swipe down to close, or hold to change player style.`} style={[styles.artFrame, { borderRadius: videoMode ? 18 : playerStyle === "vinyl" ? 999 : playerStyle === "poster" ? 16 : 28, transform: [{ rotate: !videoMode && playerStyle === "vinyl" ? vinylRotate : "0deg" }] }]}>{""}
+          <Animated.View {...(!videoMode ? artworkGesture.panHandlers : {})} accessibilityRole={videoMode ? undefined : "image"} accessibilityLabel={videoMode ? `${track.title} music video` : `${track.title} artwork. Swipe left or right to change tracks, swipe down to close, or hold to change player style.`} style={[styles.artFrame, { borderRadius: videoMode ? 18 : playerStyle === "vinyl" ? 999 : playerStyle === "poster" ? 16 : 28, transform: [{ rotate: !videoMode && playerStyle === "vinyl" ? vinylRotate : "0deg" }] }]} >
           {videoMode && videoId && videoMatchTrackId === track.id ? (
             <YouTubeMusicVideoPlayer ref={videoPlayerRef} videoId={videoId} startAt={videoStartPositionRef.current} autoPlay={wasAudioPlayingRef.current} onReady={handleVideoReady} onProgress={handleVideoProgress} onStateChange={handleVideoStateChange} onError={handleVideoError} onAutoplayBlocked={handleVideoAutoplayBlocked} />
           ) : (
