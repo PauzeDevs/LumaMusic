@@ -3,7 +3,6 @@ import { router } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Animated, Easing, Image, Modal, PanResponder, Pressable, Share, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
-import { BlurView } from "expo-blur";
 import { darkColors, type ThemePalette } from "../theme/colors";
 import type { PlayerStyle, SurfaceStyle } from "../store/preferences";
 import { usePlayerStore } from "../store/player";
@@ -284,9 +283,10 @@ export default function NowPlayingScreen() {
 
   return (
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
-      {track.artwork ? <Animated.Image source={{ uri: track.artwork }} resizeMode="cover" blurRadius={28} style={[styles.ambientArtwork, { opacity: motionStyle === "off" ? 0.08 : 0.2 }]} /> : null}
-      <BlurView tint="dark" intensity={72} style={styles.ambientBlur} />
+      {track.artwork && !videoMode ? <Animated.Image source={{ uri: track.artwork }} resizeMode="cover" style={[styles.ambientArtwork, { opacity: motionStyle === "off" ? 0.82 : 0.94 }]} /> : null}
       <View pointerEvents="none" style={styles.ambientScrim} />
+      <View pointerEvents="none" style={styles.artworkShadeTop} />
+      <View pointerEvents="none" style={styles.artworkShadeBottom} />
       <View style={styles.content}>
       <View style={styles.header}>
         <View style={styles.headerLeading}>
@@ -298,8 +298,8 @@ export default function NowPlayingScreen() {
         {!videoMode ? <Pressable onPress={chooseSleepTimer} style={styles.headerButton}><Ionicons name="moon-outline" size={22} color={sleepTimerMinutes !== null ? colors.accent : colors.text} /></Pressable> : null}
       </View>
       <View style={styles.main}>
-        <View style={[styles.artworkSlot, { width: videoMode ? Math.max(200, artworkSize) : artworkSize, height: videoMode ? artworkSize : Math.max(1, artworkSize - artworkBleed) }]}>
-          <View style={[styles.artworkStage, { top: videoMode ? 0 : -artworkBleed, width: videoMode ? Math.max(200, artworkSize) : artworkSize, height: artworkSize }]}>
+        {videoMode ? <View style={[styles.artworkSlot, { width: Math.max(200, artworkSize), height: artworkSize }]}>
+          <View style={[styles.artworkStage, { top: 0, width: Math.max(200, artworkSize), height: artworkSize }]}>
           <View pointerEvents="none" style={[styles.artworkGlow, { borderRadius: videoMode ? 18 : playerStyle === "vinyl" ? 999 : playerStyle === "poster" ? 16 : 28 }]} />
           <Animated.View {...(!videoMode ? artworkGesture.panHandlers : {})} accessibilityRole={videoMode ? undefined : "image"} accessibilityLabel={videoMode ? `${track.title} music video` : `${track.title} artwork. Swipe left or right to change tracks, swipe down to close, or hold to change player style.`} style={[styles.artFrame, { borderRadius: videoMode ? 18 : playerStyle === "vinyl" ? 999 : playerStyle === "poster" ? 16 : 28, transform: [{ rotate: !videoMode && playerStyle === "vinyl" ? vinylRotate : "0deg" }] }]} >
           {videoMode && videoId && videoMatchTrackId === track.id ? (
@@ -313,7 +313,7 @@ export default function NowPlayingScreen() {
           )}
           </Animated.View>
           </View>
-        </View>
+        </View> : <View style={styles.artworkSpacer} />}
         <View style={styles.trackInfo}>
           <View style={{ flex: 1 }}>
             <Text numberOfLines={1} style={styles.trackTitle}>{track.title}</Text>
@@ -433,9 +433,10 @@ export default function NowPlayingScreen() {
 function createStyles(colors: ThemePalette, isDark: boolean, surfaceStyle: SurfaceStyle, artworkSize: number) { return StyleSheet.create({
   safe: { ...StyleSheet.absoluteFill, backgroundColor: "#07090D", paddingHorizontal: 0, overflow: "hidden" },
   content: { flex: 1, minWidth: 0, alignSelf: "stretch", paddingHorizontal: 22 },
-  ambientArtwork: { ...StyleSheet.absoluteFill },
-  ambientBlur: { ...StyleSheet.absoluteFill, opacity: 0.78 },
-  ambientScrim: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(4,7,11,0.68)" },
+  ambientArtwork: { ...StyleSheet.absoluteFill, width: "100%", height: "100%" },
+  ambientScrim: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(7,8,10,0.16)" },
+  artworkShadeTop: { position: "absolute", top: 0, left: 0, right: 0, height: "24%", backgroundColor: "rgba(0,0,0,0.24)" },
+  artworkShadeBottom: { position: "absolute", bottom: 0, left: 0, right: 0, height: "54%", backgroundColor: "rgba(82,61,47,0.56)" },
   header: { height: 54, flexDirection: "row", alignItems: "center", justifyContent: "space-between", position: "relative", zIndex: 3, elevation: 3 },
   headerLeading: { flexDirection: "row", alignItems: "center", gap: 10 },
   headerButton: { width: 42, height: 42, alignItems: "center", justifyContent: "center", borderRadius: 21, backgroundColor: isDark ? "rgba(255,255,255,0.075)" : "rgba(255,255,255,0.52)", borderWidth: 1, borderColor: isDark ? "rgba(255,255,255,0.18)" : "rgba(255,255,255,0.82)" },
@@ -447,6 +448,7 @@ function createStyles(colors: ThemePalette, isDark: boolean, surfaceStyle: Surfa
   headerTitle: { color: colors.muted, fontSize: 12, lineHeight: 16, fontWeight: "600", includeFontPadding: false, textAlign: "center" },
   main: { flex: 1, minHeight: 0, alignSelf: "stretch", justifyContent: "space-between", paddingTop: 8, paddingBottom: 6, zIndex: 1 },
   artworkSlot: { alignSelf: "center", position: "relative", flexShrink: 0, overflow: "visible", marginBottom: 12 },
+  artworkSpacer: { flex: 1, minHeight: 120 },
   artworkStage: { position: "absolute", alignSelf: "center", maxWidth: "100%", flexShrink: 0, aspectRatio: 1, overflow: "visible" },
   artworkGlow: { ...StyleSheet.absoluteFill, transform: [{ scale: 1.025 }], backgroundColor: "rgba(255,255,255,0.025)", borderWidth: 1, borderColor: isDark ? "rgba(255,255,255,0.10)" : "rgba(255,255,255,0.7)", shadowColor: "#000000", shadowOpacity: isDark ? 0.52 : 0.22, shadowRadius: isDark ? 38 : 24, shadowOffset: { width: 0, height: 22 }, elevation: isDark ? 18 : 5 },
   artFrame: { ...StyleSheet.absoluteFill, width: "100%", height: "100%", borderRadius: 8, overflow: "hidden", backgroundColor: colors.surfaceElevated, borderWidth: 1, borderColor: isDark ? "rgba(255,255,255,0.20)" : colors.border, shadowColor: "#000", shadowOpacity: isDark ? 0.16 : 0.10, shadowRadius: 14, shadowOffset: { width: 0, height: 8 }, elevation: 3 },
@@ -495,7 +497,7 @@ function createStyles(colors: ThemePalette, isDark: boolean, surfaceStyle: Surfa
   extraText: { color: colors.text, fontSize: 10, fontWeight: "700" },
   videoSwitchButton: { alignSelf: "center", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, minHeight: 32, paddingHorizontal: 13, borderRadius: 16, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceSoft },
   videoSwitchText: { color: colors.text, fontSize: 11, fontWeight: "700" },
-  bottomGlass: { width: "88%", maxWidth: 340, height: 64, flexShrink: 0, alignSelf: "center", flexDirection: "row", alignItems: "center", justifyContent: "space-around", marginBottom: 8, paddingHorizontal: 6, borderRadius: 34, overflow: "hidden", borderWidth: StyleSheet.hairlineWidth, borderColor: "rgba(255,255,255,0.10)", backgroundColor: "rgba(20,22,27,0.94)", shadowOpacity: 0, shadowRadius: 0, shadowOffset: { width: 0, height: 0 }, elevation: 0 },
+  bottomGlass: { width: "100%", maxWidth: 420, height: 64, flexShrink: 0, alignSelf: "center", flexDirection: "row", alignItems: "center", justifyContent: "space-around", marginBottom: 8, paddingHorizontal: 6, borderRadius: 0, overflow: "visible", borderWidth: 0, borderColor: "transparent", backgroundColor: "transparent", shadowOpacity: 0, shadowRadius: 0, shadowOffset: { width: 0, height: 0 }, elevation: 0 },
   bottomPillAction: { flex: 1, height: 50, marginHorizontal: 3, borderRadius: 26, alignItems: "center", justifyContent: "center" },
   bottomPillActionPressed: { backgroundColor: "rgba(255,255,255,0.17)", transform: [{ scale: 0.94 }] },
   bottomSheen: { position: "absolute", top: 0, left: 18, right: 18, height: 1, backgroundColor: surfaceStyle === "liquid" ? (isDark ? "rgba(255,255,255,0.3)" : "rgba(255,255,255,0.95)") : "transparent" },
