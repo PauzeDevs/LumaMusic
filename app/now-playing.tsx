@@ -354,7 +354,7 @@ export default function NowPlayingScreen() {
         <View style={styles.controls}>
           <Pressable onPress={toggleShuffle}><Ionicons name="shuffle" size={22} color={isShuffled ? colors.accent : colors.muted} /></Pressable>
           <Pressable onPress={handlePreviousTrack}><Ionicons name="play-skip-back" size={27} color={colors.text} /></Pressable>
-          <Pressable style={styles.play} onPress={handlePlaybackToggle} accessibilityRole="button" accessibilityLabel={displayIsPlaying ? "Pause playback" : "Start playback"}><View style={styles.playFace}><Ionicons name={displayIsPlaying ? "pause" : "play"} size={27} color={colors.accent} /></View></Pressable>
+          <Pressable style={styles.play} onPress={handlePlaybackToggle} accessibilityRole="button" accessibilityLabel={displayIsPlaying ? "Pause playback" : "Start playback"}><Ionicons name={displayIsPlaying ? "pause" : "play"} size={30} color="#111318" /></Pressable>
           <Pressable onPress={handleNextTrack}><Ionicons name="play-skip-forward" size={27} color={colors.text} /></Pressable>
           <Pressable onPress={cycleRepeat}><Ionicons name="repeat" size={22} color={repeatMode === "off" ? colors.muted : colors.accent} /></Pressable>
         </View>
@@ -438,9 +438,9 @@ function createStyles(colors: ThemePalette, isDark: boolean, surfaceStyle: Surfa
   headerCopy: { position: "absolute", left: 52, right: 52, top: 0, bottom: 0, alignItems: "center", justifyContent: "center", gap: 3 },
   overline: { color: colors.accent, fontSize: 8, fontWeight: "800", letterSpacing: 1.7 },
   headerTitle: { color: colors.muted, fontSize: 12, lineHeight: 16, fontWeight: "600", includeFontPadding: false, textAlign: "center" },
-  main: { flex: 1, minHeight: 0, alignSelf: "stretch", justifyContent: "space-evenly", paddingTop: 4, paddingBottom: 6 },
-  artworkStage: { width: artworkSize, maxWidth: "100%", alignSelf: "center", flexShrink: 0, aspectRatio: 1, marginBottom: 8, position: "relative", overflow: "visible" },
-  artworkGlow: { ...StyleSheet.absoluteFill, transform: [{ scale: 1.035 }], backgroundColor: isDark ? "rgba(255,255,255,0.055)" : "rgba(255,255,255,0.16)", borderWidth: 1, borderColor: isDark ? "rgba(255,255,255,0.12)" : "rgba(255,255,255,0.7)", shadowColor: "#FFFFFF", shadowOpacity: isDark ? 0.46 : 0.22, shadowRadius: isDark ? 34 : 24, shadowOffset: { width: 0, height: 0 }, elevation: isDark ? 12 : 5 },
+  main: { flex: 1, minHeight: 0, alignSelf: "stretch", justifyContent: "space-between", paddingTop: 8, paddingBottom: 6 },
+  artworkStage: { width: artworkSize, maxWidth: "100%", alignSelf: "center", flexShrink: 0, aspectRatio: 1, marginTop: 6, marginBottom: 12, position: "relative", overflow: "visible" },
+  artworkGlow: { ...StyleSheet.absoluteFill, transform: [{ scale: 1.025 }], backgroundColor: "rgba(255,255,255,0.025)", borderWidth: 1, borderColor: isDark ? "rgba(255,255,255,0.10)" : "rgba(255,255,255,0.7)", shadowColor: "#000000", shadowOpacity: isDark ? 0.52 : 0.22, shadowRadius: isDark ? 38 : 24, shadowOffset: { width: 0, height: 22 }, elevation: isDark ? 18 : 5 },
   artFrame: { ...StyleSheet.absoluteFill, width: "100%", height: "100%", borderRadius: 8, overflow: "hidden", backgroundColor: colors.surfaceElevated, borderWidth: 1, borderColor: isDark ? "rgba(255,255,255,0.20)" : colors.border, shadowColor: "#000", shadowOpacity: isDark ? 0.16 : 0.10, shadowRadius: 14, shadowOffset: { width: 0, height: 8 }, elevation: 3 },
   artwork: { width: "100%", height: "100%" },
   vinylGrooves: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center" },
@@ -478,8 +478,8 @@ function createStyles(colors: ThemePalette, isDark: boolean, surfaceStyle: Surfa
   timeRight: { textAlign: "right", alignSelf: "flex-end" },
   status: { color: colors.muted, fontSize: 10, textAlign: "center", marginTop: 12 },
   error: { color: colors.danger, fontSize: 10, textAlign: "center", marginTop: 12 },
-  controls: { flexDirection: "row", justifyContent: "space-around", alignItems: "center", marginTop: 16, paddingHorizontal: 8 },
-  play: { width: 76, height: 76, borderRadius: 38, backgroundColor: colors.surfaceElevated, borderWidth: 1, borderColor: colors.border, alignItems: "center", justifyContent: "center", shadowColor: "#000000", shadowOpacity: isDark ? 0.18 : 0.06, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 3 },
+  controls: { flexDirection: "row", justifyContent: "space-around", alignItems: "center", marginTop: 16, paddingHorizontal: 8, minHeight: 82 },
+  play: { width: 78, height: 78, borderRadius: 39, backgroundColor: "#F5F5F7", borderWidth: 0, alignItems: "center", justifyContent: "center", shadowColor: "#000000", shadowOpacity: isDark ? 0.28 : 0.10, shadowRadius: 14, shadowOffset: { width: 0, height: 5 }, elevation: 5 },
   playFace: { width: 62, height: 62, borderRadius: 31, backgroundColor: colors.surfaceSoft, borderWidth: 1, borderColor: colors.border, alignItems: "center", justifyContent: "center" },
   extraControls: { flexDirection: "row", justifyContent: "center", gap: 10, marginTop: 10, flexShrink: 0 },
   extraButton: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 16, paddingVertical: 11, borderRadius: 22, backgroundColor: "rgba(255,255,255,0.075)", borderWidth: 1, borderColor: "rgba(255,255,255,0.14)" },
