@@ -6,7 +6,7 @@ export type LocalPlaylist = { id: string; name: string; tracks: MusicTrack[]; cr
 type LibraryState = {
   likedTracks: MusicTrack[]; recentTracks: MusicTrack[]; localTracks: MusicTrack[]; playlists: LocalPlaylist[];
   toggleLike: (track: MusicTrack) => void; addRecentTrack: (track: MusicTrack) => void;
-  addLocalTracks: (tracks: MusicTrack[]) => void; removeLocalTrack: (trackId: string) => void; addTracksToPlaylist: (playlistId: string, tracks: MusicTrack[]) => void; createPlaylist: (name: string) => void;
+  addLocalTracks: (tracks: MusicTrack[]) => void; removeLocalTrack: (trackId: string) => void; addTracksToPlaylist: (playlistId: string, tracks: MusicTrack[]) => void; createPlaylist: (name: string) => void; createPlaylistWithTracks: (name: string, tracks: MusicTrack[], coverUri?: string) => string;
   renamePlaylist: (playlistId: string, name: string) => void; updatePlaylistDetails: (playlistId: string, details: { description?: string; coverUri?: string }) => void; deletePlaylist: (playlistId: string) => void;
   clearLibrary: () => void; addTrackToPlaylist: (playlistId: string, track: MusicTrack) => void;
   removeTrackFromPlaylist: (playlistId: string, trackId: string) => void;
@@ -56,6 +56,17 @@ export const useLibraryStore = create<LibraryState>()(
       const id = "local-" + now.toString(36) + "-" + Math.random().toString(36).slice(2, 8);
       return { playlists: [{ id, name: normalizedName, tracks: [], createdAt: now }, ...state.playlists] };
     }),
+    createPlaylistWithTracks: (name, tracks, coverUri) => {
+      const normalizedName = typeof name === "string" && name.trim() ? name.trim() : "Playlist";
+      const now = Date.now();
+      const id = "local-" + now.toString(36) + "-" + Math.random().toString(36).slice(2, 8);
+      const seen = new Set<string>();
+      const uniqueTracks = (Array.isArray(tracks) ? tracks : []).filter((track) =>
+        typeof track?.id === "string" && track.id.length > 0 && !seen.has(track.id) && Boolean(seen.add(track.id))
+      );
+      set((state) => ({ playlists: [{ id, name: normalizedName, tracks: uniqueTracks, createdAt: now, coverUri: coverUri || undefined }, ...state.playlists] }));
+      return id;
+    },
     renamePlaylist: (playlistId, name) => set((state) => {
       const normalizedName = typeof name === "string" ? name.trim() : "";
       if (!normalizedName) return state;
