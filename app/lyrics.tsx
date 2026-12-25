@@ -159,7 +159,7 @@ export default function LyricsScreen() {
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
       <View style={styles.topBar}>
         <Pressable onPress={() => router.back()} style={styles.iconButton} accessibilityLabel="Go back"><Ionicons name="chevron-down" size={23} color={colors.text} /></Pressable>
-        <View style={styles.topTitle}><Text style={styles.eyebrow}>LUMAMUSIC</Text><Text style={styles.heading}>Lyrics</Text></View>
+        <View style={styles.topTitle}><Text style={styles.heading}>Lyrics</Text></View>
         <View style={styles.topActions}>
           <Pressable onPress={chooseTranslation} style={styles.iconButton} accessibilityLabel="Translate lyrics"><Ionicons name="language-outline" size={19} color={translationLanguage ? colors.accent : colors.muted} /></Pressable>
           <Pressable onPress={chooseProvider} style={styles.iconButton} accessibilityLabel="Choose lyrics provider"><Ionicons name="options-outline" size={20} color={colors.muted} /></Pressable>
@@ -167,9 +167,9 @@ export default function LyricsScreen() {
       </View>
 
       {track ? <View style={styles.trackCard}>
-        <Artwork uri={track.artwork} size={54} radius={12} />
+        <Artwork uri={track.artwork} size={48} radius={6} />
         <View style={styles.trackCopy}><Text numberOfLines={1} style={styles.trackTitle}>{track.title}</Text><Text numberOfLines={1} style={styles.artist}>{track.artist}</Text></View>
-        <View style={styles.livePill}><View style={[styles.liveDot, { opacity: isPlaying ? 1 : 0.45 }]} /><Text style={styles.liveText}>{isSynced ? (isPlaying ? "SYNCED" : "PAUSED") : "PLAIN"}</Text></View>
+        <View style={styles.livePill}><View style={[styles.liveDot, { opacity: isPlaying ? 1 : 0.45 }]} /><Text style={styles.liveText}>{isSynced ? (isPlaying ? "Synced" : "Paused") : "Plain"}</Text></View>
       </View> : null}
 
       <View style={styles.lyricsSurface}>
@@ -213,7 +213,7 @@ export default function LyricsScreen() {
           </View>
         </> : null}
       </View>
-      <View style={styles.bottomBar}><Pressable onPress={() => router.back()} style={styles.backToPlayer}><Ionicons name="chevron-down" size={16} color={colors.text} /><Text style={styles.backText}>Back to player</Text></Pressable><Text style={styles.syncLabel}>{lyrics.status === "available" && lyrics.lines.some((line) => line.time !== null) ? "SYNCED LYRICS" : "LYRICS"}</Text></View>
+      <View style={styles.bottomBar}><Pressable onPress={() => router.back()} style={styles.backToPlayer}><Ionicons name="chevron-down" size={16} color={colors.text} /><Text style={styles.backText}>Back to player</Text></Pressable><Text style={styles.syncLabel}>{lyrics.status === "available" && lyrics.lines.some((line) => line.time !== null) ? "Synced lyrics" : "Lyrics"}</Text></View>
     </SafeAreaView>
     </ImageBackground>
     </PageEntrance>
@@ -226,34 +226,34 @@ function createStyles(colors: ThemePalette) { return StyleSheet.create({
   backdropScrim: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(7,8,12,0.78)" },
   safe: { flex: 1, backgroundColor: "transparent", paddingHorizontal: 22 },
   topBar: { height: 58, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  iconButton: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(255,255,255,0.09)", borderWidth: 1, borderColor: "rgba(255,255,255,0.11)" },
+  iconButton: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   topTitle: { alignItems: "center", gap: 2 },
   topActions: { flexDirection: "row", alignItems: "center", gap: 7 },
   eyebrow: { color: "rgba(255,255,255,0.62)", fontSize: 8, fontWeight: "800", letterSpacing: 2 },
-  heading: { color: "#FFFFFF", fontSize: 17, fontWeight: "700", letterSpacing: -0.3 },
+  heading: { color: "#FFFFFF", fontSize: 17, fontWeight: "600" },
   trackCard: { flexDirection: "row", alignItems: "center", gap: 12, marginTop: 10, marginBottom: 10, paddingVertical: 8, backgroundColor: "transparent" },
-  trackCopy: { flex: 1, gap: 4 },
-  trackTitle: { color: "#FFFFFF", fontSize: 14, fontWeight: "700" },
-  artist: { color: "rgba(255,255,255,0.62)", fontSize: 11 },
+  trackCopy: { flex: 1, gap: 1 },
+  trackTitle: { color: "#FFFFFF", fontSize: 16, fontWeight: "600" },
+  artist: { color: "rgba(255,255,255,0.62)", fontSize: 13 },
   livePill: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 9, paddingVertical: 6, borderRadius: 20, backgroundColor: "rgba(255,255,255,0.09)" },
   liveDot: { width: 5, height: 5, borderRadius: 3, backgroundColor: "#B7E4C7" },
-  liveText: { color: "rgba(255,255,255,0.68)", fontSize: 8, fontWeight: "800", letterSpacing: 1 },
+  liveText: { color: "rgba(255,255,255,0.68)", fontSize: 12, fontWeight: "500" },
   lyricsSurface: { flex: 1, overflow: "hidden", backgroundColor: "transparent" },
   centerState: { flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 34 },
   stateIcon: { width: 58, height: 58, borderRadius: 20, backgroundColor: "rgba(255,255,255,0.08)", alignItems: "center", justifyContent: "center", marginBottom: 18, borderWidth: 1, borderColor: "rgba(255,255,255,0.1)" },
-  stateTitle: { color: "#FFFFFF", fontSize: 18, fontWeight: "700", letterSpacing: -0.4, textAlign: "center" },
-  stateBody: { color: "rgba(255,255,255,0.66)", fontSize: 12, lineHeight: 19, textAlign: "center", marginTop: 9, maxWidth: 280 },
+  stateTitle: { color: "#FFFFFF", fontSize: 20, fontWeight: "600", textAlign: "center" },
+  stateBody: { color: "rgba(255,255,255,0.66)", fontSize: 15, lineHeight: 20, textAlign: "center", marginTop: 8, maxWidth: 300 },
   retryButton: { marginTop: 18, borderRadius: 18, paddingHorizontal: 18, paddingVertical: 10, backgroundColor: "rgba(255,255,255,0.12)" },
-  retryText: { color: "#FFFFFF", fontSize: 12, fontWeight: "700" },
-  lyricList: { paddingHorizontal: 20, alignItems: "center" },
+  retryText: { color: "#FFFFFF", fontSize: 15, fontWeight: "600" },
+  lyricList: { paddingHorizontal: 4 },
   topFadeSpace: { height: 190 },
   bottomFadeSpace: { height: 240 },
-  lyricLine: { width: "100%", color: "rgba(255,255,255,0.58)", fontSize: 25, lineHeight: 34, fontWeight: "700", letterSpacing: -0.65, marginBottom: 29, textAlign: "center" },
-  activeLine: { color: "#FFFFFF", fontSize: 32, lineHeight: 41, letterSpacing: -0.85, textShadowColor: "rgba(255,255,255,0.18)", textShadowRadius: 14 },
-  activeWord: { color: "#FFFFFF", textShadowColor: colors.accent, textShadowRadius: 12, textDecorationLine: "underline", textDecorationColor: colors.accent },
-  translatedLine: { color: "rgba(255,255,255,0.68)", fontSize: 14, lineHeight: 20, fontWeight: "500", letterSpacing: 0, marginTop: 9, textAlign: "center" },
+  lyricLine: { width: "100%", color: "rgba(255,255,255,0.38)", fontSize: 28, lineHeight: 35, fontWeight: "700", letterSpacing: -0.4, marginBottom: 24, textAlign: "left" },
+  activeLine: { color: "#FFFFFF", textShadowColor: "rgba(255,255,255,0.22)", textShadowRadius: 16 },
+  activeWord: { color: "#FFFFFF", textShadowColor: "rgba(255,255,255,0.55)", textShadowRadius: 18 },
+  translatedLine: { color: "rgba(255,255,255,0.55)", fontSize: 17, lineHeight: 23, fontWeight: "500", letterSpacing: 0, textAlign: "left" },
   translationNotice: { color: "rgba(255,255,255,0.52)", fontSize: 10, textAlign: "center", paddingVertical: 8 },
-  pastLine: { color: "rgba(255,255,255,0.28)" },
+  pastLine: { color: "rgba(255,255,255,0.30)" },
   providerFooter: { paddingHorizontal: 10, paddingVertical: 12, backgroundColor: "rgba(8,9,13,0.26)" },
   syncControlRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 9 },
   syncCaption: { color: "rgba(255,255,255,0.48)", fontSize: 8, fontWeight: "800", letterSpacing: 1.2 },
@@ -266,6 +266,6 @@ function createStyles(colors: ThemePalette) { return StyleSheet.create({
   attribution: { color: "#FFFFFF", fontSize: 10, textAlign: "center", marginTop: 5, fontWeight: "600" },
   bottomBar: { height: 54, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   backToPlayer: { flexDirection: "row", alignItems: "center", gap: 5 },
-  backText: { color: "rgba(255,255,255,0.68)", fontSize: 11, fontWeight: "600" },
-  syncLabel: { color: "rgba(255,255,255,0.42)", fontSize: 8, fontWeight: "800", letterSpacing: 1.6 }
+  backText: { color: "rgba(255,255,255,0.75)", fontSize: 15, fontWeight: "500" },
+  syncLabel: { color: "rgba(255,255,255,0.5)", fontSize: 13, fontWeight: "400" }
 }); }

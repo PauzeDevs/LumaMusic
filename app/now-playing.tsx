@@ -10,6 +10,7 @@ import { useLibraryStore } from "../store/library";
 import { useAudioEngine } from "../providers/AudioPlayerProvider";
 import { usePreferencesStore } from "../store/preferences";
 import { useNowPlayingSeeking } from "../hooks/useNowPlayingSeeking";
+import { useNowPlayingArtworkMotion } from "../hooks/useNowPlayingArtworkMotion";
 import { GlassActionPill } from "../components/GlassPills";
 import { YouTubeMusicVideoPlayer, type YouTubeMusicVideoPlayerHandle } from "../components/YouTubeMusicVideoPlayer";
 import { findMatchingYouTubeMusicVideo } from "../services/youtubeMusicVideoMatch";
@@ -19,9 +20,12 @@ function playerStyleForLayout(style: PlayerStyle, width: number, height: number)
   // controls and metadata remain reachable on short Android screens.
   const availableWidth = Math.max(132, width - 44);
   const compact = style === "compact";
+  // Reserve roughly 500pt for the header, metadata, progress, transport and
+  // bottom actions so the floating card can be as large as Apple Music's
+  // without pushing controls off short screens.
   const preferred = compact
-    ? Math.min(width * 0.58, height * 0.22, 228)
-    : Math.min(availableWidth, height * (height < 760 ? 0.22 : 0.26), 320);
+    ? Math.min(width * 0.58, height * 0.26, 228)
+    : Math.min(availableWidth, height - 500, 360);
   const minimum = compact ? 132 : 144;
   return Math.max(minimum, Math.min(availableWidth, preferred));
 }
@@ -52,12 +56,11 @@ export default function NowPlayingScreen() {
   const progressBarStyle = usePreferencesStore((s) => s.progressBarStyle);
   const playerStyle = usePreferencesStore((s) => s.playerStyle);
   const artworkSize = playerStyleForLayout(playerStyle, windowWidth, windowHeight);
-  // Let the artwork emerge from the physical top edge while keeping its lower
-  // edge in normal layout flow so track metadata never overlaps it.
   const surfaceStyle = usePreferencesStore((s) => s.surfaceStyle);
   const setPlayerStyle = usePreferencesStore((s) => s.setPlayerStyle);
   const styles = createStyles(colors, isDark, surfaceStyle, artworkSize);
   const motionStyle = usePreferencesStore((s) => s.motionStyle);
+  const animationIntensity = usePreferencesStore((s) => s.animationIntensity);
   const accentColor = colors.accent;
   const likedTracks = useLibraryStore((s) => s.likedTracks);
   const toggleLike = useLibraryStore((s) => s.toggleLike);
@@ -82,6 +85,17 @@ export default function NowPlayingScreen() {
   const previousTrackArtwork = useRef<string | null>(null);
   const artworkCrossfade = useRef(new Animated.Value(1)).current;
   const artworkEntranceY = useRef(new Animated.Value(0)).current;
+  const artworkEntranceScale = useRef(new Animated.Value(1)).current;
+  const artworkPlayScale = useRef(new Animated.Value(1)).current;
+  const { artworkScale: artworkAmbientScale, artworkFloat } = useNowPlayingArtworkMotion(isPlaying && !videoMode, motionStyle, animationIntensity);
+  // Entrance (float down from the top), the gentle idle float, and the
+  // Apple Music-style play/pause scale are separate values so they can
+  // compose without fighting over a single transform.
+  const artworkTranslateY = useMemo(() => Animated.add(artworkEntranceY, artworkFloat), [artworkEntranceY, artworkFloat]);
+  const artworkTransformScale = useMemo(
+    () => Animated.multiply(Animated.multiply(artworkEntranceScale, artworkPlayScale), artworkAmbientScale),
+    [artworkEntranceScale, artworkPlayScale, artworkAmbientScale]
+  );
   const vinylRotation = useRef(new Animated.Value(0)).current;
   const vinylRotate = vinylRotation.interpolate({ inputRange: [0, 1], outputRange: ["0deg", "360deg"] });
   useEffect(() => {
@@ -97,6 +111,24 @@ export default function NowPlayingScreen() {
     return () => spin.stop();
   }, [playerStyle, isPlaying, motionStyle, vinylRotation]);
   useEffect(() => {
+    // Apple Music signature: artwork sits slightly smaller while paused and
+    // springs up to full size when playback starts.
+    const target = videoMode || isPlaying ? 1 : 0.92;
+    artworkPlayScale.stopAnimation();
+    if (motionStyle === "off") {
+      artworkPlayScale.setValue(target);
+      return;
+    }
+    const animation = Animated.spring(artworkPlayScale, {
+      toValue: target,
+      speed: 2.2,
+      bounciness: 3,
+      useNativeDriver: true
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [isPlaying, videoMode, motionStyle, artworkPlayScale]);
+  useEffect(() => {
     setArtworkFailed(false);
     const outgoingArtwork = previousTrackArtwork.current;
     previousTrackArtwork.current = track?.artwork ?? null;
@@ -107,16 +139,23 @@ export default function NowPlayingScreen() {
     if (motionStyle === "off") {
       setPreviousArtwork(null);
       artworkCrossfade.stopAnimation();
+      artworkEntranceY.stopAnimation();
+      artworkEntranceScale.stopAnimation();
       artworkCrossfade.setValue(1);
+      artworkEntranceY.setValue(0);
+      artworkEntranceScale.setValue(1);
       return;
     }
     setPreviousArtwork(outgoingArtwork && outgoingArtwork !== track.artwork ? outgoingArtwork : null);
     artworkCrossfade.stopAnimation();
     artworkEntranceY.stopAnimation();
-    // Artwork enters from above with a restrained settle. Its measured size
-    // never changes, so the transition cannot cause layout reflow.
+    artworkEntranceScale.stopAnimation();
+    // The artwork floats down from the top of the screen and settles into
+    // place. Only transforms animate, so layout never reflows and the
+    // controls below never jump.
     artworkCrossfade.setValue(0);
-    artworkEntranceY.setValue(-18);
+    artworkEntranceY.setValue(motionStyle === "subtle" ? -20 : -40);
+    artworkEntranceScale.setValue(0.96);
     Animated.parallel([
       Animated.timing(artworkCrossfade, {
         toValue: 1,
@@ -124,16 +163,22 @@ export default function NowPlayingScreen() {
         easing: Easing.out(Easing.cubic),
         useNativeDriver: true
       }),
-      Animated.timing(artworkEntranceY, {
+      Animated.spring(artworkEntranceY, {
         toValue: 0,
-        duration: motionStyle === "subtle" ? 300 : 540,
+        speed: motionStyle === "subtle" ? 2.4 : 1.8,
+        bounciness: motionStyle === "subtle" ? 0 : 2.5,
+        useNativeDriver: true
+      }),
+      Animated.timing(artworkEntranceScale, {
+        toValue: 1,
+        duration: motionStyle === "subtle" ? 300 : 560,
         easing: Easing.out(Easing.cubic),
         useNativeDriver: true
       })
     ]).start(({ finished }) => {
       if (finished) setPreviousArtwork(null);
     });
-  }, [track?.id, track?.artwork, motionStyle, artworkCrossfade, artworkEntranceY]);
+  }, [track?.id, track?.artwork, motionStyle, artworkCrossfade, artworkEntranceY, artworkEntranceScale]);
   useEffect(() => {
     let cancelled = false;
     setVideoMode(false);
@@ -281,38 +326,40 @@ export default function NowPlayingScreen() {
   const sleepTimerOptions = [{ minutes: 15, label: "15 minutes" }, { minutes: 30, label: "30 minutes" }, { minutes: 45, label: "45 minutes" }, { minutes: 60, label: "1 hour" }, { minutes: -1, label: "End of this track" }];
 
   return (
-    <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
-      {track.artwork && !videoMode ? <Pressable onLongPress={() => setStylePickerVisible(true)} delayLongPress={420} style={StyleSheet.absoluteFill}><Animated.View {...artworkGesture.panHandlers} style={StyleSheet.absoluteFill}><Animated.Image source={{ uri: track.artwork }} resizeMode="contain" style={[styles.ambientArtwork, { opacity: artworkCrossfade }]} /></Animated.View></Pressable> : null}
+    <SafeAreaView style={styles.safe} edges={["bottom"]}>
+      {/* Blurred artwork wash anchored to the physical top edge. The sharp
+          artwork card floats over it below the header. */}
+      {previousArtwork ? <Image source={{ uri: previousArtwork }} resizeMode="cover" blurRadius={36} style={styles.ambientArtwork} /> : null}
+      {track.artwork && !artworkFailed ? <Animated.Image source={{ uri: track.artwork }} resizeMode="cover" blurRadius={36} style={[styles.ambientArtwork, { opacity: artworkCrossfade }]} /> : null}
       <View pointerEvents="none" style={styles.ambientScrim} />
-      <View pointerEvents="none" style={styles.artworkShadeTop} />
-      <View pointerEvents="none" style={styles.artworkShadeBottom} />
-      <View style={styles.content}>
+      <View style={[styles.content, { paddingTop: insets.top }]}>
       <View style={styles.header}>
         <View style={styles.headerLeading}>
-          <Pressable onPress={() => router.canGoBack() ? router.back() : router.replace("/(tabs)")} style={styles.headerButton} accessibilityRole="button" accessibilityLabel="Go back">
-            <Ionicons name="chevron-back" size={22} color={colors.text} />
+          <Pressable onPress={() => router.canGoBack() ? router.back() : router.replace("/(tabs)")} style={styles.headerButton} accessibilityRole="button" accessibilityLabel="Close player">
+            <Ionicons name="chevron-down" size={28} color={colors.muted} />
           </Pressable>
-          <View style={styles.brand}><Image source={require("../assets/lumamusic-icon.png")} style={styles.brandLogo} /><Text style={styles.brandName}>LumaMusic</Text></View>
         </View>
-        {!videoMode ? <Pressable onPress={chooseSleepTimer} style={styles.headerButton}><Ionicons name="moon-outline" size={22} color={sleepTimerMinutes !== null ? colors.accent : colors.text} /></Pressable> : null}
+        {!videoMode ? <Pressable onPress={chooseSleepTimer} style={styles.headerButton} accessibilityRole="button" accessibilityLabel="Sleep timer"><Ionicons name="ellipsis-horizontal" size={24} color={sleepTimerMinutes !== null ? colors.accent : colors.muted} /></Pressable> : null}
       </View>
       <View style={styles.main}>
-        {videoMode ? <View style={[styles.artworkSlot, { width: Math.max(200, artworkSize), height: artworkSize }]}>
-          <View style={[styles.artworkStage, { top: 0, width: Math.max(200, artworkSize), height: artworkSize }]}>
-          <View pointerEvents="none" style={[styles.artworkGlow, { borderRadius: videoMode ? 18 : playerStyle === "vinyl" ? 999 : playerStyle === "poster" ? 16 : 28 }]} />
-          <Animated.View {...(!videoMode ? artworkGesture.panHandlers : {})} accessibilityRole={videoMode ? undefined : "image"} accessibilityLabel={videoMode ? `${track.title} music video` : `${track.title} artwork. Swipe left or right to change tracks, swipe down to close, or hold to change player style.`} style={[styles.artFrame, { borderRadius: videoMode ? 18 : playerStyle === "vinyl" ? 999 : playerStyle === "poster" ? 16 : 28, transform: [{ rotate: !videoMode && playerStyle === "vinyl" ? vinylRotate : "0deg" }] }]} >
+        <View style={[styles.artworkSlot, { width: artworkSize, height: artworkSize }]}>
+          <View style={[styles.artworkStage, { top: 0, width: artworkSize, height: artworkSize }]}>
+          <View pointerEvents="none" style={[styles.artworkGlow, { borderRadius: videoMode ? 12 : playerStyle === "vinyl" ? 999 : 12 }]} />
+          <Animated.View {...(!videoMode ? artworkGesture.panHandlers : {})} accessibilityRole={videoMode ? undefined : "image"} accessibilityLabel={videoMode ? `${track.title} music video` : `${track.title} artwork. Swipe left or right to change tracks, swipe down to close, or hold to change player style.`} style={[styles.artworkShadow, { borderRadius: videoMode ? 12 : playerStyle === "vinyl" ? 999 : 12, transform: [{ translateY: artworkTranslateY }, { scale: artworkTransformScale }, { rotate: !videoMode && playerStyle === "vinyl" ? vinylRotate : "0deg" }] }]}>
+          <View style={[styles.artFrame, { borderRadius: videoMode ? 12 : playerStyle === "vinyl" ? 999 : 12 }]}>
           {videoMode && videoId && videoMatchTrackId === track.id ? (
             <YouTubeMusicVideoPlayer ref={videoPlayerRef} videoId={videoId} startAt={videoStartPositionRef.current} autoPlay={wasAudioPlayingRef.current} onReady={handleVideoReady} onProgress={handleVideoProgress} onStateChange={handleVideoStateChange} onError={handleVideoError} onAutoplayBlocked={handleVideoAutoplayBlocked} />
           ) : (
             <Pressable onLongPress={() => setStylePickerVisible(true)} delayLongPress={420} style={StyleSheet.absoluteFill}>
               {previousArtwork ? <Image source={{ uri: previousArtwork }} resizeMethod="resize" resizeMode="cover" style={[styles.artwork, StyleSheet.absoluteFill]} /> : null}
-              {track.artwork && !artworkFailed ? <Animated.Image source={{ uri: track.artwork }} resizeMethod="resize" resizeMode="cover" style={[styles.artwork, { opacity: artworkCrossfade, transform: [{ translateY: artworkEntranceY }] }]} onError={() => setArtworkFailed(true)} /> : <View style={styles.artworkFallback}><Ionicons name="musical-notes" size={56} color={colors.accent} /></View>}
+              {track.artwork && !artworkFailed ? <Animated.Image source={{ uri: track.artwork }} resizeMethod="resize" resizeMode="cover" style={[styles.artwork, { opacity: artworkCrossfade }]} onError={() => setArtworkFailed(true)} /> : <View style={styles.artworkFallback}><Ionicons name="musical-notes" size={56} color={colors.accent} /></View>}
               {playerStyle === "vinyl" ? <View pointerEvents="none" style={styles.vinylGrooves}><View style={styles.vinylGrooveOuter} /><View style={styles.vinylGrooveInner} /><View style={styles.vinylSpindle} /></View> : null}
             </Pressable>
           )}
+          </View>
           </Animated.View>
           </View>
-        </View> : <View style={styles.artworkSpacer} />}
+        </View>
         <View style={styles.trackInfo}>
           <View style={{ flex: 1 }}>
             <Text numberOfLines={1} style={styles.trackTitle}>{track.title}</Text>
@@ -350,15 +397,15 @@ export default function NowPlayingScreen() {
             </View>
             <View style={styles.timeRow}>
               <Text style={styles.time}>{formatTime(displayPosition)}</Text>
-              <Text style={[styles.time, styles.timeRight]}>{progressBarStyle === "waveform" ? `-${formatTime(Math.max(0, displayDuration - displayPosition))}` : formatTime(displayDuration)}</Text>
+              <Text style={[styles.time, styles.timeRight]}>-{formatTime(Math.max(0, displayDuration - displayPosition))}</Text>
             </View>
         </View>
         {displayIsBuffering ? <Text style={styles.status}>{videoMode ? "Buffering video…" : "Buffering audio…"}</Text> : videoMode && videoAutoplayBlocked ? <Text style={styles.status}>Tap play to start the video</Text> : null}
         {playbackError ? <Text style={styles.error}>{playbackError}</Text> : null}
         <View style={styles.controls}>
-          <Pressable style={styles.skipButton} onPress={handlePreviousTrack} accessibilityRole="button" accessibilityLabel="Previous track"><Ionicons name="play-back" size={34} color={colors.text} /></Pressable>
-          <Pressable style={styles.play} onPress={handlePlaybackToggle} accessibilityRole="button" accessibilityLabel={displayIsPlaying ? "Pause playback" : "Start playback"}><Ionicons name={displayIsPlaying ? "pause" : "play"} size={31} color={colors.text} /></Pressable>
-          <Pressable style={styles.skipButton} onPress={handleNextTrack} accessibilityRole="button" accessibilityLabel="Next track"><Ionicons name="play-forward" size={34} color={colors.text} /></Pressable>
+          <Pressable style={styles.skipButton} onPress={handlePreviousTrack} accessibilityRole="button" accessibilityLabel="Previous track"><Ionicons name="play-back" size={38} color={colors.text} /></Pressable>
+          <Pressable style={styles.play} onPress={handlePlaybackToggle} accessibilityRole="button" accessibilityLabel={displayIsPlaying ? "Pause playback" : "Start playback"}><Ionicons name={displayIsPlaying ? "pause" : "play"} size={52} color={colors.text} /></Pressable>
+          <Pressable style={styles.skipButton} onPress={handleNextTrack} accessibilityRole="button" accessibilityLabel="Next track"><Ionicons name="play-forward" size={38} color={colors.text} /></Pressable>
         </View>
         <View style={styles.transportOptions}>
           <Pressable onPress={toggleShuffle} accessibilityRole="button" accessibilityLabel="Toggle shuffle"><Ionicons name="shuffle" size={19} color={isShuffled ? colors.accent : colors.muted} /></Pressable>
@@ -373,19 +420,18 @@ export default function NowPlayingScreen() {
       </View>
       <View style={styles.bottomGlass}>
         <Pressable onPress={() => router.push("/queue")} accessibilityRole="button" accessibilityLabel="Queue" style={({ pressed }) => [styles.bottomPillAction, pressed && styles.bottomPillActionPressed]}>
-          <Ionicons name="list" size={23} color="#F5F3F4" />
+          <Ionicons name="list" size={23} color={colors.muted} />
         </Pressable>
         <Pressable onPress={() => Share.share({ message: track.title + " by " + track.artist + " · " + (track.permalink ?? track.youtubeUrl ?? "LumaMusic") })} accessibilityRole="button" accessibilityLabel="Share" style={({ pressed }) => [styles.bottomPillAction, pressed && styles.bottomPillActionPressed]}>
-          <Ionicons name="share-social-outline" size={22} color="#F5F3F4" />
+          <Ionicons name="share-social-outline" size={22} color={colors.muted} />
         </Pressable>
         <Pressable onPress={() => router.push("/lyrics")} accessibilityRole="button" accessibilityLabel="Lyrics" style={({ pressed }) => [styles.bottomPillAction, pressed && styles.bottomPillActionPressed]}>
-          <Ionicons name="text" size={23} color="#F5F3F4" />
+          <Ionicons name="text" size={23} color={colors.muted} />
         </Pressable>
         <Pressable onPress={() => router.push("/audio-settings")} accessibilityRole="button" accessibilityLabel="Audio settings" style={({ pressed }) => [styles.bottomPillAction, pressed && styles.bottomPillActionPressed]}>
-          <Ionicons name="options-outline" size={23} color="#F5F3F4" />
+          <Ionicons name="options-outline" size={23} color={colors.muted} />
         </Pressable>
       </View>
-      <Text style={styles.disclaimer}>{isLocalPlayback ? "LumaMusic · Local audio" : "LumaMusic"}</Text>
       </View>
       <Modal visible={sleepTimerVisible} transparent animationType="slide" onRequestClose={() => setSleepTimerVisible(false)}>
         <Pressable style={styles.stylePickerBackdrop} onPress={() => setSleepTimerVisible(false)}>
@@ -431,14 +477,12 @@ export default function NowPlayingScreen() {
 
 function createStyles(colors: ThemePalette, isDark: boolean, surfaceStyle: SurfaceStyle, artworkSize: number) { return StyleSheet.create({
   safe: { ...StyleSheet.absoluteFill, backgroundColor: "#07090D", paddingHorizontal: 0, overflow: "hidden" },
-  content: { flex: 1, minWidth: 0, alignSelf: "stretch", paddingHorizontal: 22 },
-  ambientArtwork: { ...StyleSheet.absoluteFill, width: "100%", height: "100%" },
-  ambientScrim: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(7,8,10,0.16)" },
-  artworkShadeTop: { position: "absolute", top: 0, left: 0, right: 0, height: "24%", backgroundColor: "rgba(0,0,0,0.24)" },
-  artworkShadeBottom: { position: "absolute", bottom: 0, left: 0, right: 0, height: "54%", backgroundColor: "rgba(82,61,47,0.56)" },
+  content: { flex: 1, minWidth: 0, alignSelf: "stretch", paddingHorizontal: 28 },
+  ambientArtwork: { ...StyleSheet.absoluteFill, width: "100%", height: "100%", pointerEvents: "none" },
+  ambientScrim: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(7,8,10,0.52)" },
   header: { height: 54, flexDirection: "row", alignItems: "center", justifyContent: "space-between", position: "relative", zIndex: 3, elevation: 3 },
   headerLeading: { flexDirection: "row", alignItems: "center", gap: 10 },
-  headerButton: { width: 42, height: 42, alignItems: "center", justifyContent: "center", borderRadius: 21, backgroundColor: isDark ? "rgba(255,255,255,0.075)" : "rgba(255,255,255,0.52)", borderWidth: 1, borderColor: isDark ? "rgba(255,255,255,0.18)" : "rgba(255,255,255,0.82)" },
+  headerButton: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   brand: { flexDirection: "row", alignItems: "center", gap: 9 },
   brandLogo: { width: 30, height: 30, borderRadius: 9 },
   brandName: { color: colors.text, fontSize: 15, fontWeight: "800", letterSpacing: -0.3 },
@@ -447,10 +491,10 @@ function createStyles(colors: ThemePalette, isDark: boolean, surfaceStyle: Surfa
   headerTitle: { color: colors.muted, fontSize: 12, lineHeight: 16, fontWeight: "600", includeFontPadding: false, textAlign: "center" },
   main: { flex: 1, minHeight: 0, alignSelf: "stretch", justifyContent: "space-between", paddingTop: 8, paddingBottom: 6, zIndex: 1 },
   artworkSlot: { alignSelf: "center", position: "relative", flexShrink: 0, overflow: "visible", marginBottom: 12 },
-  artworkSpacer: { flex: 1, minHeight: 120 },
   artworkStage: { position: "absolute", alignSelf: "center", maxWidth: "100%", flexShrink: 0, aspectRatio: 1, overflow: "visible" },
   artworkGlow: { ...StyleSheet.absoluteFill, transform: [{ scale: 1.025 }], backgroundColor: "rgba(255,255,255,0.025)", borderWidth: 1, borderColor: isDark ? "rgba(255,255,255,0.10)" : "rgba(255,255,255,0.7)", shadowColor: "#000000", shadowOpacity: isDark ? 0.52 : 0.22, shadowRadius: isDark ? 38 : 24, shadowOffset: { width: 0, height: 22 }, elevation: isDark ? 18 : 5 },
-  artFrame: { ...StyleSheet.absoluteFill, width: "100%", height: "100%", borderRadius: 8, overflow: "hidden", backgroundColor: colors.surfaceElevated, borderWidth: 1, borderColor: isDark ? "rgba(255,255,255,0.20)" : colors.border, shadowColor: "#000", shadowOpacity: isDark ? 0.16 : 0.10, shadowRadius: 14, shadowOffset: { width: 0, height: 8 }, elevation: 3 },
+  artworkShadow: { ...StyleSheet.absoluteFill, width: "100%", height: "100%", backgroundColor: colors.surfaceElevated, shadowColor: "#000000", shadowOpacity: 0.55, shadowRadius: 36, shadowOffset: { width: 0, height: 24 }, elevation: 18 },
+  artFrame: { ...StyleSheet.absoluteFill, width: "100%", height: "100%", overflow: "hidden", backgroundColor: colors.surfaceElevated, borderWidth: 1, borderColor: "rgba(255,255,255,0.20)" },
   artwork: { width: "100%", height: "100%" },
   vinylGrooves: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center" },
   vinylGrooveOuter: { position: "absolute", width: "84%", height: "84%", borderRadius: 999, borderWidth: 1, borderColor: "rgba(255,255,255,0.18)" },
@@ -458,11 +502,11 @@ function createStyles(colors: ThemePalette, isDark: boolean, surfaceStyle: Surfa
   vinylSpindle: { width: 7, height: 7, borderRadius: 4, backgroundColor: "rgba(255,255,255,0.82)", borderWidth: 1, borderColor: "rgba(0,0,0,0.38)" },
   artworkFallback: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: colors.surfaceElevated },
   trackInfo: { flexDirection: "row", alignItems: "center", gap: 12, marginTop: 4 },
-  trackTitle: { color: colors.text, fontSize: 21, lineHeight: 27, fontWeight: "800", letterSpacing: -0.55 },
-  artist: { color: colors.muted, fontSize: 13, marginTop: 4 },
+  trackTitle: { color: colors.text, fontSize: 21, lineHeight: 26, fontWeight: "600", letterSpacing: -0.3 },
+  artist: { color: colors.muted, fontSize: 17, marginTop: 1 },
   qualityBadge: { alignSelf: "flex-start", marginTop: 7, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 7, backgroundColor: colors.surfaceSoft, borderWidth: 1, borderColor: colors.border },
   qualityText: { color: colors.muted, fontSize: 10, fontWeight: "700", letterSpacing: 0.35 },
-  like: { padding: 8 },
+  like: { width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(255,255,255,0.12)" },
   progressArea: { marginTop: 12 },
   externalPlayback: { marginTop: 24, minHeight: 92, alignItems: "center", justifyContent: "center", gap: 10 },
   externalPlaybackHeader: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7 },
@@ -471,29 +515,29 @@ function createStyles(colors: ThemePalette, isDark: boolean, surfaceStyle: Surfa
   externalDurationLabel: { color: colors.subtle, fontSize: 8, fontWeight: "800", letterSpacing: 1.5 },
   externalDuration: { color: colors.text, fontSize: 20, fontWeight: "700", fontVariant: ["tabular-nums"] },
   externalPlaybackHint: { color: colors.subtle, fontSize: 9, textAlign: "center" },
-  progressTrack: { height: 4, borderRadius: 4, backgroundColor: "rgba(255,255,255,0.28)", overflow: "hidden", position: "relative" },
+  progressTrack: { height: 5, borderRadius: 3, backgroundColor: "rgba(255,255,255,0.28)", overflow: "hidden", position: "relative" },
   progressTrackClassic: { height: 4, borderRadius: 4 },
   progressTrackWaveform: { height: 34, backgroundColor: "transparent", justifyContent: "center" },
   waveformBars: { width: "100%", height: 34, flexDirection: "row", alignItems: "center", justifyContent: "space-between", position: "relative" },
   waveformBar: { width: 3, borderRadius: 3 },
   waveformThumb: { position: "absolute", width: 7, height: 7, borderRadius: 4, top: 13, marginLeft: -3.5, borderWidth: 1, borderColor: "#FFFFFF" },
   progressHitArea: { position: "absolute", top: -14, bottom: -14, left: 0, right: 0 },
-  progressFill: { height: 4, backgroundColor: "#FFFFFF", borderRadius: 4 },
+  progressFill: { height: 5, backgroundColor: "#FFFFFF", borderRadius: 3 },
   progressFillClassic: { height: 4, borderRadius: 4 },
   progressThumb: { position: "absolute", width: 12, height: 12, borderRadius: 6, backgroundColor: colors.text, top: -4, marginLeft: -6, borderWidth: 2, borderColor: colors.accent },
   progressThumbClassic: { width: 14, height: 14, borderRadius: 7, top: -3, marginLeft: -7 },
   timeRow: { flexDirection: "row", justifyContent: "space-between", marginTop: 8 },
-  time: { color: colors.subtle, fontSize: 12, lineHeight: 16, minWidth: 44, flexShrink: 0, fontVariant: ["tabular-nums"] },
+  time: { color: colors.muted, fontSize: 12, lineHeight: 16, minWidth: 44, flexShrink: 0, fontVariant: ["tabular-nums"] },
   timeRight: { textAlign: "right", alignSelf: "flex-end" },
   status: { color: colors.muted, fontSize: 10, textAlign: "center", marginTop: 12 },
   error: { color: colors.danger, fontSize: 10, textAlign: "center", marginTop: 12 },
-  controls: { flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 58, marginTop: 22, paddingHorizontal: 8, minHeight: 66 },
+  controls: { flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 52, marginTop: 20, paddingHorizontal: 8, minHeight: 72 },
   skipButton: { width: 48, height: 56, alignItems: "center", justifyContent: "center" },
-  play: { width: 52, height: 56, alignItems: "center", justifyContent: "center" },
+  play: { width: 64, height: 64, alignItems: "center", justifyContent: "center" },
   transportOptions: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingHorizontal: 22, marginTop: 4 },
-  extraControls: { flexDirection: "row", justifyContent: "center", gap: 10, marginTop: 10, flexShrink: 0 },
-  extraButton: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 16, paddingVertical: 11, borderRadius: 22, backgroundColor: "rgba(255,255,255,0.075)", borderWidth: 1, borderColor: "rgba(255,255,255,0.14)" },
-  extraText: { color: colors.text, fontSize: 10, fontWeight: "700" },
+  extraControls: { flexDirection: "row", justifyContent: "center", gap: 18, marginTop: 6, flexShrink: 0 },
+  extraButton: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, paddingVertical: 10 },
+  extraText: { color: colors.muted, fontSize: 13, fontWeight: "500" },
   videoSwitchButton: { alignSelf: "center", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, minHeight: 32, paddingHorizontal: 13, borderRadius: 16, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceSoft },
   videoSwitchText: { color: colors.text, fontSize: 11, fontWeight: "700" },
   bottomGlass: { width: "100%", maxWidth: 420, height: 64, flexShrink: 0, alignSelf: "center", flexDirection: "row", alignItems: "center", justifyContent: "space-around", marginBottom: 8, paddingHorizontal: 6, borderRadius: 0, overflow: "visible", borderWidth: 0, borderColor: "transparent", backgroundColor: "transparent", shadowOpacity: 0, shadowRadius: 0, shadowOffset: { width: 0, height: 0 }, elevation: 0 },
@@ -507,8 +551,8 @@ function createStyles(colors: ThemePalette, isDark: boolean, surfaceStyle: Surfa
   stylePickerSheet: { borderRadius: 28, paddingHorizontal: 20, paddingTop: 12, paddingBottom: 22, backgroundColor: isDark ? "#1B1B20" : "#F7F6F8", borderWidth: 1, borderColor: colors.border },
   stylePickerHandle: { alignSelf: "center", width: 38, height: 4, borderRadius: 3, backgroundColor: colors.subtle, marginBottom: 20 },
   stylePickerEyebrow: { color: colors.accent, fontSize: 9, fontWeight: "900", letterSpacing: 1.8 },
-  stylePickerTitle: { color: colors.text, fontSize: 23, fontWeight: "900", letterSpacing: -0.7, marginTop: 5 },
-  stylePickerSubtitle: { color: colors.muted, fontSize: 12, lineHeight: 18, marginTop: 6, marginBottom: 16 },
+  stylePickerTitle: { color: colors.text, fontSize: 22, fontWeight: "700", letterSpacing: -0.3, marginTop: 5 },
+  stylePickerSubtitle: { color: colors.muted, fontSize: 15, lineHeight: 20, marginTop: 4, marginBottom: 16 },
   styleOption: { minHeight: 70, flexDirection: "row", alignItems: "center", gap: 12, padding: 10, borderRadius: 17, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceSoft, marginTop: 8 },
   styleOptionSelected: { borderColor: colors.accent, backgroundColor: isDark ? "rgba(220,55,75,0.12)" : "rgba(190,35,55,0.07)" },
   styleOptionIcon: { width: 42, height: 42, borderRadius: 14, alignItems: "center", justifyContent: "center", backgroundColor: colors.surfaceElevated },
