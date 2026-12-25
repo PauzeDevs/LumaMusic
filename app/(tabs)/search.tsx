@@ -161,8 +161,8 @@ export default function SearchScreen() {
         {!debouncedQuery ? (
           <ScrollReveal scrollY={scrollY}>
             <View style={styles.sectionHeader}>
-              <Text style={styles.sectionTitle}>Moods & moments</Text>
-              <Text style={styles.sectionHint}>Pick a feeling. Find your sound.</Text>
+              <Text style={styles.sectionTitle}>Browse Categories</Text>
+              <Text style={styles.sectionHint}>Moods, moments and genres</Text>
             </View>
             <View style={styles.moodGrid}>
               {moods.map((mood, index) => {
@@ -253,7 +253,7 @@ function createStyles(colors: ThemePalette) { return StyleSheet.create({
   filterTextActive: { color: colors.text },
   sectionHeader: { marginTop: 31, marginBottom: 15 },
   sectionTitle: { color: colors.text, fontSize: 22, fontWeight: "700", letterSpacing: -0.3 },
-  sectionHint: { color: colors.muted, fontSize: 12, marginTop: 5 },
+  sectionHint: { color: colors.muted, fontSize: 13, marginTop: 2 },
   moodGrid: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", rowGap: 11 },
   moodCard: { width: "48.5%", height: 104, borderRadius: 12, overflow: "hidden", padding: 13, justifyContent: "space-between" },
   moodArtwork: { position: "absolute", width: 102, height: 102, right: 5, bottom: -8, borderRadius: 15, transform: [{ rotate: "-10deg" }] },
@@ -261,23 +261,23 @@ function createStyles(colors: ThemePalette) { return StyleSheet.create({
   moodArtworkTiny: { position: "absolute", width: 42, height: 42, right: 12, bottom: 5, borderRadius: 8, transform: [{ rotate: "12deg" }] },
   moodShade: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(0,0,0,0.24)" },
   moodCardTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  moodLabel: { color: "#FFFFFF", fontSize: 13, fontWeight: "800", textShadowColor: "rgba(0,0,0,0.5)", textShadowRadius: 5 },
+  moodLabel: { color: "#FFFFFF", fontSize: 17, fontWeight: "600", textShadowColor: "rgba(0,0,0,0.5)", textShadowRadius: 5 },
   resultsHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 27, marginBottom: 17 },
-  resultCount: { color: colors.subtle, fontSize: 11, fontWeight: "700" },
+  resultCount: { color: colors.muted, fontSize: 13, fontWeight: "400" },
   stateCard: { minHeight: 160, borderRadius: 18, backgroundColor: colors.surface, alignItems: "center", justifyContent: "center", padding: 22, gap: 9 },
-  stateTitle: { color: colors.text, fontSize: 15, fontWeight: "800" },
-  stateText: { color: colors.muted, fontSize: 11, textAlign: "center", lineHeight: 17 },
+  stateTitle: { color: colors.text, fontSize: 17, fontWeight: "600" },
+  stateText: { color: colors.muted, fontSize: 15, textAlign: "center", lineHeight: 20 },
   categoryError: { minHeight: 76, borderRadius: 14, backgroundColor: colors.surface, padding: 13, marginBottom: 10, flexDirection: "row", alignItems: "center", gap: 12 },
   categoryErrorTitle: { color: colors.text, fontSize: 12, fontWeight: "800" },
   categoryErrorText: { color: colors.muted, fontSize: 10, marginTop: 4, flexShrink: 1 },
   retryButton: { minHeight: 34, paddingHorizontal: 11, borderRadius: 18, backgroundColor: colors.surfaceSoft, flexDirection: "row", alignItems: "center", gap: 5 },
   retryText: { color: colors.text, fontSize: 10, fontWeight: "800" },
   resultGroup: { marginBottom: 25 },
-  groupTitle: { color: colors.text, fontSize: 16, fontWeight: "800", marginBottom: 10 },
+  groupTitle: { color: colors.text, fontSize: 22, fontWeight: "700", letterSpacing: -0.3, marginBottom: 12 },
   albumRail: { gap: 13, paddingRight: 12 },
   albumCard: { width: 126 },
   albumArt: { width: 126, height: 126, borderRadius: 12, backgroundColor: colors.surface },
   albumArtFallback: { width: 126, height: 126, borderRadius: 12, backgroundColor: colors.surface, alignItems: "center", justifyContent: "center" },
-  albumTitle: { color: colors.text, fontSize: 12, fontWeight: "700", marginTop: 8 },
-  albumSubtitle: { color: colors.muted, fontSize: 10, marginTop: 3 }
+  albumTitle: { color: colors.text, fontSize: 15, fontWeight: "400", marginTop: 8 },
+  albumSubtitle: { color: colors.muted, fontSize: 13, marginTop: 1 }
 }); }

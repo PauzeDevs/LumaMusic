@@ -8,8 +8,6 @@ import { useQuery } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { PlaylistStack } from "../../components/PlaylistStack";
-import { GlassActionPill } from "../../components/GlassPills";
-import { GlassSurface } from "../../components/GlassSurface";
 import { SectionHeading } from "../../components/SectionHeading";
 import { ScreenHeader } from "../../components/ScreenHeader";
 import { TrackRow } from "../../components/TrackRow";
@@ -82,13 +80,28 @@ export default function LibraryScreen() {
   type LibraryItem = { kind: "content"; id: string; content: ReactNode } | { kind: "track"; id: string; track: (typeof likedTracks)[number]; index: number; queue: typeof likedTracks };
   const listItems = useMemo<LibraryItem[]>(() => {
     const items: LibraryItem[] = [];
+    const categories = [
+      { icon: "list", label: "Playlists", count: localPlaylists.length, onPress: () => setCreateVisible(true) },
+      { icon: "heart", label: "Liked Songs", count: likedTracks.length, onPress: () => router.push("/liked") },
+      { icon: "download-outline", label: "Local Music", count: localTracks.length, onPress: () => void importLocalAudio() },
+      { icon: "time-outline", label: "Recently Played", count: recentTracks.length, onPress: undefined },
+      { icon: "swap-horizontal", label: "Import Playlist", count: undefined, onPress: () => router.push("/import-playlist") },
+      { icon: "folder-outline", label: "Manage Storage", count: undefined, onPress: () => router.push("/storage") }
+    ] as const;
+    items.push({ kind: "content", id: "categories", content: <View style={styles.categories}>
+      {categories.map((category, index) => (
+        <Pressable key={category.label} onPress={category.onPress} disabled={!category.onPress} style={[styles.categoryRow, index === categories.length - 1 && styles.categoryLast]} accessibilityRole="button" accessibilityLabel={category.label}>
+          <Ionicons name={category.icon as never} size={24} color={colors.accent} style={styles.categoryIcon} />
+          <Text style={styles.categoryLabel}>{category.label}</Text>
+          {category.count !== undefined ? <Text style={styles.categoryCount}>{category.count}</Text> : null}
+          <Ionicons name="chevron-forward" size={16} color={colors.subtle} />
+        </Pressable>
+      ))}
+    </View> });
     if (localTracks.length) {
       items.push({ kind: "content", id: "local-heading", content: <View style={styles.section}><SectionHeading title="Local audio" action="Add files" onPress={() => void importLocalAudio()} /></View> });
       localTracks.forEach((track, index) => items.push({ kind: "track", id: "local:" + track.id, track, index, queue: localTracks as typeof likedTracks }));
     }
-    items.push({ kind: "content", id: "stats", content: <GlassSurface style={styles.statsCard} contentStyle={styles.statsContent}>
-      <View style={styles.stat}><Text style={styles.statValue}>{recentTracks.length}</Text><Text style={styles.statLabel}>RECENT TRACKS</Text></View><View style={styles.statDivider} /><View style={styles.stat}><Text style={styles.statValue}>{likedTracks.length}</Text><Text style={styles.statLabel}>LIKED SONGS</Text></View><View style={styles.statDivider} /><View style={styles.stat}><Text style={styles.statValue}>{localPlaylists.length}</Text><Text style={styles.statLabel}>PLAYLISTS</Text></View>
-    </GlassSurface> });
     items.push({ kind: "content", id: "playlists", content: <View style={styles.section}><SectionHeading title="Your playlists" action="Create" onPress={() => setCreateVisible(true)} /><PlaylistStack items={localPlaylists.map((playlist) => ({ id: playlist.id, title: playlist.name, subtitle: playlist.tracks.length + " tracks · On this device", artwork: playlist.tracks[0]?.artwork, onPress: () => router.push({ pathname: "/playlist/[id]", params: { id: playlist.id, title: playlist.name } }) }))} emptyText="Build your own collections. They stay on this device." /></View> });
     items.push({ kind: "content", id: "discovery", content: <View style={styles.section}><SectionHeading title="Discover playlists" action="Search" onPress={() => router.push("/(tabs)/search")} />{playlistsLoading ? <Text style={styles.note}>Finding playlists…</Text> : null}{playlistsError ? <Text style={styles.note}>Could not load playlists right now.</Text> : null}{!playlistsLoading && !playlistsError && playlists.length === 0 ? <Text style={styles.note}>No public playlists are available right now.</Text> : null}<PlaylistStack items={playlists.map((playlist) => ({ id: playlist.id, title: playlist.title, subtitle: playlist.subtitle, artwork: playlist.artwork, onPress: () => playlist.sourcePlaylistId ? router.push({ pathname: "/playlist/[id]", params: { id: playlist.sourcePlaylistId, title: playlist.title, artwork: playlist.artwork } }) : undefined }))} emptyText="No public playlists are available right now." /></View> });
     items.push({ kind: "content", id: "liked-heading", content: <View style={styles.section}><SectionHeading title="Liked songs" /></View> });
@@ -113,13 +126,6 @@ export default function LibraryScreen() {
           <ScrollReveal scrollY={scrollY}><ScreenHeader title="Library" horizontalPadding={0} trailing={
             <View style={styles.topActions}><Pressable style={styles.importButton} onPress={() => router.push("/import-playlist")} accessibilityRole="button" accessibilityLabel="Import playlist"><Ionicons name="swap-horizontal" size={15} color={colors.accent} /><Text style={styles.importText}>Import</Text></Pressable><Pressable style={styles.add} onPress={() => setCreateVisible(true)} accessibilityRole="button" accessibilityLabel="New playlist"><Ionicons name="add" size={24} color={colors.accent} /></Pressable></View>
           } /></ScrollReveal>
-          <ScrollReveal scrollY={scrollY}><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingBottom: 28 }}>
-            <GlassActionPill icon="heart" label="Liked songs" onPress={() => router.push("/liked")} active />
-            <GlassActionPill icon="download-outline" label="Local music" onPress={() => void importLocalAudio()} />
-            <GlassActionPill icon="folder-outline" label="Manage storage" onPress={() => router.push("/storage")} />
-            <GlassActionPill icon="add" label="New playlist" onPress={() => setCreateVisible(true)} />
-            <GlassActionPill icon="swap-horizontal" label="Import playlist" onPress={() => router.push("/import-playlist")} />
-          </ScrollView></ScrollReveal>
         </>}
         renderItem={({ item }) => item.kind === "content" ? <>{item.content}</> : <TrackRow track={item.track} index={item.index} showIndex queue={item.queue} />}
         ListFooterComponent={<Text style={styles.note}>Favourites, listening history and local playlists are saved on this device. Import a playlist export to bring collections across services.</Text>}
@@ -157,12 +163,12 @@ function createStyles(colors: ThemePalette) { return StyleSheet.create({
   downloadIcon: { width: 42, height: 42, borderRadius: 13, backgroundColor: "#182D2A", alignItems: "center", justifyContent: "center" },
   shortcutTitle: { color: colors.text, fontSize: 13, fontWeight: "700" },
   shortcutSub: { color: colors.muted, fontSize: 11, marginTop: 4 },
-  statsCard: { borderRadius: 19, marginBottom: 27 },
-  statsContent: { flexDirection: "row", alignItems: "center", justifyContent: "space-around", paddingVertical: 17 },
-  stat: { alignItems: "center", flex: 1, gap: 5 },
-  statValue: { color: colors.text, fontSize: 20, fontWeight: "800" },
-  statLabel: { color: colors.subtle, fontSize: 7, fontWeight: "800", letterSpacing: 1 },
-  statDivider: { width: 1, height: 28, backgroundColor: colors.border },
+  categories: { borderRadius: 16, backgroundColor: colors.surface, paddingHorizontal: 16, marginBottom: 30 },
+  categoryRow: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 54, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  categoryLast: { borderBottomWidth: 0 },
+  categoryIcon: { width: 28, textAlign: "center" },
+  categoryLabel: { flex: 1, color: colors.text, fontSize: 17, fontWeight: "400" },
+  categoryCount: { color: colors.muted, fontSize: 15 },
   topActions: { flexDirection: "row", alignItems: "center", gap: 9 },
   importButton: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 14, height: 38, borderRadius: 19, backgroundColor: colors.surface },
   importText: { color: colors.accent, fontSize: 15, fontWeight: "600" },
@@ -180,5 +186,5 @@ function createStyles(colors: ThemePalette) { return StyleSheet.create({
   modalCreate: { paddingHorizontal: 15, paddingVertical: 11, borderRadius: 12, backgroundColor: colors.accent },
   modalCreateText: { color: "#17111F", fontSize: 11, fontWeight: "800" },
   section: { marginBottom: 28 },
-  note: { color: colors.subtle, fontSize: 10, lineHeight: 16 }
+  note: { color: colors.muted, fontSize: 13, lineHeight: 18 }
 }); }

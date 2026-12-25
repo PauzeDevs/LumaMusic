@@ -6,9 +6,8 @@ type ActionProps = { icon: string; label: string; onPress: () => void; active?: 
 export function GlassActionPill({ icon, label, onPress, active = false }: ActionProps) {
   const { colors } = useTheme();
   return <Pressable onPress={onPress} style={({ pressed }) => [styles.action, { opacity: pressed ? 0.78 : 1, transform: [{ scale: pressed ? 0.96 : 1 }] }]} accessibilityRole="button" accessibilityLabel={label}>
-    <View style={[styles.actionDisc, { borderColor: active ? "rgba(255,255,255,0.18)" : "rgba(255,255,255,0.08)" }]}>
-      {active ? <View pointerEvents="none" style={styles.activeWash} /> : null}
-      <Ionicons name={icon as never} size={20} color={active ? colors.accent : "#F5F3F4"} />
+    <View style={[styles.actionDisc, { backgroundColor: colors.surface }]}>
+      <Ionicons name={icon as never} size={22} color={active ? colors.accent : colors.text} />
     </View>
     <Text numberOfLines={1} style={[styles.actionLabel, { color: active ? colors.text : colors.muted }]}>{label}</Text>
   </Pressable>;
@@ -16,13 +15,13 @@ export function GlassActionPill({ icon, label, onPress, active = false }: Action
 
 type SegmentProps<T extends string> = { values: readonly T[]; selected: T; onSelect: (value: T) => void };
 export function GlassSegmentedPill<T extends string>({ values, selected, onSelect }: SegmentProps<T>) {
-  return <View style={styles.segmentShell}>
+  const { colors } = useTheme();
+  return <View style={[styles.segmentShell, { backgroundColor: colors.surface }]}>
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.segmentContent} keyboardShouldPersistTaps="handled">
       {values.map((value) => {
         const active = value === selected;
-        return <Pressable key={value} onPress={() => onSelect(value)} style={[styles.segment, active && styles.segmentActive]}>
-          {active ? <View pointerEvents="none" style={styles.segmentHighlight} /> : null}
-          <Text style={[styles.segmentText, active && styles.segmentTextActive]}>{value}</Text>
+        return <Pressable key={value} onPress={() => onSelect(value)} style={[styles.segment, active && { backgroundColor: colors.surfaceElevated }]} accessibilityRole="tab" accessibilityState={{ selected: active }}>
+          <Text style={[styles.segmentText, { color: active ? colors.text : colors.muted }, active && styles.segmentTextActive]}>{value}</Text>
         </Pressable>;
       })}
     </ScrollView>
@@ -30,15 +29,12 @@ export function GlassSegmentedPill<T extends string>({ values, selected, onSelec
 }
 
 const styles = StyleSheet.create({
-  action: { width: 68, alignItems: "center", gap: 7 },
-  actionDisc: { width: 54, height: 54, borderRadius: 27, overflow: "hidden", borderWidth: 1, backgroundColor: "rgba(255,255,255,0.045)", alignItems: "center", justifyContent: "center" },
-  activeWash: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(221,61,79,0.13)" },
-  actionLabel: { fontSize: 10, fontWeight: "600", letterSpacing: 0.1 },
-  segmentShell: { minHeight: 48, borderRadius: 28, overflow: "hidden", borderWidth: 1, borderColor: "rgba(255,255,255,0.09)", backgroundColor: "rgba(255,255,255,0.035)", justifyContent: "center" },
-  segmentContent: { padding: 4, alignItems: "center", gap: 3 },
-  segment: { minHeight: 38, paddingHorizontal: 15, borderRadius: 22, alignItems: "center", justifyContent: "center", overflow: "hidden" },
-  segmentActive: { backgroundColor: "#F4F3F4", shadowColor: "#000", shadowOpacity: 0, shadowRadius: 0, shadowOffset: { width: 0, height: 0 }, elevation: 0 },
-  segmentHighlight: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(255,255,255,0.08)" },
-  segmentText: { color: "rgba(255,255,255,0.66)", fontSize: 12, fontWeight: "600" },
-  segmentTextActive: { color: "#171619", fontWeight: "700" }
+  action: { width: 72, alignItems: "center", gap: 6 },
+  actionDisc: { width: 56, height: 56, borderRadius: 28, alignItems: "center", justifyContent: "center" },
+  actionLabel: { fontSize: 12, fontWeight: "400" },
+  segmentShell: { minHeight: 40, borderRadius: 10, overflow: "hidden", justifyContent: "center" },
+  segmentContent: { padding: 3, alignItems: "center", gap: 2 },
+  segment: { minHeight: 34, paddingHorizontal: 14, borderRadius: 8, alignItems: "center", justifyContent: "center", shadowColor: "#000", shadowOpacity: 0.12, shadowRadius: 4, shadowOffset: { width: 0, height: 2 }, elevation: 2 },
+  segmentText: { fontSize: 13, fontWeight: "500" },
+  segmentTextActive: { fontWeight: "600" }
 });
