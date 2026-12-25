@@ -10,6 +10,7 @@ import { ScrollReveal } from "../../components/ScrollReveal";
 import { SiriRefreshOverlay, useSiriRefresh } from "../../components/SiriRefresh";
 import { TrackRow } from "../../components/TrackRow";
 import { GlassSegmentedPill } from "../../components/GlassPills";
+import { ScreenHeader } from "../../components/ScreenHeader";
 import type { ThemePalette } from "../../theme/colors";
 import { useTheme } from "../../theme/useTheme";
 import {
@@ -123,12 +124,11 @@ export default function SearchScreen() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.text} colors={[colors.accent]} progressBackgroundColor={colors.surface} />}
       >
         <ScrollReveal scrollY={scrollY}>
-          <View style={styles.topLine}>
-            <Text style={styles.title}>Search</Text>
-            <Pressable style={styles.profileButton} onPress={() => router.push("/(tabs)/profile")} accessibilityRole="button" accessibilityLabel="Your account">
-              <Ionicons name="person-outline" size={18} color={colors.muted} />
+          <ScreenHeader title="Search" horizontalPadding={0} trailing={
+            <Pressable onPress={() => router.push("/(tabs)/profile")} accessibilityRole="button" accessibilityLabel="Your profile" hitSlop={8}>
+              <Ionicons name="person-circle-outline" size={34} color={colors.accent} />
             </Pressable>
-          </View>
+          } />
 
           <View style={styles.searchBar}>
             <Ionicons name="search" size={19} color={colors.muted} />
@@ -136,7 +136,7 @@ export default function SearchScreen() {
               ref={inputRef}
               value={query}
               onChangeText={setQuery}
-              placeholder="Search for tracks, albums, lyrics..."
+              placeholder="Artists, songs, lyrics and more"
               placeholderTextColor={colors.subtle}
               style={styles.input}
               returnKeyType="search"
@@ -161,8 +161,8 @@ export default function SearchScreen() {
         {!debouncedQuery ? (
           <ScrollReveal scrollY={scrollY}>
             <View style={styles.sectionHeader}>
-              <Text style={styles.sectionTitle}>Moods & moments</Text>
-              <Text style={styles.sectionHint}>Pick a feeling. Find your sound.</Text>
+              <Text style={styles.sectionTitle}>Browse Categories</Text>
+              <Text style={styles.sectionHint}>Moods, moments and genres</Text>
             </View>
             <View style={styles.moodGrid}>
               {moods.map((mood, index) => {
@@ -239,45 +239,45 @@ export default function SearchScreen() {
 }
 
 function createStyles(colors: ThemePalette) { return StyleSheet.create({
-  safe: { flex: 1, backgroundColor: "transparent" },
+  safe: { flex: 1, backgroundColor: colors.background },
   content: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 38 },
   topLine: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 9, marginBottom: 18 },
   title: { color: colors.text, fontSize: 31, fontWeight: "800", letterSpacing: -1.1 },
   profileButton: { width: 38, height: 38, borderRadius: 20, backgroundColor: colors.surface, alignItems: "center", justifyContent: "center" },
-  searchBar: { minHeight: 49, borderRadius: 25, backgroundColor: colors.surface, flexDirection: "row", alignItems: "center", paddingHorizontal: 15, gap: 10 },
-  input: { flex: 1, color: colors.text, fontSize: 13, paddingVertical: 11 },
+  searchBar: { minHeight: 44, borderRadius: 12, backgroundColor: colors.surface, flexDirection: "row", alignItems: "center", paddingHorizontal: 12, gap: 8 },
+  input: { flex: 1, color: colors.text, fontSize: 17, paddingVertical: 10 },
   filters: { gap: 8, paddingTop: 14, paddingBottom: 7 },
   filter: { paddingHorizontal: 15, paddingVertical: 8, borderRadius: 18, backgroundColor: colors.surface },
   filterActive: { backgroundColor: colors.surfaceSoft },
   filterText: { color: colors.muted, fontSize: 11, fontWeight: "700" },
   filterTextActive: { color: colors.text },
   sectionHeader: { marginTop: 31, marginBottom: 15 },
-  sectionTitle: { color: colors.text, fontSize: 19, fontWeight: "800", letterSpacing: -0.5 },
-  sectionHint: { color: colors.muted, fontSize: 12, marginTop: 5 },
+  sectionTitle: { color: colors.text, fontSize: 22, fontWeight: "700", letterSpacing: -0.3 },
+  sectionHint: { color: colors.muted, fontSize: 13, marginTop: 2 },
   moodGrid: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", rowGap: 11 },
-  moodCard: { width: "48.5%", height: 104, borderRadius: 15, overflow: "hidden", padding: 13, justifyContent: "space-between" },
+  moodCard: { width: "48.5%", height: 104, borderRadius: 12, overflow: "hidden", padding: 13, justifyContent: "space-between" },
   moodArtwork: { position: "absolute", width: 102, height: 102, right: 5, bottom: -8, borderRadius: 15, transform: [{ rotate: "-10deg" }] },
   moodArtworkSmall: { position: "absolute", width: 66, height: 66, right: 58, bottom: 0, borderRadius: 11, transform: [{ rotate: "9deg" }] },
   moodArtworkTiny: { position: "absolute", width: 42, height: 42, right: 12, bottom: 5, borderRadius: 8, transform: [{ rotate: "12deg" }] },
   moodShade: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(0,0,0,0.24)" },
   moodCardTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  moodLabel: { color: "#FFFFFF", fontSize: 13, fontWeight: "800", textShadowColor: "rgba(0,0,0,0.5)", textShadowRadius: 5 },
+  moodLabel: { color: "#FFFFFF", fontSize: 17, fontWeight: "600", textShadowColor: "rgba(0,0,0,0.5)", textShadowRadius: 5 },
   resultsHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 27, marginBottom: 17 },
-  resultCount: { color: colors.subtle, fontSize: 11, fontWeight: "700" },
+  resultCount: { color: colors.muted, fontSize: 13, fontWeight: "400" },
   stateCard: { minHeight: 160, borderRadius: 18, backgroundColor: colors.surface, alignItems: "center", justifyContent: "center", padding: 22, gap: 9 },
-  stateTitle: { color: colors.text, fontSize: 15, fontWeight: "800" },
-  stateText: { color: colors.muted, fontSize: 11, textAlign: "center", lineHeight: 17 },
+  stateTitle: { color: colors.text, fontSize: 17, fontWeight: "600" },
+  stateText: { color: colors.muted, fontSize: 15, textAlign: "center", lineHeight: 20 },
   categoryError: { minHeight: 76, borderRadius: 14, backgroundColor: colors.surface, padding: 13, marginBottom: 10, flexDirection: "row", alignItems: "center", gap: 12 },
   categoryErrorTitle: { color: colors.text, fontSize: 12, fontWeight: "800" },
   categoryErrorText: { color: colors.muted, fontSize: 10, marginTop: 4, flexShrink: 1 },
   retryButton: { minHeight: 34, paddingHorizontal: 11, borderRadius: 18, backgroundColor: colors.surfaceSoft, flexDirection: "row", alignItems: "center", gap: 5 },
   retryText: { color: colors.text, fontSize: 10, fontWeight: "800" },
   resultGroup: { marginBottom: 25 },
-  groupTitle: { color: colors.text, fontSize: 16, fontWeight: "800", marginBottom: 10 },
+  groupTitle: { color: colors.text, fontSize: 22, fontWeight: "700", letterSpacing: -0.3, marginBottom: 12 },
   albumRail: { gap: 13, paddingRight: 12 },
   albumCard: { width: 126 },
   albumArt: { width: 126, height: 126, borderRadius: 12, backgroundColor: colors.surface },
   albumArtFallback: { width: 126, height: 126, borderRadius: 12, backgroundColor: colors.surface, alignItems: "center", justifyContent: "center" },
-  albumTitle: { color: colors.text, fontSize: 12, fontWeight: "700", marginTop: 8 },
-  albumSubtitle: { color: colors.muted, fontSize: 10, marginTop: 3 }
+  albumTitle: { color: colors.text, fontSize: 15, fontWeight: "400", marginTop: 8 },
+  albumSubtitle: { color: colors.muted, fontSize: 13, marginTop: 1 }
 }); }

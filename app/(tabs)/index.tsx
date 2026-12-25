@@ -8,6 +8,7 @@ import { BlurView } from "expo-blur";
 import { useTheme } from "../../theme/useTheme";
 import { ScrollReveal } from "../../components/ScrollReveal";
 import { GlassActionPill } from "../../components/GlassPills";
+import { ScreenHeader } from "../../components/ScreenHeader";
 import { useSiriRefresh, SiriRefreshOverlay } from "../../components/SiriRefresh";
 import { useAudioEngine } from "../../providers/AudioPlayerProvider";
 import { useLibraryStore } from "../../store/library";
@@ -55,15 +56,11 @@ export default function ListenScreen() {
   return <SafeAreaView style={styles.safe} edges={["top"]}>
     <Animated.ScrollView onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: true })} scrollEventThrottle={8} showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.accent} colors={[colors.accent]} progressBackgroundColor={colors.surface} />}>
-      <View style={styles.header}>
-        <View style={styles.brand}>
-          <Image source={require("../../assets/lumamusic-icon.png")} style={styles.logo} />
-          <Text style={styles.brandName}>LumaMusic</Text>
-        </View>
-        <Pressable onPress={() => router.push("/(tabs)/profile")} style={styles.menuButton}>
-          <Ionicons name="menu" size={27} color={colors.text} />
+      <ScreenHeader title="Home" trailing={
+        <Pressable onPress={() => router.push("/(tabs)/profile")} accessibilityRole="button" accessibilityLabel="Your profile" hitSlop={8}>
+          <Ionicons name="person-circle-outline" size={34} color={colors.accent} />
         </Pressable>
-      </View>
+      } />
 
       <ScrollReveal scrollY={scrollY}>
       <View style={styles.hero}>
@@ -141,7 +138,7 @@ function createStyles(colors: ThemePalette, isDark: boolean) { return StyleSheet
   logo: { width: 46, height: 46, borderRadius: 14 },
   brandName: { color: colors.text, fontSize: 25, fontWeight: "900", letterSpacing: -1.1 },
   menuButton: { width: 54, height: 54, borderRadius: 19, alignItems: "center", justifyContent: "center", backgroundColor: isDark ? "rgba(255,255,255,0.08)" : "rgba(0,0,0,0.045)", borderWidth: 1, borderColor: colors.border },
-  hero: { height: 510, marginHorizontal: 14, marginTop: 14, marginBottom: 34, overflow: "hidden", borderRadius: 28, backgroundColor: colors.surfaceElevated, borderWidth: 1, borderColor: "rgba(255,255,255,0.12)" },
+  hero: { height: 320, marginHorizontal: 20, marginTop: 2, marginBottom: 26, overflow: "hidden", borderRadius: 16, backgroundColor: colors.surfaceElevated, borderWidth: 1, borderColor: "rgba(255,255,255,0.12)" },
   heroImage: { ...StyleSheet.absoluteFill, width: "100%", height: "100%" },
   heroFallback: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center", backgroundColor: colors.surfaceElevated },
   heroShade: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(0,0,0,0.43)" },
@@ -151,26 +148,26 @@ function createStyles(colors: ThemePalette, isDark: boolean) { return StyleSheet
   tagText: { color: "#FFFFFF", fontSize: 10, fontWeight: "800", letterSpacing: 1.5 },
   heroCopy: { position: "absolute", left: 22, right: 22, bottom: 25 },
   kicker: { color: "rgba(255,255,255,0.78)", fontSize: 10, fontWeight: "800", letterSpacing: 1.7, marginBottom: 8 },
-  heroTitle: { color: "#FFFFFF", fontSize: 34, lineHeight: 39, fontWeight: "900", letterSpacing: -1.25 },
+  heroTitle: { color: "#FFFFFF", fontSize: 28, lineHeight: 34, fontWeight: "700", letterSpacing: -0.4 },
   heroArtist: { color: "rgba(255,255,255,0.78)", fontSize: 15, fontWeight: "600", marginTop: 7 },
   viewButton: { alignSelf: "flex-start", marginTop: 18, borderRadius: 24, paddingHorizontal: 19, paddingVertical: 12, backgroundColor: "rgba(255,255,255,0.96)", flexDirection: "row", alignItems: "center", gap: 12 },
   viewText: { color: "#101014", fontSize: 13, fontWeight: "800" },
-  quickActions: { paddingHorizontal: 20, paddingTop: 2, paddingBottom: 28, gap: 14 },
-  section: { marginBottom: 34 },
+  quickActions: { paddingHorizontal: 20, paddingTop: 2, paddingBottom: 30, gap: 12 },
+  section: { marginBottom: 30 },
   sectionHeading: { paddingHorizontal: 20, flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 15 },
-  sectionTitle: { color: colors.text, fontSize: 22, fontWeight: "900", letterSpacing: -0.6 },
+  sectionTitle: { color: colors.text, fontSize: 22, fontWeight: "700", letterSpacing: -0.3 },
   seeAll: { flexDirection: "row", alignItems: "center", gap: 2 },
-  seeAllText: { color: colors.muted, fontSize: 12, fontWeight: "700" },
+  seeAllText: { color: colors.accent, fontSize: 15, fontWeight: "400" },
   horizontal: { paddingHorizontal: 20, gap: 14 },
-  albumCard: { width: 164 },
-  playlistCard: { width: 164 },
-  albumArt: { width: 164, height: 164, borderRadius: 24, backgroundColor: colors.surfaceElevated },
-  albumFallback: { width: 164, height: 164, borderRadius: 24, backgroundColor: colors.surface, alignItems: "center", justifyContent: "center" },
-  albumTitle: { color: colors.text, fontSize: 13, fontWeight: "800", marginTop: 9 },
-  albumArtist: { color: colors.muted, fontSize: 11, marginTop: 3 },
+  albumCard: { width: 150 },
+  playlistCard: { width: 150 },
+  albumArt: { width: 150, height: 150, borderRadius: 12, backgroundColor: colors.surfaceElevated },
+  albumFallback: { width: 150, height: 150, borderRadius: 12, backgroundColor: colors.surface, alignItems: "center", justifyContent: "center" },
+  albumTitle: { color: colors.text, fontSize: 15, fontWeight: "400", marginTop: 8 },
+  albumArtist: { color: colors.muted, fontSize: 13, marginTop: 1 },
   emptyText: { color: colors.muted, fontSize: 12, paddingHorizontal: 20, paddingVertical: 16 },
   trackRow: { marginHorizontal: 20, paddingVertical: 9, flexDirection: "row", alignItems: "center", gap: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
-  trackArt: { width: 48, height: 48, borderRadius: 9 },
-  trackArtFallback: { width: 48, height: 48, borderRadius: 9, backgroundColor: colors.surface, alignItems: "center", justifyContent: "center" },
+  trackArt: { width: 48, height: 48, borderRadius: 6 },
+  trackArtFallback: { width: 48, height: 48, borderRadius: 6, backgroundColor: colors.surface, alignItems: "center", justifyContent: "center" },
   trackCopy: { flex: 1 }
 }); }

@@ -5,6 +5,7 @@ import type { ThemePalette } from "../../theme/colors";
 import { useTheme } from "../../theme/useTheme";
 import { SiriRefreshOverlay, useSiriRefresh } from "../../components/SiriRefresh";
 import { GlassSurface } from "../../components/GlassSurface";
+import { ScreenHeader } from "../../components/ScreenHeader";
 import { GlassActionPill } from "../../components/GlassPills";
 import { PlaylistStack } from "../../components/PlaylistStack";
 import { usePlayerStore } from "../../store/player";
@@ -49,9 +50,7 @@ export default function ProfileScreen() {
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.accent} colors={[colors.accent, colors.mint]} progressBackgroundColor={colors.surface} />}>
-        <View style={styles.topline}><View style={styles.liveDot} /><Text style={styles.eyebrow}>YOUR PERSONAL SPACE</Text></View>
-        <Text style={styles.title}>Made for you.</Text>
-        <Text style={styles.intro}>Your music world, tuned to your taste.</Text>
+        <ScreenHeader title="Profile" horizontalPadding={0} />
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingBottom: 26 }}>
           <GlassActionPill icon="stats-chart-outline" label="Your stats" onPress={() => router.push("/stats")} active />
           <GlassActionPill icon="color-palette-outline" label="Appearance" onPress={() => router.push("/appearance")} />
@@ -131,14 +130,14 @@ function createStyles(colors: ThemePalette, isDark: boolean) { return StyleSheet
   intro: { color: colors.muted, fontSize: 12, marginTop: 5, marginBottom: 22 },
   profileCard: { borderRadius: 22, marginBottom: 27 },
   profileCardContent: { padding: 17, flexDirection: "row", alignItems: "center", gap: 13 },
-  avatar: { width: 49, height: 49, borderRadius: 17, backgroundColor: "rgba(240,90,104,0.16)", borderWidth: 1, borderColor: "rgba(240,90,104,0.24)", alignItems: "center", justifyContent: "center" },
+  avatar: { width: 52, height: 52, borderRadius: 26, backgroundColor: colors.surfaceSoft, alignItems: "center", justifyContent: "center" },
   avatarText: { color: colors.accent, fontSize: 19, fontWeight: "800" },
-  name: { color: colors.text, fontSize: 14, fontWeight: "700" },
-  handle: { color: colors.muted, fontSize: 11, marginTop: 4 },
+  name: { color: colors.text, fontSize: 20, fontWeight: "600" },
+  handle: { color: colors.muted, fontSize: 15, marginTop: 1 },
   profileBadge: { width: 30, height: 30, borderRadius: 11, backgroundColor: "rgba(240,90,104,0.1)", alignItems: "center", justifyContent: "center" },
   sectionHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 11, marginTop: 4 },
-  sectionTitle: { color: colors.text, fontSize: 17, fontWeight: "700" },
-  sectionMeta: { color: colors.subtle, fontSize: 8, fontWeight: "800", letterSpacing: 1.5 },
+  sectionTitle: { color: colors.text, fontSize: 22, fontWeight: "700", letterSpacing: -0.3 },
+  sectionMeta: { color: colors.muted, fontSize: 13, fontWeight: "400" },
   nowCard: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 18, padding: 13, flexDirection: "row", alignItems: "center", gap: 11, marginBottom: 27 },
   nowIcon: { width: 39, height: 39, borderRadius: 13, backgroundColor: colors.surfaceSoft, alignItems: "center", justifyContent: "center" },
   nowTitle: { color: colors.text, fontSize: 12, fontWeight: "700" },
@@ -146,16 +145,16 @@ function createStyles(colors: ThemePalette, isDark: boolean) { return StyleSheet
   statusPill: { borderRadius: 20, paddingHorizontal: 9, paddingVertical: 5, backgroundColor: colors.surfaceSoft },
   statusPillActive: { backgroundColor: colors.surfaceSoft },
   statusText: { color: colors.mint, fontSize: 8, fontWeight: "800", letterSpacing: 1 },
-  settingsSearch: { minHeight: 48, flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 14, marginBottom: 10, borderRadius: 15, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
-  settingsSearchInput: { flex: 1, minHeight: 46, color: colors.text, fontSize: 12, paddingVertical: 0 },
+  settingsSearch: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, marginBottom: 10, borderRadius: 12, backgroundColor: colors.surface },
+  settingsSearchInput: { flex: 1, minHeight: 44, color: colors.text, fontSize: 17, paddingVertical: 0 },
   emptySettings: { minHeight: 64, alignItems: "center", justifyContent: "center", paddingHorizontal: 14 },
   emptySettingsText: { color: colors.muted, fontSize: 11, textAlign: "center" },
-  settings: { borderRadius: 22, paddingHorizontal: 14, paddingVertical: 2, backgroundColor: colors.surfaceElevated, borderWidth: 1, borderColor: colors.border, shadowColor: "#000000", shadowOpacity: isDark ? 0.28 : 0.09, shadowRadius: 18, shadowOffset: { width: 0, height: 10 }, elevation: 8 },
-  setting: { minHeight: 72, flexDirection: "row", alignItems: "center", gap: 12, borderBottomWidth: 1, borderBottomColor: "rgba(255,255,255,0.065)" },
+  settings: { borderRadius: 16, paddingHorizontal: 16, paddingVertical: 2, backgroundColor: colors.surface },
+  setting: { minHeight: 64, flexDirection: "row", alignItems: "center", gap: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
   last: { borderBottomWidth: 0 },
-  settingIcon: { width: 43, height: 43, borderRadius: 15, backgroundColor: colors.surfaceSoft, borderWidth: 1, borderColor: colors.border, alignItems: "center", justifyContent: "center" },
-  settingTitle: { color: colors.text, fontSize: 12, fontWeight: "700" },
-  settingSub: { color: colors.muted, fontSize: 10, marginTop: 4 },
+  settingIcon: { width: 36, height: 36, borderRadius: 9, backgroundColor: colors.surfaceSoft, alignItems: "center", justifyContent: "center" },
+  settingTitle: { color: colors.text, fontSize: 17, fontWeight: "400" },
+  settingSub: { color: colors.muted, fontSize: 13, marginTop: 1 },
   footerCard: { marginTop: 25, alignItems: "center", gap: 9, padding: 20, borderRadius: 20, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
   footer: { color: colors.subtle, fontSize: 10, textAlign: "center", lineHeight: 17 }
 }); }

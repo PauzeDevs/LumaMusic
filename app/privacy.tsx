@@ -2,7 +2,6 @@ import { Ionicons } from "@react-native-vector-icons/ionicons/static";
 import { router } from "expo-router";
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { GlassSurface } from "../components/GlassSurface";
 import { useLibraryStore } from "../store/library";
 import { useListeningStatsStore } from "../store/listeningStats";
 import { useTheme } from "../theme/useTheme";
@@ -31,31 +30,29 @@ export default function PrivacyScreen() {
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
       <View style={styles.header}>
         <Pressable onPress={() => router.back()} style={styles.back} accessibilityRole="button" accessibilityLabel="Go back">
-          <Ionicons name="chevron-back" size={22} color={colors.text} />
+          <Ionicons name="chevron-back" size={24} color={colors.accent} />
+          <Text style={styles.backText}>Profile</Text>
         </Pressable>
-        <View>
-          <Text style={styles.eyebrow}>YOUR DATA, YOUR CHOICE</Text>
-          <Text style={styles.title}>Privacy</Text>
-        </View>
+        <Text style={styles.title}>Privacy</Text>
       </View>
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.heroIcon}><Ionicons name="shield-checkmark-outline" size={30} color={colors.accent} /></View>
         <Text style={styles.heroTitle}>Your listening data stays yours.</Text>
         <Text style={styles.copy}>Review what LumaMusic keeps on this device and manage your local library.</Text>
 
-        <Text style={styles.sectionTitle}>ON THIS DEVICE</Text>
-        <GlassSurface style={styles.panel} contentStyle={styles.dataPanel}>
+        <Text style={styles.sectionTitle}>On This Device</Text>
+        <View style={styles.panel}>
           <DataRow icon="heart-outline" title="Liked tracks" count={likedCount} colors={colors} />
           <DataRow icon="time-outline" title="Listening history" count={historyCount} colors={colors} />
           <DataRow icon="folder-outline" title="Imported track entries" count={localCount} colors={colors} />
           <DataRow icon="musical-notes-outline" title="Playlists" count={playlistCount} colors={colors} last />
-        </GlassSurface>
+        </View>
         <View style={styles.note}>
           <Ionicons name="information-circle-outline" size={17} color={colors.accent} />
           <Text style={styles.noteText}>Your library is stored locally by LumaMusic. Imported track entries are references to audio files; clearing the library does not erase those files.</Text>
         </View>
 
-        <Text style={styles.sectionTitle}>DATA MANAGEMENT</Text>
+        <Text style={styles.sectionTitle}>Data Management</Text>
         <Pressable onPress={confirmClearLibrary} style={styles.dangerRow}>
           <View style={styles.dangerIcon}><Ionicons name="trash-outline" size={19} color={colors.danger ?? "#E05A67"} /></View>
           <View style={{ flex: 1 }}>
@@ -83,30 +80,29 @@ function DataRow({ icon, title, count, colors, last = false }: { icon: string; t
 function makeStyles(c: ReturnType<typeof useTheme>["colors"]) {
   return StyleSheet.create({
     safe: { flex: 1, backgroundColor: c.background },
-    header: { height: 66, flexDirection: "row", alignItems: "center", gap: 13, paddingHorizontal: 20 },
-    back: { width: 40, height: 40, borderRadius: 20, backgroundColor: c.surfaceElevated, alignItems: "center", justifyContent: "center" },
-    eyebrow: { color: c.accent, fontSize: 9, fontWeight: "800", letterSpacing: 1.6 },
-    title: { color: c.text, fontSize: 25, fontWeight: "800", letterSpacing: -0.7, marginTop: 2 },
+    header: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 4 },
+    back: { flexDirection: "row", alignItems: "center", gap: 2, alignSelf: "flex-start", paddingBottom: 6 },
+    backText: { color: c.accent, fontSize: 17 },
+    title: { color: c.text, fontSize: 34, lineHeight: 41, fontWeight: "700", letterSpacing: -0.5 },
     content: { paddingHorizontal: 20, paddingTop: 18, paddingBottom: 36 },
-    heroIcon: { width: 58, height: 58, borderRadius: 19, backgroundColor: c.surfaceSoft, borderWidth: 1, borderColor: c.border, alignItems: "center", justifyContent: "center", marginBottom: 17 },
-    heroTitle: { color: c.text, fontSize: 23, lineHeight: 29, fontWeight: "800", letterSpacing: -0.6 },
-    copy: { color: c.muted, fontSize: 12, lineHeight: 19, marginTop: 8, marginBottom: 25 },
-    sectionTitle: { color: c.subtle, fontSize: 9, fontWeight: "800", letterSpacing: 1.5, marginBottom: 10, marginTop: 8 },
-    panel: { borderRadius: 19 },
-    dataPanel: { paddingHorizontal: 15 },
+    heroIcon: { alignItems: "flex-start", justifyContent: "center", marginBottom: 14 },
+    heroTitle: { color: c.text, fontSize: 22, lineHeight: 28, fontWeight: "700", letterSpacing: -0.3 },
+    copy: { color: c.muted, fontSize: 15, lineHeight: 20, marginTop: 6, marginBottom: 24 },
+    sectionTitle: { color: c.text, fontSize: 22, fontWeight: "700", letterSpacing: -0.3, marginBottom: 10, marginTop: 20 },
+    panel: { borderRadius: 16, backgroundColor: c.surface, paddingHorizontal: 16 },
     dataRow: { minHeight: 56, flexDirection: "row", alignItems: "center", gap: 12, borderBottomWidth: 1, borderBottomColor: c.border },
     last: { borderBottomWidth: 0 },
-    dataTitle: { flex: 1, color: c.text, fontSize: 12, fontWeight: "600" },
-    count: { color: c.muted, fontSize: 12, fontWeight: "700", fontVariant: ["tabular-nums"] },
-    note: { flexDirection: "row", alignItems: "flex-start", gap: 9, padding: 13, borderRadius: 14, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border, marginTop: 12, marginBottom: 22 },
-    noteText: { flex: 1, color: c.muted, fontSize: 10, lineHeight: 16 },
-    actionRow: { minHeight: 76, paddingHorizontal: 13, borderRadius: 17, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border, flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 22 },
+    dataTitle: { flex: 1, color: c.text, fontSize: 17 },
+    count: { color: c.muted, fontSize: 17, fontVariant: ["tabular-nums"] },
+    note: { flexDirection: "row", alignItems: "flex-start", gap: 9, marginTop: 14, marginBottom: 8 },
+    noteText: { flex: 1, color: c.muted, fontSize: 13, lineHeight: 18 },
+    actionRow: { minHeight: 76, paddingHorizontal: 13, borderRadius: 17, backgroundColor: c.surface, flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 22 },
     actionIcon: { width: 40, height: 40, borderRadius: 13, backgroundColor: c.surfaceSoft, alignItems: "center", justifyContent: "center" },
     actionTitle: { color: c.text, fontSize: 12, fontWeight: "700" },
-    actionSub: { color: c.muted, fontSize: 10, lineHeight: 15, marginTop: 4 },
-    dangerRow: { minHeight: 80, paddingHorizontal: 13, borderRadius: 17, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border, flexDirection: "row", alignItems: "center", gap: 12 },
-    dangerIcon: { width: 40, height: 40, borderRadius: 13, backgroundColor: "rgba(224,90,103,0.12)", alignItems: "center", justifyContent: "center" },
-    dangerTitle: { color: "#E05A67", fontSize: 12, fontWeight: "700" },
-    footer: { color: c.subtle, fontSize: 10, lineHeight: 16, textAlign: "center", marginTop: 20, paddingHorizontal: 10 }
+    actionSub: { color: c.muted, fontSize: 15, lineHeight: 20, marginTop: 2 },
+    dangerRow: { minHeight: 72, paddingHorizontal: 16, paddingVertical: 12, borderRadius: 16, backgroundColor: c.surface, flexDirection: "row", alignItems: "center", gap: 12 },
+    dangerIcon: { width: 30, alignItems: "center", justifyContent: "center" },
+    dangerTitle: { color: c.danger, fontSize: 17 },
+    footer: { color: c.muted, fontSize: 13, lineHeight: 18, textAlign: "center", marginTop: 20, paddingHorizontal: 10 }
   });
 }

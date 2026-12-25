@@ -57,16 +57,16 @@ export default function StorageScreen() {
   return <SafeAreaView style={styles.safe} edges={["top"]}>
     <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} tintColor={colors.accent} />}>
       <View style={styles.top}>
-        <Pressable onPress={() => router.back()} style={styles.back}><Ionicons name="chevron-back" size={17} color={colors.muted} /><Text style={styles.eyebrow}>ON THIS DEVICE</Text></Pressable>
-        <Text style={styles.title}>Storage.</Text><Text style={styles.subtitle}>Your offline collection, accounted for.</Text>
+        <Pressable onPress={() => router.back()} style={styles.back} accessibilityRole="button" accessibilityLabel="Go back"><Ionicons name="chevron-back" size={24} color={colors.accent} /><Text style={styles.backText}>Library</Text></Pressable>
+        <Text style={styles.title}>Storage</Text><Text style={styles.subtitle}>Audio stored on this device.</Text>
       </View>
       <View style={styles.summary}>
-        <View style={styles.summaryTop}><View><Text style={styles.summaryLabel}>LOCAL AUDIO</Text><Text style={styles.summaryValue}>{formatBytes(totalBytes)}</Text></View><View style={styles.summaryIcon}><Ionicons name="disc-outline" size={23} color={colors.accent} /></View></View>
+        <View style={styles.summaryTop}><View><Text style={styles.summaryLabel}>Local audio</Text><Text style={styles.summaryValue}>{formatBytes(totalBytes)}</Text></View><View style={styles.summaryIcon}><Ionicons name="disc-outline" size={23} color={colors.accent} /></View></View>
         <View style={styles.summaryFoot}><Text style={styles.summaryMeta}>{tracks.length} {tracks.length === 1 ? "track" : "tracks"}</Text><Text style={styles.summaryMeta}>{unavailableCount} unavailable</Text></View>
       </View>
-      <View style={styles.sectionHead}><Text style={styles.sectionTitle}>Imported audio</Text><Text style={styles.sectionMeta}>LOCAL FILES</Text></View>
+      <View style={styles.sectionHead}><Text style={styles.sectionTitle}>Imported Audio</Text></View>
       {loading ? <View style={styles.empty}><ActivityIndicator color={colors.accent} /><Text style={styles.emptyText}>Measuring your collection…</Text></View> : tracks.length === 0 ? <View style={styles.empty}><Ionicons name="folder-open-outline" size={27} color={colors.subtle} /><Text style={styles.emptyTitle}>Nothing stored yet</Text><Text style={styles.emptyText}>Import audio from your device to keep it available offline.</Text></View> : rows.map((row) => <View key={row.track.id} style={styles.trackRow}>
-        <Artwork uri={row.track.artwork} size={48} radius={11} />
+        <Artwork uri={row.track.artwork} size={48} radius={6} />
         <View style={styles.trackCopy}><Text numberOfLines={1} style={styles.trackTitle}>{row.track.title}</Text><Text numberOfLines={1} style={styles.trackArtist}>{row.track.artist}</Text><Text style={[styles.fileMeta, !row.exists && styles.missing]}>{row.exists ? (row.sizeBytes === null ? "Size unavailable" : formatBytes(row.sizeBytes)) : "File unavailable"}</Text></View>
         <Pressable onPress={() => removeTrack(row)} style={styles.removeButton} accessibilityRole="button" accessibilityLabel={`Remove ${row.track.title} from local storage`}><Ionicons name="trash-outline" size={18} color={colors.danger} /></Pressable>
       </View>)}
@@ -77,23 +77,23 @@ export default function StorageScreen() {
 
 function createStyles(colors: ThemePalette) { return StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background }, content: { paddingHorizontal: 20, paddingTop: 14, paddingBottom: 40 },
-  top: { marginBottom: 23 }, back: { flexDirection: "row", alignItems: "center", gap: 6, alignSelf: "flex-start" },
-  eyebrow: { color: colors.accent, fontSize: 9, fontWeight: "800", letterSpacing: 1.8 },
-  title: { color: colors.text, fontSize: 34, fontWeight: "800", letterSpacing: -1.3, marginTop: 9 },
-  subtitle: { color: colors.muted, fontSize: 12, marginTop: 5 },
-  summary: { padding: 18, borderRadius: 22, backgroundColor: colors.surfaceElevated, borderWidth: 1, borderColor: colors.border, marginBottom: 29 },
+  top: { marginBottom: 20 }, back: { flexDirection: "row", alignItems: "center", gap: 2, alignSelf: "flex-start", paddingBottom: 6 },
+  backText: { color: colors.accent, fontSize: 17 },
+  title: { color: colors.text, fontSize: 34, lineHeight: 41, fontWeight: "700", letterSpacing: -0.5 },
+  subtitle: { color: colors.muted, fontSize: 15, marginTop: 2 },
+  summary: { padding: 18, borderRadius: 16, backgroundColor: colors.surface, marginBottom: 28 },
   summaryTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  summaryLabel: { color: colors.subtle, fontSize: 8, fontWeight: "800", letterSpacing: 1.7 },
-  summaryValue: { color: colors.text, fontSize: 30, fontWeight: "800", letterSpacing: -1, marginTop: 6 },
-  summaryIcon: { width: 44, height: 44, borderRadius: 15, backgroundColor: colors.surfaceSoft, alignItems: "center", justifyContent: "center" },
-  summaryFoot: { flexDirection: "row", justifyContent: "space-between", marginTop: 9 }, summaryMeta: { color: colors.muted, fontSize: 10 },
-  sectionHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 12 },
-  sectionTitle: { color: colors.text, fontSize: 17, fontWeight: "800" }, sectionMeta: { color: colors.subtle, fontSize: 8, fontWeight: "800", letterSpacing: 1.5 },
-  empty: { minHeight: 170, alignItems: "center", justifyContent: "center", gap: 9, padding: 20, backgroundColor: colors.surface, borderRadius: 18, borderWidth: 1, borderColor: colors.border },
-  emptyTitle: { color: colors.text, fontSize: 14, fontWeight: "800" }, emptyText: { color: colors.muted, fontSize: 11, textAlign: "center", lineHeight: 17 },
+  summaryLabel: { color: colors.muted, fontSize: 15 },
+  summaryValue: { color: colors.text, fontSize: 34, lineHeight: 41, fontWeight: "700", letterSpacing: -0.5, marginTop: 4 },
+  summaryIcon: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+  summaryFoot: { flexDirection: "row", justifyContent: "space-between", marginTop: 9 }, summaryMeta: { color: colors.muted, fontSize: 15 },
+  sectionHead: { marginBottom: 8 },
+  sectionTitle: { color: colors.text, fontSize: 22, fontWeight: "700", letterSpacing: -0.3 },
+  empty: { minHeight: 170, alignItems: "center", justifyContent: "center", gap: 8, padding: 20 },
+  emptyTitle: { color: colors.text, fontSize: 20, fontWeight: "600" }, emptyText: { color: colors.muted, fontSize: 15, textAlign: "center", lineHeight: 20 },
   trackRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 11, borderBottomWidth: 1, borderBottomColor: colors.border },
-  trackCopy: { flex: 1, minWidth: 0 }, trackTitle: { color: colors.text, fontSize: 12, fontWeight: "700" },
-  trackArtist: { color: colors.muted, fontSize: 10, marginTop: 3 }, fileMeta: { color: colors.subtle, fontSize: 9, marginTop: 4 },
-  missing: { color: colors.danger }, removeButton: { width: 38, height: 38, borderRadius: 13, backgroundColor: colors.surfaceSoft, alignItems: "center", justifyContent: "center" },
-  footnote: { color: colors.subtle, fontSize: 9, lineHeight: 15, marginTop: 22 }
+  trackCopy: { flex: 1, minWidth: 0 }, trackTitle: { color: colors.text, fontSize: 16 },
+  trackArtist: { color: colors.muted, fontSize: 13, marginTop: 2 }, fileMeta: { color: colors.subtle, fontSize: 13, marginTop: 2 },
+  missing: { color: colors.danger }, removeButton: { width: 38, height: 38, alignItems: "center", justifyContent: "center" },
+  footnote: { color: colors.muted, fontSize: 13, lineHeight: 18, marginTop: 22 }
 }); }
