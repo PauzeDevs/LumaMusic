@@ -105,12 +105,10 @@ export default function NotificationsScreen() {
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
       <View style={styles.header}>
         <Pressable onPress={() => router.back()} style={styles.back} accessibilityRole="button" accessibilityLabel="Go back">
-          <Ionicons name="chevron-back" size={22} color={colors.text} />
+          <Ionicons name="chevron-back" size={24} color={colors.accent} />
+          <Text style={styles.backText}>Profile</Text>
         </Pressable>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.eyebrow}>STAY IN THE LOOP</Text>
-          <Text style={styles.title}>Notifications</Text>
-        </View>
+        <Text style={styles.title}>Notifications</Text>
       </View>
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.permissionCard}>
@@ -127,14 +125,14 @@ export default function NotificationsScreen() {
           ) : null}
         </View>
 
-        <Text style={styles.sectionTitle}>YOUR MUSIC</Text>
+        <Text style={styles.sectionTitle}>Your Music</Text>
         <View style={styles.group}>
           <SettingRow icon="disc-outline" title="New music" description="Highlights and newly added music" value={newMusic} onChange={(enabled) => { void updatePreference("newMusic", enabled); }} />
           <View style={styles.separator} />
           <SettingRow icon="person-outline" title="Followed artists" description="New releases from artists you follow" value={artistReleases} onChange={(enabled) => { void updatePreference("artistReleases", enabled); }} />
         </View>
 
-        <Text style={styles.sectionTitle}>FROM LUMAMUSIC</Text>
+        <Text style={styles.sectionTitle}>From LumaMusic</Text>
         <View style={styles.group}>
           <SettingRow icon="megaphone-outline" title="App announcements" description="Important news, features and app updates" value={appAnnouncements} onChange={(enabled) => { void updatePreference("appAnnouncements", enabled); }} />
         </View>
@@ -151,26 +149,26 @@ export default function NotificationsScreen() {
 function makeStyles(c: ReturnType<typeof useTheme>["colors"]) {
   return StyleSheet.create({
     safe: { flex: 1, backgroundColor: c.background },
-    header: { minHeight: 66, flexDirection: "row", alignItems: "center", gap: 13, paddingHorizontal: 20 },
-    back: { width: 40, height: 40, borderRadius: 20, backgroundColor: c.surfaceElevated, alignItems: "center", justifyContent: "center" },
-    eyebrow: { color: c.accent, fontSize: 9, fontWeight: "800", letterSpacing: 1.5 },
-    title: { color: c.text, fontSize: 25, fontWeight: "800", marginTop: 2 },
-    content: { padding: 20, paddingBottom: 40, gap: 12 },
-    permissionCard: { flexDirection: "row", alignItems: "center", gap: 11, padding: 15, borderRadius: 18, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border, marginBottom: 15 },
-    permissionIcon: { width: 42, height: 42, borderRadius: 14, backgroundColor: c.surfaceSoft, alignItems: "center", justifyContent: "center" },
-    permissionTitle: { color: c.text, fontSize: 12, fontWeight: "800" },
-    permissionDescription: { color: c.muted, fontSize: 10, marginTop: 4 },
-    enableButton: { paddingHorizontal: 13, paddingVertical: 9, borderRadius: 12, backgroundColor: c.accent },
-    enableText: { color: "#FFFFFF", fontSize: 10, fontWeight: "800" },
-    sectionTitle: { color: c.subtle, fontSize: 9, fontWeight: "800", letterSpacing: 1.4, marginTop: 8, marginBottom: 1 },
-    group: { borderRadius: 18, backgroundColor: c.surfaceElevated, borderWidth: 1, borderColor: c.border, paddingHorizontal: 13 },
-    settingRow: { minHeight: 76, flexDirection: "row", alignItems: "center", gap: 11 },
-    settingIcon: { width: 38, height: 38, borderRadius: 13, backgroundColor: c.surfaceSoft, alignItems: "center", justifyContent: "center" },
+    header: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 4 },
+    back: { flexDirection: "row", alignItems: "center", gap: 2, alignSelf: "flex-start", paddingBottom: 6 },
+    backText: { color: c.accent, fontSize: 17 },
+    title: { color: c.text, fontSize: 34, lineHeight: 41, fontWeight: "700", letterSpacing: -0.5 },
+    content: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 40 },
+    permissionCard: { flexDirection: "row", alignItems: "center", gap: 12, padding: 16, borderRadius: 16, backgroundColor: c.surface, marginBottom: 24 },
+    permissionIcon: { width: 36, alignItems: "center", justifyContent: "center" },
+    permissionTitle: { color: c.text, fontSize: 17 },
+    permissionDescription: { color: c.muted, fontSize: 15, marginTop: 2 },
+    enableButton: { paddingHorizontal: 16, paddingVertical: 10, borderRadius: 12, backgroundColor: c.surfaceSoft },
+    enableText: { color: c.accent, fontSize: 17, fontWeight: "600" },
+    sectionTitle: { color: c.text, fontSize: 22, fontWeight: "700", letterSpacing: -0.3, marginTop: 20, marginBottom: 10 },
+    group: { borderRadius: 16, backgroundColor: c.surface, paddingHorizontal: 16 },
+    settingRow: { minHeight: 64, flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 10 },
+    settingIcon: { width: 30, alignItems: "center", justifyContent: "center" },
     settingCopy: { flex: 1 },
-    settingTitle: { color: c.text, fontSize: 12, fontWeight: "700" },
-    settingDescription: { color: c.muted, fontSize: 10, lineHeight: 15, marginTop: 4 },
-    separator: { height: StyleSheet.hairlineWidth, backgroundColor: c.border, marginLeft: 49 },
-    infoCard: { flexDirection: "row", alignItems: "flex-start", gap: 10, padding: 14, borderRadius: 15, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border, marginTop: 9 },
-    infoText: { color: c.muted, flex: 1, fontSize: 10, lineHeight: 16 }
+    settingTitle: { color: c.text, fontSize: 17 },
+    settingDescription: { color: c.muted, fontSize: 15, lineHeight: 20, marginTop: 2 },
+    separator: { height: StyleSheet.hairlineWidth, backgroundColor: c.border, marginLeft: 42 },
+    infoCard: { flexDirection: "row", alignItems: "flex-start", gap: 10, marginTop: 20 },
+    infoText: { color: c.muted, flex: 1, fontSize: 13, lineHeight: 18 }
   });
 }

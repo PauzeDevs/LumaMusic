@@ -8,8 +8,6 @@ import { router, useLocalSearchParams } from "expo-router";
 import { ActivityIndicator, Animated, FlatList, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { TrackRow } from "../../components/TrackRow";
-import { GlassSurface } from "../../components/GlassSurface";
-import { GlassActionPill } from "../../components/GlassPills";
 import { useAudioEngine } from "../../providers/AudioPlayerProvider";
 import type { ThemePalette } from "../../theme/colors";
 import { useTheme } from "../../theme/useTheme";
@@ -73,46 +71,25 @@ export default function ArtistScreen() {
           ListHeaderComponent={
             <>
               <Pressable onPress={() => router.back()} style={styles.back} accessibilityRole="button" accessibilityLabel="Go back">
-                <View style={styles.backIcon}>
-                  <Ionicons name="chevron-back" size={19} color={colors.text} />
-                </View>
-                <Text style={styles.backText}>Back to music</Text>
+                <Ionicons name="chevron-back" size={24} color={colors.accent} />
+                <Text style={styles.backText}>Back</Text>
               </Pressable>
 
-              <GlassSurface style={styles.hero} contentStyle={styles.heroContent}>
-                <View style={styles.heroTopline}>
-                  <View style={styles.artistTag}>
-                    <View style={styles.artistDot} />
-                    <Text style={styles.eyebrow}>ARTIST PROFILE</Text>
-                  </View>
-                  <Ionicons name="musical-notes" size={18} color={colors.subtle} />
-                </View>
-                <AlbumArtwork uri={artistArtwork ?? ""} size={148} radius={74} />
+              <View style={styles.hero}>
+                <AlbumArtwork uri={artistArtwork ?? ""} size={180} radius={90} />
                 <Text style={styles.title}>{artistName || "Artist"}</Text>
-                <Text style={styles.copy}>Your space for the music, albums and releases from this artist.</Text>
                 <View style={styles.heroActions}>
-                  <GlassActionPill icon="play" label="Play all" onPress={() => playArtist(false)} active />
-                  <GlassActionPill icon="shuffle" label="Shuffle" onPress={() => playArtist(true)} />
+                  <Pressable onPress={() => playArtist(false)} style={styles.playButton} accessibilityRole="button" accessibilityLabel="Play artist">
+                    <Ionicons name="play" size={20} color={colors.accent} /><Text style={styles.playButtonText}>Play</Text>
+                  </Pressable>
+                  <Pressable onPress={() => playArtist(true)} style={styles.playButton} accessibilityRole="button" accessibilityLabel="Shuffle artist">
+                    <Ionicons name="shuffle" size={20} color={colors.accent} /><Text style={styles.playButtonText}>Shuffle</Text>
+                  </Pressable>
                 </View>
-                <View style={styles.heroStats}>
-                  <View style={styles.stat}>
-                    <Text style={styles.statValue}>{tracksQuery.isLoading ? "—" : tracks.length}</Text>
-                    <Text style={styles.statLabel}>TRACKS</Text>
-                  </View>
-                  <View style={styles.statDivider} />
-                  <View style={styles.stat}>
-                    <Text style={styles.statValue}>{releasesQuery.isLoading ? "—" : releases.length}</Text>
-                    <Text style={styles.statLabel}>RELEASES</Text>
-                  </View>
-                </View>
-              </GlassSurface>
+              </View>
 
               <View style={styles.catalogueHeading}>
-                <View>
-                  <Text style={styles.sectionEyebrow}>THE CATALOGUE</Text>
-                  <Text style={styles.sectionTitle}>Discography</Text>
-                </View>
-                {releases.length > 0 ? <Text style={styles.count}>{releases.length} releases</Text> : null}
+                <Text style={styles.sectionTitle}>Discography</Text>
               </View>
 
               {releasesQuery.isLoading ? (
@@ -138,15 +115,7 @@ export default function ArtistScreen() {
               {singles.length > 0 ? <ReleaseShelf title="Singles" releases={singles} colors={colors} onOpen={openRelease} /> : null}
 
               <View style={styles.trackHeading}>
-                <View>
-                  <Text style={styles.sectionEyebrow}>LISTEN THROUGH</Text>
-                  <Text style={styles.sectionTitle}>All tracks</Text>
-                </View>
-                {!tracksQuery.isLoading && tracks.length > 0 ? (
-                  <View style={styles.trackCountPill}>
-                    <Text style={styles.count}>{tracks.length} tracks</Text>
-                  </View>
-                ) : null}
+                <Text style={styles.sectionTitle}>Top Songs</Text>
               </View>
 
               {tracksQuery.isLoading ? (
@@ -184,40 +153,27 @@ export default function ArtistScreen() {
 
 function createStyles(colors: ThemePalette) {
   return StyleSheet.create({
-    safe: { flex: 1, backgroundColor: "transparent" },
-    content: { paddingHorizontal: 18, paddingBottom: 42 },
-    back: { flexDirection: "row", alignItems: "center", gap: 9, paddingVertical: 13, marginBottom: 5 },
-    backIcon: { width: 31, height: 31, borderRadius: 11, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(255,255,255,0.055)", borderWidth: 1, borderColor: colors.border },
-    backText: { color: colors.muted, fontSize: 12, fontWeight: "600" },
-    hero: { marginBottom: 28, borderRadius: 27 },
-    heroContent: { alignItems: "center", paddingHorizontal: 20, paddingTop: 17, paddingBottom: 18, gap: 11 },
-    heroActions: { flexDirection: "row", justifyContent: "center", gap: 20, marginTop: 5 },
-    heroTopline: { width: "100%", flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 2 },
-    artistTag: { flexDirection: "row", alignItems: "center", gap: 7, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 20, backgroundColor: "rgba(255,255,255,0.055)" },
-    artistDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.accent },
-    eyebrow: { color: colors.accent, fontSize: 9, fontWeight: "800", letterSpacing: 1.45 },
-    title: { color: colors.text, fontSize: 29, fontWeight: "900", letterSpacing: -0.9, textAlign: "center", marginTop: 2 },
-    copy: { color: colors.muted, fontSize: 11, lineHeight: 17, textAlign: "center", maxWidth: 270 },
-    heroStats: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 27, marginTop: 7, paddingTop: 15, borderTopWidth: 1, borderTopColor: colors.border, width: "100%" },
-    stat: { alignItems: "center", gap: 3, minWidth: 60 },
-    statValue: { color: colors.text, fontSize: 16, fontWeight: "800", fontVariant: ["tabular-nums"] },
-    statLabel: { color: colors.subtle, fontSize: 8, fontWeight: "800", letterSpacing: 1.2 },
-    statDivider: { width: 1, height: 27, backgroundColor: colors.border },
-    catalogueHeading: { flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between", marginBottom: 15 },
-    sectionEyebrow: { color: colors.accent, fontSize: 8, fontWeight: "800", letterSpacing: 1.65, marginBottom: 4 },
-    sectionTitle: { color: colors.text, fontSize: 21, fontWeight: "900", letterSpacing: -0.55 },
-    count: { color: colors.subtle, fontSize: 10, fontWeight: "700" },
+    safe: { flex: 1, backgroundColor: colors.background },
+    content: { paddingHorizontal: 20, paddingBottom: 42 },
+    back: { flexDirection: "row", alignItems: "center", gap: 2, paddingVertical: 12 },
+    backText: { color: colors.accent, fontSize: 17 },
+    hero: { alignItems: "center", paddingTop: 8, marginBottom: 28 },
+    heroActions: { flexDirection: "row", alignSelf: "stretch", gap: 12, marginTop: 18 },
+    playButton: { flex: 1, height: 46, borderRadius: 12, backgroundColor: colors.surface, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7 },
+    playButtonText: { color: colors.accent, fontSize: 17, fontWeight: "600" },
+    title: { color: colors.text, fontSize: 28, fontWeight: "700", letterSpacing: -0.4, textAlign: "center", marginTop: 16 },
+    catalogueHeading: { marginBottom: 14 },
+    sectionTitle: { color: colors.text, fontSize: 22, fontWeight: "700", letterSpacing: -0.3 },
     releaseLoading: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10, paddingVertical: 25 },
     releaseRetry: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, paddingVertical: 15 },
-    emptyShelf: { minHeight: 88, borderRadius: 18, borderWidth: 1, borderColor: colors.border, backgroundColor: "rgba(255,255,255,0.025)", alignItems: "center", justifyContent: "center", gap: 8, marginBottom: 23, padding: 15 },
-    trackHeading: { flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between", borderBottomWidth: 1, borderBottomColor: colors.border, paddingBottom: 13, marginTop: 4, marginBottom: 8 },
-    trackCountPill: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 16, backgroundColor: "rgba(255,255,255,0.05)", borderWidth: 1, borderColor: colors.border },
+    emptyShelf: { minHeight: 88, alignItems: "center", justifyContent: "center", gap: 8, marginBottom: 23, padding: 15 },
+    trackHeading: { marginTop: 4, marginBottom: 6 },
     state: { minHeight: 165, alignItems: "center", justifyContent: "center", padding: 22, gap: 9 },
-    stateTitle: { color: colors.text, fontSize: 14, fontWeight: "800" },
-    stateCopy: { color: colors.muted, fontSize: 11, lineHeight: 17, textAlign: "center" },
-    retry: { marginTop: 5, paddingHorizontal: 17, paddingVertical: 9, borderRadius: 18, backgroundColor: colors.accent },
-    retryButtonText: { color: "#FFFFFF", fontSize: 11, fontWeight: "800" },
-    retryText: { color: colors.accent, fontSize: 11, fontWeight: "700" }
+    stateTitle: { color: colors.text, fontSize: 20, fontWeight: "600" },
+    stateCopy: { color: colors.muted, fontSize: 15, lineHeight: 20, textAlign: "center" },
+    retry: { marginTop: 8, paddingHorizontal: 20, paddingVertical: 12, borderRadius: 12, backgroundColor: colors.surface },
+    retryButtonText: { color: colors.accent, fontSize: 17, fontWeight: "600" },
+    retryText: { color: colors.accent, fontSize: 15, fontWeight: "500" }
   });
 }
 
@@ -225,14 +181,14 @@ function ReleaseShelf({ title, releases, colors, onOpen }: { title: string; rele
   return (
     <View style={{ marginBottom: 25, paddingTop: 2 }}>
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
-        <Text style={{ color: colors.text, fontSize: 15, fontWeight: "800", letterSpacing: -0.2 }}>{title}</Text>
-        <Text style={{ color: colors.subtle, fontSize: 9, fontWeight: "700" }}>{releases.length} {releases.length === 1 ? "release" : "releases"}</Text>
+        <Text style={{ color: colors.text, fontSize: 17, fontWeight: "600" }}>{title}</Text>
+        
       </View>
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={{ gap: 13, paddingRight: 20 }}
-        snapToInterval={165}
+        snapToInterval={163}
         snapToAlignment="start"
         decelerationRate="fast"
         directionalLockEnabled
@@ -264,18 +220,13 @@ function ReleaseCard({ release, colors, onPress }: { release: MusicRelease; colo
       accessibilityLabel={`Open ${release.title}, ${release.kind}`}
     >
       <Animated.View style={{
-        width: 152,
-        padding: 8,
-        borderRadius: 19,
-        backgroundColor: "rgba(255,255,255,0.045)",
-        borderWidth: 1,
-        borderColor: colors.border,
+width: 150,
         opacity: pressOpacity,
         transform: [{ scale: pressScale }]
       }}>
-        <AlbumArtwork uri={release.artwork} size={134} radius={15} />
-        <Text numberOfLines={2} style={{ color: colors.text, fontSize: 12, fontWeight: "700", lineHeight: 16, marginTop: 10 }}>{release.title}</Text>
-        <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 10, marginTop: 4 }}>{release.subtitle}</Text>
+        <AlbumArtwork uri={release.artwork} size={150} radius={12} />
+        <Text numberOfLines={2} style={{ color: colors.text, fontSize: 15, lineHeight: 19, marginTop: 8 }}>{release.title}</Text>
+        <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 13, marginTop: 2 }}>{release.subtitle}</Text>
       </Animated.View>
     </Pressable>
   );

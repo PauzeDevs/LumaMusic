@@ -13,7 +13,7 @@ export function ArtistRow({ artist }: { artist: MusicArtist }) {
       style={styles.row}
       onPress={() => router.push({ pathname: "/artist/[id]", params: { id: artist.sourceArtistId, name: artist.name, artwork: artist.artwork } })}
     >
-      <Artwork uri={artist.artwork} size={54} radius={27} />
+      <Artwork uri={artist.artwork} size={48} radius={24} />
       <View style={styles.copy}>
         <Text numberOfLines={1} style={styles.name}>{artist.name}</Text>
         <Text numberOfLines={1} style={styles.handle}>{artist.handle ? (artist.handle.startsWith("@") ? artist.handle : "@" + artist.handle) : "YouTube Music artist"}{artist.trackCount > 0 ? " · " + artist.trackCount + " tracks" : ""}</Text>
@@ -25,9 +25,9 @@ export function ArtistRow({ artist }: { artist: MusicArtist }) {
 
 function makeStyles(c: ReturnType<typeof useTheme>["colors"]) {
 return StyleSheet.create({
-  row: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 9 },
-  copy: { flex: 1, gap: 4 },
-  name: { color: c.text, fontSize: 14, fontWeight: "700" },
-  handle: { color: c.muted, fontSize: 11 }
+  row: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: c.border },
+  copy: { flex: 1, gap: 1 },
+  name: { color: c.text, fontSize: 16, fontWeight: "400" },
+  handle: { color: c.muted, fontSize: 13 }
 });
 }

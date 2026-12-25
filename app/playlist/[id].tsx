@@ -10,11 +10,10 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { TrackRow } from "../../components/TrackRow";
 import { PlaylistRecommendations } from "../../components/PlaylistRecommendations";
 import { Artwork } from "../../components/Artwork";
-import { GlassSurface } from "../../components/GlassSurface";
-import { GlassActionPill } from "../../components/GlassPills";
 import { getYouTubeMusicPlaylistTracks } from "../../services/youtubeMusic";
 import { useAudioEngine } from "../../providers/AudioPlayerProvider";
 import { useLibraryStore } from "../../store/library";
+import { usePlayerStore } from "../../store/player";
 import { useTheme } from "../../theme/useTheme";
 import type { MusicTrack } from "../../types/music";
 
@@ -30,7 +29,10 @@ export default function PlaylistScreen() {
   const [draftName, setDraftName] = useState("");
   const [draftDescription, setDraftDescription] = useState("");
   const [draftCoverUri, setDraftCoverUri] = useState("");
-  const { playTrack } = useAudioEngine();
+  const { playTrack, toggleShuffle } = useAudioEngine();
+  const isShuffled = usePlayerStore((state) => state.isShuffled);
+  const createPlaylistWithTracks = useLibraryStore((state) => state.createPlaylistWithTracks);
+  const [filter, setFilter] = useState("");
   const remoteTitle = String(params.title ?? "Playlist");
   const remoteArtwork = String(params.artwork ?? "");
   const remotePlaylist = !localPlaylist && Boolean(id);
@@ -42,12 +44,29 @@ export default function PlaylistScreen() {
   });
   const remoteTracks = remoteTracksQuery.data ?? [];
 
+  const startPlayback = (queue: MusicTrack[], first: MusicTrack) => {
+    playTrack(first, queue).catch((error: unknown) => {
+      Alert.alert("Couldn't start playlist", error instanceof Error ? error.message : "Please try again.");
+    });
+  };
+
   const playAll = () => {
     const tracks = localPlaylist?.tracks ?? remoteTracks;
     if (tracks.length === 0) return;
-    playTrack(tracks[0], tracks).catch((error: unknown) => {
-      Alert.alert("Couldn't start playlist", error instanceof Error ? error.message : "Please try again.");
-    });
+    startPlayback(tracks, tracks[0]);
+  };
+
+  const shufflePlay = () => {
+    const tracks = localPlaylist?.tracks ?? remoteTracks;
+    if (tracks.length === 0) return;
+    if (!isShuffled) toggleShuffle();
+    startPlayback(tracks, tracks[Math.floor(Math.random() * tracks.length)]);
+  };
+
+  const saveToLibrary = () => {
+    if (localPlaylist || remoteTracks.length === 0) return;
+    createPlaylistWithTracks(remoteTitle, remoteTracks, remoteArtwork || undefined);
+    Alert.alert("Saved to Library", `"${remoteTitle}" is now in your playlists.`);
   };
 
 
@@ -87,6 +106,13 @@ export default function PlaylistScreen() {
   };
 
   const tracks: MusicTrack[] = localPlaylist?.tracks ?? remoteTracks;
+  const visibleTracks = filter.trim()
+    ? tracks.filter((track) => `${track.title} ${track.artist}`.toLowerCase().includes(filter.trim().toLowerCase()))
+    : tracks;
+  const totalMinutes = Math.round(tracks.reduce((sum, track) => sum + (track.durationMs || 0), 0) / 60000);
+  const durationLabel = totalMinutes >= 60
+    ? `${Math.floor(totalMinutes / 60)} hr ${totalMinutes % 60} min`
+    : totalMinutes > 0 ? `${totalMinutes} min` : "";
   const loading = remotePlaylist && remoteTracksQuery.isLoading;
   const failed = remotePlaylist && remoteTracksQuery.isError;
 
@@ -116,37 +142,51 @@ export default function PlaylistScreen() {
   return (
     <PageEntrance><SafeAreaView style={makeStyles(colors).safe} edges={["top", "bottom"]}>
       <View style={makeStyles(colors).header}>
-        <Pressable onPress={() => router.back()} style={makeStyles(colors).back}><Ionicons name="chevron-back" size={22} color={colors.text} /><Text style={makeStyles(colors).backText}>Back</Text></Pressable>
+        <Pressable onPress={() => router.back()} style={makeStyles(colors).back}><Ionicons name="chevron-back" size={24} color={colors.accent} /><Text style={makeStyles(colors).backText}>Library</Text></Pressable>
         {localPlaylist ? <View style={makeStyles(colors).headerActions}>
           <Pressable onPress={openEdit} style={makeStyles(colors).headerAction}><Ionicons name="pencil-outline" size={18} color={colors.muted} /></Pressable>
           <Pressable onPress={confirmDelete} style={makeStyles(colors).headerAction}><Ionicons name="trash-outline" size={18} color={colors.muted} /></Pressable>
         </View> : null}
       </View>
       <FlatList<MusicTrack>
-        data={tracks}
+        data={visibleTracks}
         keyExtractor={(track) => track.id}
-        renderItem={({ item, index }) => <TrackRow track={item} index={index} showIndex queue={tracks} playlistId={localPlaylist?.id} />}
+        renderItem={({ item, index }) => <TrackRow track={item} index={index} showIndex queue={visibleTracks} playlistId={localPlaylist?.id} />}
         contentContainerStyle={makeStyles(colors).content}
         ListHeaderComponent={
           <View>
-            <GlassSurface style={makeStyles(colors).hero} contentStyle={makeStyles(colors).heroContent}>
-              {localPlaylist ? (localPlaylist.coverUri || localPlaylist.tracks[0]?.artwork ? <Artwork uri={localPlaylist.coverUri || localPlaylist.tracks[0]?.artwork} size={112} radius={22} /> : <View style={makeStyles(colors).artwork}><Ionicons name="musical-notes" size={43} color={colors.accent} /></View>)
-                : remoteArtwork ? <Artwork uri={remoteArtwork} size={112} radius={22} />
-                : <View style={makeStyles(colors).artwork}><Ionicons name="musical-notes" size={43} color={colors.accent} /></View>}
+            <View style={makeStyles(colors).hero}>
+              {localPlaylist ? (localPlaylist.coverUri || localPlaylist.tracks[0]?.artwork ? <Artwork uri={localPlaylist.coverUri || localPlaylist.tracks[0]?.artwork} size={240} radius={12} /> : <View style={makeStyles(colors).artwork}><Ionicons name="musical-notes" size={72} color={colors.accent} /></View>)
+                : remoteArtwork ? <Artwork uri={remoteArtwork} size={240} radius={12} />
+                : <View style={makeStyles(colors).artwork}><Ionicons name="musical-notes" size={72} color={colors.accent} /></View>}
               <Text style={makeStyles(colors).title}>{localPlaylist?.name ?? remoteTitle}</Text>
               {localPlaylist?.description ? <Text style={makeStyles(colors).description}>{localPlaylist.description}</Text> : null}
               <Text style={makeStyles(colors).copy}>
-                {localPlaylist
-                  ? localPlaylist.tracks.length + " tracks · Stored on this device"
-                  : loading ? "Loading tracks from the music catalogue…"
+                {loading ? "Loading tracks…"
                   : failed ? "Couldn't load this playlist right now."
-                  : tracks.length + " tracks · Available in LumaMusic"}
+                  : tracks.length + (tracks.length === 1 ? " song" : " songs") + (durationLabel ? " · " + durationLabel : "")}
               </Text>
               <View style={makeStyles(colors).heroActions}>
-                <GlassActionPill icon="play" label="Play all" onPress={playAll} active />
-                {localPlaylist ? <GlassActionPill icon="pencil" label="Edit" onPress={openEdit} /> : null}
+                <Pressable onPress={playAll} disabled={tracks.length === 0} style={[makeStyles(colors).playButton, tracks.length === 0 && makeStyles(colors).disabled]} accessibilityRole="button" accessibilityLabel="Play playlist">
+                  <Ionicons name="play" size={20} color={colors.accent} /><Text style={makeStyles(colors).playButtonText}>Play</Text>
+                </Pressable>
+                <Pressable onPress={shufflePlay} disabled={tracks.length === 0} style={[makeStyles(colors).playButton, tracks.length === 0 && makeStyles(colors).disabled]} accessibilityRole="button" accessibilityLabel="Shuffle playlist">
+                  <Ionicons name="shuffle" size={20} color={colors.accent} /><Text style={makeStyles(colors).playButtonText}>Shuffle</Text>
+                </Pressable>
               </View>
-            </GlassSurface>
+              {!localPlaylist && tracks.length > 0 ? (
+                <Pressable onPress={saveToLibrary} style={makeStyles(colors).saveButton} accessibilityRole="button" accessibilityLabel="Save playlist to library">
+                  <Ionicons name="add" size={18} color={colors.accent} /><Text style={makeStyles(colors).saveText}>Add to Library</Text>
+                </Pressable>
+              ) : null}
+              {tracks.length > 8 ? (
+                <View style={makeStyles(colors).filterBar}>
+                  <Ionicons name="search" size={17} color={colors.muted} />
+                  <TextInput value={filter} onChangeText={setFilter} placeholder="Search in playlist" placeholderTextColor={colors.subtle} style={makeStyles(colors).filterInput} returnKeyType="search" autoCorrect={false} />
+                  {filter ? <Pressable onPress={() => setFilter("")} hitSlop={10}><Ionicons name="close-circle" size={18} color={colors.muted} /></Pressable> : null}
+                </View>
+              ) : null}
+            </View>
             {localPlaylist ? <PlaylistRecommendations playlist={localPlaylist} /> : null}
             {!localPlaylist && loading ? null : !localPlaylist && failed ? null : tracks.length > 0 ? (
               <View style={makeStyles(colors).sectionHeader}><Text style={makeStyles(colors).sectionTitle}>Tracks</Text><Text style={makeStyles(colors).count}>{tracks.length}</Text></View>
@@ -193,16 +233,16 @@ export default function PlaylistScreen() {
 }
 
 const makeStyles = (colors: ReturnType<typeof useTheme>["colors"]) => StyleSheet.create({
-  safe: { flex: 1, backgroundColor: "transparent" },
+  safe: { flex: 1, backgroundColor: colors.background },
   header: { minHeight: 52, paddingHorizontal: 20, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   back: { flexDirection: "row", alignItems: "center", gap: 5, paddingVertical: 10 },
-  backText: { color: colors.muted, fontSize: 12 },
+  backText: { color: colors.accent, fontSize: 17 },
   headerActions: { flexDirection: "row", alignItems: "center", gap: 3 },
   headerAction: { width: 38, height: 38, alignItems: "center", justifyContent: "center" },
   modalBackdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.76)", justifyContent: "center", padding: 22 },
   modalCard: { backgroundColor: colors.surfaceElevated, borderRadius: 20, borderWidth: 1, borderColor: colors.border, padding: 18 },
-  modalTitle: { color: colors.text, fontSize: 17, fontWeight: "800" },
-  modalInput: { color: colors.text, backgroundColor: colors.background, borderRadius: 12, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 13, paddingVertical: 11, fontSize: 12, marginTop: 15 },
+  modalTitle: { color: colors.text, fontSize: 22, fontWeight: "700", letterSpacing: -0.3 },
+  modalInput: { color: colors.text, backgroundColor: colors.surface, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 13, fontSize: 17, marginTop: 15 },
   descriptionInput: { minHeight: 76, textAlignVertical: "top" },
   characterCount: { color: colors.subtle, fontSize: 9, textAlign: "right", marginTop: 5 },
   coverPicker: { flexDirection: "row", alignItems: "center", gap: 12, padding: 10, borderRadius: 14, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.background },
@@ -217,23 +257,28 @@ const makeStyles = (colors: ReturnType<typeof useTheme>["colors"]) => StyleSheet
   modalSave: { paddingHorizontal: 16, paddingVertical: 10, borderRadius: 11, backgroundColor: colors.accent },
   modalSaveText: { color: "#17111F", fontSize: 11, fontWeight: "800" },
   content: { paddingHorizontal: 20, paddingBottom: 35 },
-  hero: { marginTop: 10, marginBottom: 24, borderRadius: 22 },
-  heroContent: { alignItems: "center", padding: 22 },
-  heroActions: { flexDirection: "row", alignItems: "flex-start", justifyContent: "center", gap: 18, marginTop: 5 },
-  artwork: { width: 100, height: 100, borderRadius: 24, backgroundColor: colors.surfaceElevated, alignItems: "center", justifyContent: "center", marginBottom: 16 },
-  title: { color: colors.text, fontSize: 22, fontWeight: "800", textAlign: "center" },
-  description: { color: colors.muted, fontSize: 12, lineHeight: 18, textAlign: "center", marginTop: 8, maxWidth: 300 },
-  copy: { color: colors.muted, fontSize: 12, lineHeight: 19, textAlign: "center", marginTop: 8 },
+  hero: { alignItems: "center", paddingTop: 12, marginBottom: 22 },
+  heroActions: { flexDirection: "row", alignSelf: "stretch", gap: 12, marginTop: 18 },
+  playButton: { flex: 1, height: 46, borderRadius: 12, backgroundColor: colors.surface, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7 },
+  playButtonText: { color: colors.accent, fontSize: 17, fontWeight: "600" },
+  saveButton: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 16, paddingVertical: 6 },
+  saveText: { color: colors.accent, fontSize: 15, fontWeight: "500" },
+  filterBar: { alignSelf: "stretch", minHeight: 44, borderRadius: 12, backgroundColor: colors.surface, flexDirection: "row", alignItems: "center", paddingHorizontal: 12, gap: 8, marginTop: 16 },
+  filterInput: { flex: 1, color: colors.text, fontSize: 17, paddingVertical: 10 },
+  artwork: { width: 240, height: 240, borderRadius: 12, backgroundColor: colors.surface, alignItems: "center", justifyContent: "center" },
+  title: { color: colors.text, fontSize: 22, fontWeight: "700", letterSpacing: -0.3, textAlign: "center", marginTop: 18 },
+  description: { color: colors.muted, fontSize: 15, lineHeight: 20, textAlign: "center", marginTop: 6, maxWidth: 320 },
+  copy: { color: colors.muted, fontSize: 15, lineHeight: 20, textAlign: "center", marginTop: 4 },
   primaryButton: { minHeight: 43, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, backgroundColor: colors.accent, paddingHorizontal: 19, borderRadius: 13, marginTop: 17 },
   disabled: { opacity: 0.4 },
   primaryText: { color: "#17111F", fontWeight: "800", fontSize: 11 },
   sectionHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 8 },
-  sectionTitle: { color: colors.text, fontSize: 17, fontWeight: "800" },
-  count: { color: colors.subtle, fontSize: 11 },
-  empty: { alignItems: "center", padding: 28, backgroundColor: colors.surface, borderRadius: 18, marginTop: 12 },
-  emptyTitle: { color: colors.text, fontSize: 14, fontWeight: "800", marginTop: 12 },
-  emptyCopy: { color: colors.muted, fontSize: 11, lineHeight: 17, textAlign: "center", marginTop: 7 },
-  secondaryButton: { paddingHorizontal: 16, paddingVertical: 10, borderRadius: 11, backgroundColor: colors.surfaceElevated, marginTop: 15 },
-  secondaryText: { color: colors.text, fontSize: 11, fontWeight: "700" },
+  sectionTitle: { color: colors.text, fontSize: 22, fontWeight: "700", letterSpacing: -0.3 },
+  count: { color: colors.muted, fontSize: 15 },
+  empty: { alignItems: "center", padding: 28, marginTop: 12 },
+  emptyTitle: { color: colors.text, fontSize: 20, fontWeight: "600", marginTop: 14 },
+  emptyCopy: { color: colors.muted, fontSize: 15, lineHeight: 20, textAlign: "center", marginTop: 6 },
+  secondaryButton: { paddingHorizontal: 20, paddingVertical: 12, borderRadius: 12, backgroundColor: colors.surface, marginTop: 18 },
+  secondaryText: { color: colors.accent, fontSize: 17, fontWeight: "600" },
   remoteNote: { color: colors.subtle, fontSize: 9, lineHeight: 15, textAlign: "center", marginTop: 15 }
 });

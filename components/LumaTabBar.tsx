@@ -8,22 +8,24 @@ import { Artwork } from "./Artwork";
 import { usePlayerStore } from "../store/player";
 import { useAudioEngine } from "../providers/AudioPlayerProvider";
 import { usePreferencesStore } from "../store/preferences";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 const tabs = [
-  { name: "index", label: "Listen", icon: "home-outline", activeIcon: "home" },
+  { name: "index", label: "Home", icon: "home-outline", activeIcon: "home" },
   { name: "search", label: "Search", icon: "search-outline", activeIcon: "search" },
-  { name: "library", label: "Library", icon: "albums-outline", activeIcon: "albums" },
-  { name: "profile", label: "You", icon: "person-circle-outline", activeIcon: "person-circle" }
+  { name: "library", label: "Library", icon: "library-outline", activeIcon: "library" },
+  { name: "profile", label: "Profile", icon: "person-circle-outline", activeIcon: "person-circle" }
 ] as const;
 type TabBarProps = { state: { index: number; routes: Array<{ name: string }> }; navigation: { navigate: (...args: any[]) => void } };
 
 export function LumaTabBar({ state, navigation }: TabBarProps) {
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
+  const insets = useSafeAreaInsets();
   const track = usePlayerStore((s) => s.currentTrack);
   const isPlaying = usePlayerStore((s) => s.isPlaying);
   const playbackPosition = usePlayerStore((s) => s.playbackPosition);
   const playbackDuration = usePlayerStore((s) => s.playbackDuration);
-  const { togglePlayback } = useAudioEngine();
+  const { togglePlayback, playNext } = useAudioEngine();
   const motionStyle = usePreferencesStore((s) => s.motionStyle);
   const progress = playbackDuration > 0 ? Math.min(100, (playbackPosition / playbackDuration) * 100) : 0;
   const tabScales = useRef(tabs.map(() => new Animated.Value(1))).current;
@@ -42,23 +44,24 @@ export function LumaTabBar({ state, navigation }: TabBarProps) {
     return () => entrance.stop();
   }, [track?.id, motionStyle, miniEntrance]);
 
-  return <View style={styles.wrap}>
-    {track ? <Animated.View style={[styles.mini, { opacity: miniEntrance, transform: [{ translateY: miniEntrance.interpolate({ inputRange: [0, 1], outputRange: [12, 0] }) }, { scale: miniEntrance.interpolate({ inputRange: [0, 1], outputRange: [0.98, 1] }) }] }]}>
+  const material = isDark ? "rgba(28,28,30,0.84)" : "rgba(249,249,249,0.88)";
+  return <View style={[styles.wrap, { marginBottom: Math.max(insets.bottom, 10) }]}>
+    {track ? <Animated.View style={[styles.mini, { backgroundColor: material, borderColor: colors.border, opacity: miniEntrance, transform: [{ translateY: miniEntrance.interpolate({ inputRange: [0, 1], outputRange: [12, 0] }) }, { scale: miniEntrance.interpolate({ inputRange: [0, 1], outputRange: [0.98, 1] }) }] }]}>
       <LiquidGlassView cornerRadius={19} style={StyleSheet.absoluteFill} />
-      <Pressable style={styles.miniMain} onPress={() => router.push("/now-playing")}><Artwork uri={track.artwork} size={42} radius={10} /><View style={styles.miniCopy}><Text numberOfLines={1} style={[styles.miniTitle, { color: colors.text }]}>{track.title}</Text><Text numberOfLines={1} style={[styles.miniArtist, { color: colors.muted }]}>{track.artist}</Text></View></Pressable>
-      <Pressable onPress={togglePlayback} hitSlop={12} style={styles.playButton}><Ionicons name={isPlaying ? "pause" : "play"} size={21} color={colors.text} /></Pressable>
-      <View style={[styles.progressTrack, { backgroundColor: "rgba(255,255,255,0.16)" }]}><View style={[styles.progressFill, { width: (progress + "%") as `${number}%`, backgroundColor: colors.accent }]} /></View>
+      <Pressable style={styles.miniMain} onPress={() => router.push("/now-playing")}><Artwork uri={track.artwork} size={44} radius={8} /><View style={styles.miniCopy}><Text numberOfLines={1} style={[styles.miniTitle, { color: colors.text }]}>{track.title}</Text><Text numberOfLines={1} style={[styles.miniArtist, { color: colors.muted }]}>{track.artist}</Text></View></Pressable>
+      <Pressable onPress={togglePlayback} hitSlop={10} style={styles.transportButton} accessibilityRole="button" accessibilityLabel={isPlaying ? "Pause" : "Play"}><Ionicons name={isPlaying ? "pause" : "play"} size={28} color={colors.text} /></Pressable>
+      <Pressable onPress={() => void playNext()} hitSlop={10} style={styles.transportButton} accessibilityRole="button" accessibilityLabel="Next track"><Ionicons name="play-forward" size={24} color={colors.text} /></Pressable>
+      <View style={[styles.progressTrack, { backgroundColor: colors.border }]}><View style={[styles.progressFill, { width: (progress + "%") as `${number}%`, backgroundColor: colors.accent }]} /></View>
     </Animated.View> : null}
-    <View style={styles.shell}>
+    <View style={[styles.shell, { backgroundColor: material, borderColor: colors.border }]}>
       <LiquidGlassView cornerRadius={30} style={StyleSheet.absoluteFill} />
       <View style={styles.tabs}>{tabs.map((tab) => {
         const routeIndex = state.routes.findIndex((route) => route.name === tab.name);
         const focused = state.routes[state.index]?.name === tab.name;
-        return <Pressable key={tab.name} onPress={() => navigation.navigate(tab.name)} style={[styles.tab, focused && styles.tabActive]}>
-          {focused ? <View pointerEvents="none" style={styles.activeHighlight} /> : null}
-          <Animated.View style={{ alignItems: "center", gap: 3, transform: [{ scale: tabScales[routeIndex] ?? 1 }] }}>
-            <Ionicons name={(focused ? tab.activeIcon : tab.icon) as never} size={19} color={focused ? "#171619" : "rgba(255,255,255,0.68)"} />
-            <Text style={[styles.label, focused && styles.labelActive]}>{tab.label}</Text>
+        return <Pressable key={tab.name} onPress={() => navigation.navigate(tab.name)} style={styles.tab} accessibilityRole="tab" accessibilityState={{ selected: focused }} accessibilityLabel={tab.label}>
+          <Animated.View style={{ alignItems: "center", gap: 2, transform: [{ scale: tabScales[routeIndex] ?? 1 }] }}>
+            <Ionicons name={(focused ? tab.activeIcon : tab.icon) as never} size={24} color={focused ? colors.accent : colors.muted} />
+            <Text style={[styles.label, { color: focused ? colors.accent : colors.muted }]}>{tab.label}</Text>
           </Animated.View>
         </Pressable>;
       })}</View>
@@ -66,17 +69,14 @@ export function LumaTabBar({ state, navigation }: TabBarProps) {
   </View>;
 }
 const styles = StyleSheet.create({
-  wrap: { marginHorizontal: 18, marginBottom: 8, gap: 7 },
-  shell: { borderRadius: 30, overflow: "hidden", borderWidth: 1, borderColor: "rgba(255,255,255,0.09)", backgroundColor: "rgba(25,25,29,0.88)", padding: 4, shadowColor: "#000", shadowOpacity: 0.08, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 0 },
-  mini: { height: 58, paddingHorizontal: 10, borderRadius: 19, borderWidth: 1, borderColor: "rgba(255,255,255,0.09)", backgroundColor: "rgba(25,25,29,0.9)", flexDirection: "row", alignItems: "center", gap: 9, overflow: "hidden" },
+  wrap: { marginHorizontal: 16, gap: 8 },
+  shell: { borderRadius: 30, overflow: "hidden", borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 6, paddingVertical: 4, shadowColor: "#000", shadowOpacity: 0.18, shadowRadius: 20, shadowOffset: { width: 0, height: 8 }, elevation: 10 },
+  mini: { height: 62, paddingHorizontal: 10, borderRadius: 20, borderWidth: StyleSheet.hairlineWidth, flexDirection: "row", alignItems: "center", gap: 6, overflow: "hidden", shadowColor: "#000", shadowOpacity: 0.18, shadowRadius: 20, shadowOffset: { width: 0, height: 8 }, elevation: 10 },
   miniMain: { flex: 1, flexDirection: "row", alignItems: "center", gap: 10 },
-  miniCopy: { flex: 1, gap: 3 }, miniTitle: { fontSize: 13, fontWeight: "700" }, miniArtist: { fontSize: 11 },
-  playButton: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(255,255,255,0.09)" },
+  miniCopy: { flex: 1, gap: 1 }, miniTitle: { fontSize: 15, fontWeight: "600" }, miniArtist: { fontSize: 13 },
+  transportButton: { width: 38, height: 44, alignItems: "center", justifyContent: "center" },
   progressTrack: { position: "absolute", bottom: 0, left: 0, right: 0, height: 2 }, progressFill: { height: 2 },
-  tabs: { flexDirection: "row", alignItems: "center", gap: 3 },
-  tab: { flex: 1, minWidth: 0, height: 52, alignItems: "center", justifyContent: "center", borderRadius: 25, overflow: "hidden" },
-  tabActive: { backgroundColor: "#F4F3F4", shadowColor: "#000", shadowOpacity: 0, shadowRadius: 0, shadowOffset: { width: 0, height: 0 }, elevation: 0 },
-  activeHighlight: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(255,255,255,0.18)" },
-  label: { color: "rgba(255,255,255,0.68)", fontSize: 9, fontWeight: "600" },
-  labelActive: { color: "#171619", fontWeight: "700" }
+  tabs: { flexDirection: "row", alignItems: "center" },
+  tab: { flex: 1, minWidth: 0, height: 52, alignItems: "center", justifyContent: "center" },
+  label: { fontSize: 10, fontWeight: "500" }
 });

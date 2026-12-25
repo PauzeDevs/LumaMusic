@@ -7,16 +7,16 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Artwork } from "../../components/Artwork";
 import { TrackRow } from "../../components/TrackRow";
-import { GlassSurface } from "../../components/GlassSurface";
-import { GlassActionPill } from "../../components/GlassPills";
 import { Alert } from "react-native";
 import { useAudioEngine } from "../../providers/AudioPlayerProvider";
 import { getYouTubeMusicReleaseTracks } from "../../services/youtubeMusic";
 import { useTheme } from "../../theme/useTheme";
+import { usePlayerStore } from "../../store/player";
 
 export default function ReleaseScreen() {
   const { colors } = useTheme();
-  const { playTrack } = useAudioEngine();
+  const { playTrack, toggleShuffle } = useAudioEngine();
+  const isShuffled = usePlayerStore((state) => state.isShuffled);
   const styles = createStyles(colors);
   const params = useLocalSearchParams<{ id: string; title?: string; artwork?: string; kind?: string; artist?: string }>();
   const browseId = Array.isArray(params.id) ? params.id[0] : params.id;
@@ -31,25 +31,35 @@ export default function ReleaseScreen() {
     staleTime: 5 * 60_000
   });
   const tracks = query.data ?? [];
-  const playRelease = () => {
+  const playRelease = (shuffle = false) => {
     if (!tracks.length) return;
-    playTrack(tracks[0], tracks).catch((error: unknown) => Alert.alert("Couldn't start release", error instanceof Error ? error.message : "Please try again."));
+    if (shuffle && !isShuffled) toggleShuffle();
+    const first = shuffle ? tracks[Math.floor(Math.random() * tracks.length)] : tracks[0];
+    playTrack(first, tracks).catch((error: unknown) => Alert.alert("Couldn't start release", error instanceof Error ? error.message : "Please try again."));
   };
+  const totalMinutes = Math.round(tracks.reduce((sum, track) => sum + (track.durationMs || 0), 0) / 60000);
+  const durationLabel = totalMinutes >= 60 ? `${Math.floor(totalMinutes / 60)} hr ${totalMinutes % 60} min` : totalMinutes > 0 ? `${totalMinutes} min` : "";
 
   return <PageEntrance><SafeAreaView style={styles.safe} edges={["top"]}>
     <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
       <Pressable onPress={() => router.back()} style={styles.back}>
-        <Ionicons name="chevron-back" size={22} color={colors.text} />
+        <Ionicons name="chevron-back" size={24} color={colors.accent} />
         <Text style={styles.backText}>Back</Text>
       </Pressable>
-      <GlassSurface style={styles.hero} contentStyle={styles.heroContent}>
-        <AlbumArtwork uri={artwork ?? ""} size={210} radius={20} />
-        <Text style={styles.eyebrow}>{(kind || "release").toUpperCase()}</Text>
+      <View style={styles.hero}>
+        <AlbumArtwork uri={artwork ?? ""} size={240} radius={12} />
         <Text style={styles.title}>{title || "Release"}</Text>
         {artist ? <Text style={styles.artist}>{artist}</Text> : null}
-        <Text style={styles.copy}>{query.isLoading ? "Loading tracklist…" : tracks.length + (tracks.length === 1 ? " track" : " tracks")}</Text>
-        <View style={styles.heroActions}><GlassActionPill icon="play" label="Play release" onPress={playRelease} active /></View>
-      </GlassSurface>
+        <Text style={styles.copy}>{query.isLoading ? "Loading tracklist…" : `${kind || "Release"} · ${tracks.length} ${tracks.length === 1 ? "song" : "songs"}${durationLabel ? " · " + durationLabel : ""}`}</Text>
+        <View style={styles.heroActions}>
+          <Pressable onPress={() => playRelease(false)} disabled={!tracks.length} style={[styles.playButton, !tracks.length && styles.disabled]} accessibilityRole="button" accessibilityLabel="Play release">
+            <Ionicons name="play" size={20} color={colors.accent} /><Text style={styles.playButtonText}>Play</Text>
+          </Pressable>
+          <Pressable onPress={() => playRelease(true)} disabled={!tracks.length} style={[styles.playButton, !tracks.length && styles.disabled]} accessibilityRole="button" accessibilityLabel="Shuffle release">
+            <Ionicons name="shuffle" size={20} color={colors.accent} /><Text style={styles.playButtonText}>Shuffle</Text>
+          </Pressable>
+        </View>
+      </View>
       {query.isLoading ? <View style={styles.state}><Ionicons name="musical-notes" size={24} color={colors.accent} /><Text style={styles.stateCopy}>Loading this release…</Text></View> : null}
       {query.isError ? <Pressable onPress={() => query.refetch()} style={styles.state}><Ionicons name="refresh" size={24} color={colors.accent} /><Text style={styles.stateTitle}>Couldn't load the tracklist</Text><Text style={styles.stateCopy}>Tap to try again</Text></Pressable> : null}
       {!query.isLoading && !query.isError && tracks.length === 0 ? <View style={styles.state}><Text style={styles.stateCopy}>No tracks were found for this release.</Text></View> : null}
@@ -62,15 +72,16 @@ function createStyles(c: ReturnType<typeof useTheme>["colors"]) { return StyleSh
   safe: { flex: 1, backgroundColor: c.background },
   content: { paddingHorizontal: 20, paddingBottom: 38 },
   back: { flexDirection: "row", alignItems: "center", gap: 5, paddingVertical: 12 },
-  backText: { color: c.muted, fontSize: 12 },
-  hero: { marginTop: 10, marginBottom: 20, borderRadius: 24 },
-  heroContent: { alignItems: "center", paddingTop: 20, paddingBottom: 24, paddingHorizontal: 18, gap: 9 },
-  heroActions: { marginTop: 4 },
-  eyebrow: { color: c.accent, fontSize: 9, fontWeight: "800", letterSpacing: 1.8, marginTop: 6 },
-  title: { color: c.text, fontSize: 25, fontWeight: "800", textAlign: "center" },
-  artist: { color: c.muted, fontSize: 14, fontWeight: "700", textAlign: "center" },
-  copy: { color: c.muted, fontSize: 11 },
+  backText: { color: c.accent, fontSize: 17 },
+  hero: { alignItems: "center", paddingTop: 12, marginBottom: 22 },
+  heroActions: { flexDirection: "row", alignSelf: "stretch", gap: 12, marginTop: 18 },
+  playButton: { flex: 1, height: 46, borderRadius: 12, backgroundColor: c.surface, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7 },
+  playButtonText: { color: c.accent, fontSize: 17, fontWeight: "600" },
+  disabled: { opacity: 0.4 },
+  title: { color: c.text, fontSize: 22, fontWeight: "700", letterSpacing: -0.3, textAlign: "center", marginTop: 18 },
+  artist: { color: c.accent, fontSize: 17, textAlign: "center", marginTop: 3 },
+  copy: { color: c.muted, fontSize: 15, marginTop: 4 },
   state: { minHeight: 140, alignItems: "center", justifyContent: "center", gap: 9 },
-  stateTitle: { color: c.text, fontSize: 14, fontWeight: "800" },
-  stateCopy: { color: c.muted, fontSize: 11, textAlign: "center" }
+  stateTitle: { color: c.text, fontSize: 20, fontWeight: "600" },
+  stateCopy: { color: c.muted, fontSize: 15, textAlign: "center" }
 }); }

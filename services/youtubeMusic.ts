@@ -1,5 +1,6 @@
 import { Linking } from "react-native";
 import type { MusicArtist, MusicPlaylist, MusicTrack } from "../types/music";
+import { rankTracksForQuery } from "./searchRanking";
 
 const SEARCH_URL = "https://music.youtube.com/youtubei/v1/search?prettyPrint=false";
 const BROWSE_URL = "https://music.youtube.com/youtubei/v1/browse?prettyPrint=false";
@@ -366,7 +367,7 @@ export async function searchYouTubeMusicTracks(query: string, limit = 25): Promi
       .filter((item): item is MusicTrack => Boolean(item));
   }
 
-  return uniqueById(tracks).slice(0, limit);
+  return rankTracksForQuery(uniqueById(tracks), normalized).slice(0, limit);
 }
 
 export async function getDiscoveryTracks(limit = 20): Promise<MusicTrack[]> {

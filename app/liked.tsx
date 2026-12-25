@@ -14,16 +14,22 @@ export default function LikedSongsScreen() {
 
   return (
     <SafeAreaView style={makeStyles(colors).safe} edges={["top"]}>
-      <View style={makeStyles(colors).header}>
-        <Pressable onPress={() => router.back()} style={makeStyles(colors).back} accessibilityRole="button" accessibilityLabel="Go back">
-          <Ionicons name="chevron-back" size={23} color={colors.text} />
-        </Pressable>
-        <View style={makeStyles(colors).heading}>
-          <Text style={makeStyles(colors).eyebrow}>YOUR COLLECTION</Text>
-          <Text style={makeStyles(colors).title}>Liked songs</Text>
-          <Text style={makeStyles(colors).subtitle}>{likedTracks.length} {likedTracks.length === 1 ? "song" : "songs"} you love</Text>
+      <Pressable onPress={() => router.back()} style={makeStyles(colors).back} accessibilityRole="button" accessibilityLabel="Go back">
+        <Ionicons name="chevron-back" size={24} color={colors.accent} />
+        <Text style={makeStyles(colors).backText}>Library</Text>
+      </Pressable>
+      <Text style={makeStyles(colors).title}>Liked Songs</Text>
+      <Text style={makeStyles(colors).subtitle}>{likedTracks.length} {likedTracks.length === 1 ? "song" : "songs"}</Text>
+      {likedTracks.length ? (
+        <View style={makeStyles(colors).heroActions}>
+          <Pressable onPress={() => { void playTrack(likedTracks[0], likedTracks); }} style={makeStyles(colors).playButton} accessibilityRole="button" accessibilityLabel="Play liked songs">
+            <Ionicons name="play" size={20} color={colors.accent} /><Text style={makeStyles(colors).playButtonText}>Play</Text>
+          </Pressable>
+          <Pressable onPress={() => { void playTrack(likedTracks[Math.floor(Math.random() * likedTracks.length)], likedTracks); }} style={makeStyles(colors).playButton} accessibilityRole="button" accessibilityLabel="Shuffle liked songs">
+            <Ionicons name="shuffle" size={20} color={colors.accent} /><Text style={makeStyles(colors).playButtonText}>Shuffle</Text>
+          </Pressable>
         </View>
-      </View>
+      ) : null}
       {likedTracks.length ? (
         <FlatList
           data={likedTracks}
@@ -49,17 +55,18 @@ export default function LikedSongsScreen() {
 
 const makeStyles = (colors: ReturnType<typeof useTheme>["colors"]) => StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background, paddingHorizontal: 20 },
-  header: { flexDirection: "row", alignItems: "flex-start", gap: 14, paddingTop: 12, paddingBottom: 24 },
-  back: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.surface, alignItems: "center", justifyContent: "center" },
-  heading: { flex: 1, gap: 4 },
-  eyebrow: { color: colors.accent, fontSize: 9, fontWeight: "800", letterSpacing: 1.7 },
-  title: { color: colors.text, fontSize: 29, fontWeight: "800", letterSpacing: -0.8 },
-  subtitle: { color: colors.muted, fontSize: 12 },
+  back: { flexDirection: "row", alignItems: "center", gap: 2, paddingTop: 8, paddingBottom: 6, alignSelf: "flex-start" },
+  backText: { color: colors.accent, fontSize: 17 },
+  title: { color: colors.text, fontSize: 34, lineHeight: 41, fontWeight: "700", letterSpacing: -0.5 },
+  subtitle: { color: colors.muted, fontSize: 15, marginTop: 2 },
+  heroActions: { flexDirection: "row", gap: 12, marginTop: 16, marginBottom: 8 },
+  playButton: { flex: 1, height: 46, borderRadius: 12, backgroundColor: colors.surface, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7 },
+  playButtonText: { color: colors.accent, fontSize: 17, fontWeight: "600" },
   list: { paddingBottom: 32 },
   empty: { flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 28, paddingBottom: 70 },
-  heart: { width: 76, height: 76, borderRadius: 24, backgroundColor: colors.surface, alignItems: "center", justifyContent: "center", marginBottom: 18 },
-  emptyTitle: { color: colors.text, fontSize: 20, fontWeight: "800" },
-  emptyText: { color: colors.muted, fontSize: 13, textAlign: "center", lineHeight: 19, marginTop: 8 },
-  discover: { marginTop: 20, backgroundColor: colors.accent, borderRadius: 14, paddingHorizontal: 18, paddingVertical: 12 },
-  discoverText: { color: "#17111F", fontSize: 12, fontWeight: "800" }
+  heart: { alignItems: "center", justifyContent: "center", marginBottom: 16 },
+  emptyTitle: { color: colors.text, fontSize: 20, fontWeight: "600" },
+  emptyText: { color: colors.muted, fontSize: 15, textAlign: "center", lineHeight: 20, marginTop: 6 },
+  discover: { marginTop: 20, backgroundColor: colors.surface, borderRadius: 12, paddingHorizontal: 20, paddingVertical: 12 },
+  discoverText: { color: colors.accent, fontSize: 17, fontWeight: "600" }
 });
