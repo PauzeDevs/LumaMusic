@@ -11,6 +11,7 @@ import { PlaylistStack } from "../../components/PlaylistStack";
 import { GlassActionPill } from "../../components/GlassPills";
 import { GlassSurface } from "../../components/GlassSurface";
 import { SectionHeading } from "../../components/SectionHeading";
+import { ScreenHeader } from "../../components/ScreenHeader";
 import { TrackRow } from "../../components/TrackRow";
 import { ScrollReveal } from "../../components/ScrollReveal";
 import { getFeaturedPlaylists } from "../../services/youtubeMusic";
@@ -109,9 +110,9 @@ export default function LibraryScreen() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.accent} colors={[colors.accent, colors.mint]} progressBackgroundColor={colors.surface} />}
         initialNumToRender={8} maxToRenderPerBatch={8} updateCellsBatchingPeriod={50} windowSize={7} removeClippedSubviews
         ListHeaderComponent={<>
-          <ScrollReveal scrollY={scrollY}><View style={styles.top}><View><Text style={styles.eyebrow}>YOUR COLLECTION</Text><Text style={styles.title}>Your library.</Text></View>
-            <View style={styles.topActions}><Pressable style={styles.importButton} onPress={() => router.push("/import-playlist")}><Ionicons name="swap-horizontal" size={15} color={colors.accent} /><Text style={styles.importText}>Import</Text></Pressable><Pressable style={styles.add} onPress={() => setCreateVisible(true)}><Ionicons name="add" size={24} color={colors.text} /></Pressable></View>
-          </View></ScrollReveal>
+          <ScrollReveal scrollY={scrollY}><ScreenHeader title="Library" horizontalPadding={0} trailing={
+            <View style={styles.topActions}><Pressable style={styles.importButton} onPress={() => router.push("/import-playlist")} accessibilityRole="button" accessibilityLabel="Import playlist"><Ionicons name="swap-horizontal" size={15} color={colors.accent} /><Text style={styles.importText}>Import</Text></Pressable><Pressable style={styles.add} onPress={() => setCreateVisible(true)} accessibilityRole="button" accessibilityLabel="New playlist"><Ionicons name="add" size={24} color={colors.accent} /></Pressable></View>
+          } /></ScrollReveal>
           <ScrollReveal scrollY={scrollY}><ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingBottom: 28 }}>
             <GlassActionPill icon="heart" label="Liked songs" onPress={() => router.push("/liked")} active />
             <GlassActionPill icon="download-outline" label="Local music" onPress={() => void importLocalAudio()} />
@@ -143,12 +144,12 @@ export default function LibraryScreen() {
 }
 
 function createStyles(colors: ThemePalette) { return StyleSheet.create({
-  safe: { flex: 1, backgroundColor: "transparent" },
+  safe: { flex: 1, backgroundColor: colors.background },
   content: { paddingHorizontal: 20, paddingBottom: 30 },
   top: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 12, marginBottom: 22 },
   eyebrow: { color: colors.accent, fontSize: 9, fontWeight: "800", letterSpacing: 1.8 },
   title: { color: colors.text, fontSize: 32, fontWeight: "800", letterSpacing: -1, marginTop: 6 },
-  add: { width: 42, height: 42, borderRadius: 14, backgroundColor: colors.surfaceElevated, alignItems: "center", justifyContent: "center" },
+  add: { width: 38, height: 38, borderRadius: 19, backgroundColor: colors.surface, alignItems: "center", justifyContent: "center" },
   shortcuts: { gap: 10, marginBottom: 30 },
   liked: { minHeight: 76, borderRadius: 17, padding: 14, backgroundColor: "rgba(255,255,255,0.075)", flexDirection: "row", alignItems: "center", gap: 12 },
   heart: { width: 42, height: 42, borderRadius: 13, backgroundColor: colors.accent, alignItems: "center", justifyContent: "center" },
@@ -163,8 +164,8 @@ function createStyles(colors: ThemePalette) { return StyleSheet.create({
   statLabel: { color: colors.subtle, fontSize: 7, fontWeight: "800", letterSpacing: 1 },
   statDivider: { width: 1, height: 28, backgroundColor: colors.border },
   topActions: { flexDirection: "row", alignItems: "center", gap: 9 },
-  importButton: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, height: 40, borderRadius: 13, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
-  importText: { color: colors.text, fontSize: 10, fontWeight: "700" },
+  importButton: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 14, height: 38, borderRadius: 19, backgroundColor: colors.surface },
+  importText: { color: colors.accent, fontSize: 15, fontWeight: "600" },
   localPlaylist: { flexDirection: "row", alignItems: "center", gap: 12, padding: 12, backgroundColor: "rgba(255,255,255,0.045)", borderRadius: 15, marginBottom: 8, borderWidth: 1, borderColor: "rgba(255,255,255,0.1)" },
   localPlaylistIcon: { width: 42, height: 42, borderRadius: 13, backgroundColor: "rgba(198,167,255,0.1)", alignItems: "center", justifyContent: "center" },
   modalBackdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.72)", justifyContent: "center", padding: 22 },

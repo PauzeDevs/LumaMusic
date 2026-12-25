@@ -2,7 +2,7 @@ import { useColorScheme } from "react-native";
 import { usePreferencesStore } from "../store/preferences";
 import { darkColors, lightColors } from "./colors";
 
-const accents = { red: "#F04455", violet: "#B69BFF", blue: "#72B7F4", green: "#35B88A", amber: "#E7A84B", rose: "#F080A8", arctic: "#8BD9E8", mono: "#D5D5D5" } as const;
+const accents = { red: "#FA2D48", violet: "#B69BFF", blue: "#72B7F4", green: "#35B88A", amber: "#E7A84B", rose: "#F080A8", arctic: "#8BD9E8", mono: "#D5D5D5" } as const;
 
 export function useTheme() {
   const systemScheme = useColorScheme();
@@ -15,7 +15,7 @@ export function useTheme() {
   const accent = accents[accentTheme];
   return {
     mode, isDark: mode === "dark", surfaceStyle, motionStyle,
-    colors: { ...base, accent, accentStrong: accentTheme === "red" ? "#D92D43" : accent },
+    colors: { ...base, accent, accentStrong: accentTheme === "red" ? "#E0213C" : accent },
     blurTint: mode === "dark" ? "dark" as const : "light" as const
   };
 }

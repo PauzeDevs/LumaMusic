@@ -10,6 +10,7 @@ import { ScrollReveal } from "../../components/ScrollReveal";
 import { SiriRefreshOverlay, useSiriRefresh } from "../../components/SiriRefresh";
 import { TrackRow } from "../../components/TrackRow";
 import { GlassSegmentedPill } from "../../components/GlassPills";
+import { ScreenHeader } from "../../components/ScreenHeader";
 import type { ThemePalette } from "../../theme/colors";
 import { useTheme } from "../../theme/useTheme";
 import {
@@ -123,12 +124,11 @@ export default function SearchScreen() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.text} colors={[colors.accent]} progressBackgroundColor={colors.surface} />}
       >
         <ScrollReveal scrollY={scrollY}>
-          <View style={styles.topLine}>
-            <Text style={styles.title}>Search</Text>
-            <Pressable style={styles.profileButton} onPress={() => router.push("/(tabs)/profile")} accessibilityRole="button" accessibilityLabel="Your account">
-              <Ionicons name="person-outline" size={18} color={colors.muted} />
+          <ScreenHeader title="Search" horizontalPadding={0} trailing={
+            <Pressable onPress={() => router.push("/(tabs)/profile")} accessibilityRole="button" accessibilityLabel="Your profile" hitSlop={8}>
+              <Ionicons name="person-circle-outline" size={34} color={colors.accent} />
             </Pressable>
-          </View>
+          } />
 
           <View style={styles.searchBar}>
             <Ionicons name="search" size={19} color={colors.muted} />
@@ -136,7 +136,7 @@ export default function SearchScreen() {
               ref={inputRef}
               value={query}
               onChangeText={setQuery}
-              placeholder="Search for tracks, albums, lyrics..."
+              placeholder="Artists, songs, lyrics and more"
               placeholderTextColor={colors.subtle}
               style={styles.input}
               returnKeyType="search"
@@ -239,23 +239,23 @@ export default function SearchScreen() {
 }
 
 function createStyles(colors: ThemePalette) { return StyleSheet.create({
-  safe: { flex: 1, backgroundColor: "transparent" },
+  safe: { flex: 1, backgroundColor: colors.background },
   content: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 38 },
   topLine: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 9, marginBottom: 18 },
   title: { color: colors.text, fontSize: 31, fontWeight: "800", letterSpacing: -1.1 },
   profileButton: { width: 38, height: 38, borderRadius: 20, backgroundColor: colors.surface, alignItems: "center", justifyContent: "center" },
-  searchBar: { minHeight: 49, borderRadius: 25, backgroundColor: colors.surface, flexDirection: "row", alignItems: "center", paddingHorizontal: 15, gap: 10 },
-  input: { flex: 1, color: colors.text, fontSize: 13, paddingVertical: 11 },
+  searchBar: { minHeight: 44, borderRadius: 12, backgroundColor: colors.surface, flexDirection: "row", alignItems: "center", paddingHorizontal: 12, gap: 8 },
+  input: { flex: 1, color: colors.text, fontSize: 17, paddingVertical: 10 },
   filters: { gap: 8, paddingTop: 14, paddingBottom: 7 },
   filter: { paddingHorizontal: 15, paddingVertical: 8, borderRadius: 18, backgroundColor: colors.surface },
   filterActive: { backgroundColor: colors.surfaceSoft },
   filterText: { color: colors.muted, fontSize: 11, fontWeight: "700" },
   filterTextActive: { color: colors.text },
   sectionHeader: { marginTop: 31, marginBottom: 15 },
-  sectionTitle: { color: colors.text, fontSize: 19, fontWeight: "800", letterSpacing: -0.5 },
+  sectionTitle: { color: colors.text, fontSize: 22, fontWeight: "700", letterSpacing: -0.3 },
   sectionHint: { color: colors.muted, fontSize: 12, marginTop: 5 },
   moodGrid: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", rowGap: 11 },
-  moodCard: { width: "48.5%", height: 104, borderRadius: 15, overflow: "hidden", padding: 13, justifyContent: "space-between" },
+  moodCard: { width: "48.5%", height: 104, borderRadius: 12, overflow: "hidden", padding: 13, justifyContent: "space-between" },
   moodArtwork: { position: "absolute", width: 102, height: 102, right: 5, bottom: -8, borderRadius: 15, transform: [{ rotate: "-10deg" }] },
   moodArtworkSmall: { position: "absolute", width: 66, height: 66, right: 58, bottom: 0, borderRadius: 11, transform: [{ rotate: "9deg" }] },
   moodArtworkTiny: { position: "absolute", width: 42, height: 42, right: 12, bottom: 5, borderRadius: 8, transform: [{ rotate: "12deg" }] },

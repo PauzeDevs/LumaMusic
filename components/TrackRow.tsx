@@ -77,7 +77,7 @@ export const TrackRow = memo(function TrackRow({ track, index, showIndex = false
     <View style={[styles.row, compactRows && styles.compactRow]}>
       {showIndex ? <Text style={[styles.index, isCurrent && { color: accent }]}>{String((index ?? 0) + 1).padStart(2, "0")}</Text> : null}
       <Pressable onPress={handlePlay} onPressIn={() => animatePress(true)} onPressOut={() => animatePress(false)} style={styles.main}>
-        <Artwork uri={track.artwork} size={52} radius={12} />
+        <Artwork uri={track.artwork} size={48} radius={6} />
         <View style={styles.copy}>
           <Text numberOfLines={1} style={[styles.title, isCurrent && styles.active]}>{track.title}</Text>
           <Text numberOfLines={1} style={styles.artist}>{track.artist}</Text>
@@ -119,13 +119,13 @@ export const TrackRow = memo(function TrackRow({ track, index, showIndex = false
 });
 
 function createStyles(colors: ThemePalette) { return StyleSheet.create({
-  row: { flexDirection: "row", alignItems: "center", gap: 5, paddingVertical: 9, paddingHorizontal: 8, marginBottom: 3, borderRadius: 16, backgroundColor: "rgba(255,255,255,0.025)" },
+  row: { flexDirection: "row", alignItems: "center", gap: 5, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
   compactRow: { paddingVertical: 5 },
   main: { flex: 1, flexDirection: "row", alignItems: "center", gap: 12, minWidth: 0 },
-  index: { width: 22, color: colors.subtle, fontSize: 12, fontWeight: "700" },
-  copy: { flex: 1, gap: 4, minWidth: 0 },
-  title: { color: colors.text, fontSize: 13, fontWeight: "700", letterSpacing: -0.15 },
-  artist: { color: colors.muted, fontSize: 11 },
+  index: { width: 22, color: colors.muted, fontSize: 15, fontWeight: "400" },
+  copy: { flex: 1, gap: 1, minWidth: 0 },
+  title: { color: colors.text, fontSize: 16, fontWeight: "400" },
+  artist: { color: colors.muted, fontSize: 13 },
   active: { color: colors.accent },
   more: { padding: 7 },
   modalBackdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.76)", justifyContent: "center", padding: 22 },
