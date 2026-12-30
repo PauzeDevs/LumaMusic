@@ -61,14 +61,13 @@ function GainSlider({ label, detail, value, onChange, accent, muted, styles, min
     onPanResponderTerminate: finish
   }), [minGain, maxGain]);
   return <View style={styles.bandRow}>
-    <View style={styles.bandLabels}><Text style={styles.bandFrequency}>{label}</Text><Text style={styles.bandValue}>{shownValue > 0 ? "+" : ""}{shownValue.toFixed(1)} dB</Text></View>
+    <View style={styles.bandLabels}><Text style={styles.bandFrequency}>{label}<Text style={styles.bandHint}>  {detail ?? BANDS.find((band) => band.label === label)?.detail}</Text></Text><Text style={styles.bandValue}>{shownValue > 0 ? "+" : ""}{shownValue.toFixed(1)} dB</Text></View>
     <View onLayout={(event) => { width.current = event.nativeEvent.layout.width; }} {...responder.panHandlers} style={styles.sliderTouch}>
       <View style={[styles.sliderTrack, { backgroundColor: muted }]} />
       <View style={[styles.sliderZero, { left: `${zeroPercent}%` }]} />
       <View style={[styles.sliderFill, { width: `${Math.abs(valuePercent - zeroPercent)}%`, left: `${Math.min(valuePercent, zeroPercent)}%`, backgroundColor: accent }]} />
       <View style={[styles.sliderThumb, { left: `${valuePercent}%`, borderColor: accent }]} />
     </View>
-    <Text style={styles.bandHint}>{detail ?? BANDS.find((band) => band.label === label)?.detail}</Text>
   </View>;
 }
 
@@ -320,11 +319,11 @@ function makeStyles(colors: ThemePalette, isDark: boolean) { return StyleSheet.c
   backText: { color: colors.accent, fontSize: 17 },
   title: { color: colors.text, fontSize: 34, lineHeight: 41, fontWeight: "700", letterSpacing: -0.5 },
   content: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 110 },
-  intro: { color: colors.muted, fontSize: 15, lineHeight: 20, marginBottom: 20 },
+  intro: { color: colors.muted, fontSize: 15, lineHeight: 20, marginBottom: 22 },
   qualityMetaRow: { flexDirection: "row", gap: 8, marginTop: 16 },
   qualityMeta: { flex: 1, minWidth: 0, backgroundColor: colors.surfaceSoft, borderRadius: 12, padding: 12 },
   qualityMetaValue: { color: colors.text, fontSize: 15, fontWeight: "600", marginTop: 4 },
-  featureCard: { backgroundColor: colors.surface, borderRadius: 16, padding: 16, marginBottom: 16, overflow: "hidden" },
+  featureCard: { backgroundColor: colors.surface, borderRadius: 16, paddingHorizontal: 18, paddingVertical: 18, marginBottom: 22, overflow: "hidden" },
   cardHeader: { flexDirection: "row", alignItems: "center", gap: 11 },
   cardIcon: { width: 34, alignItems: "center", justifyContent: "center" },
   cardEyebrow: { color: colors.muted, fontSize: 15 },
@@ -333,22 +332,22 @@ function makeStyles(colors: ThemePalette, isDark: boolean) { return StyleSheet.c
   toggleOn: { backgroundColor: colors.accent },
   toggleDot: { width: 21, height: 21, borderRadius: 11, backgroundColor: "#FFFFFF" },
   toggleDotOn: { alignSelf: "flex-end" },
-  eqArtwork: { height: 64, flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 12, backgroundColor: colors.surfaceSoft, borderRadius: 12, marginTop: 16, marginBottom: 14 },
+  eqArtwork: { height: 48, flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 12, backgroundColor: colors.surfaceSoft, borderRadius: 12, marginTop: 16, marginBottom: 14 },
   eqArtBar: { width: 5, borderRadius: 4 },
-  presetRow: { flexDirection: "row", gap: 7, marginBottom: 15 },
+  presetRow: { flexDirection: "row", gap: 8, marginBottom: 18 },
   presetChip: { flex: 1, minWidth: 0, alignItems: "center", paddingVertical: 10, paddingHorizontal: 4, borderRadius: 12, backgroundColor: colors.surfaceSoft },
   presetText: { color: colors.text, fontSize: 15, flexShrink: 1 },
-  bandGrid: { gap: 14 },
-  bandRow: { gap: 7 },
+  bandGrid: { gap: 16 },
+  bandRow: { gap: 6 },
   bandLabels: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   bandFrequency: { color: colors.text, fontSize: 15, fontWeight: "600" },
-  bandValue: { color: colors.muted, fontSize: 15, fontVariant: ["tabular-nums"] },
+  bandValue: { color: colors.muted, fontSize: 15, fontVariant: ["tabular-nums"], minWidth: 64, textAlign: "right" },
   sliderTouch: { height: 25, justifyContent: "center" },
   sliderTrack: { height: 4, borderRadius: 3, width: "100%" },
   sliderZero: { position: "absolute", width: 1, height: 12, backgroundColor: colors.subtle, top: 6 },
   sliderFill: { position: "absolute", height: 4, borderRadius: 3 },
   sliderThumb: { position: "absolute", width: 14, height: 14, borderRadius: 8, marginLeft: -7, backgroundColor: "#FFFFFF", borderWidth: 2, top: 5 },
-  bandHint: { color: colors.muted, fontSize: 13 },
+  bandHint: { color: colors.muted, fontSize: 12, fontWeight: "500", letterSpacing: 0.4 },
   cardFooter: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 15 },
   smallNote: { color: colors.muted, fontSize: 13 },
   reset: { color: colors.accent, fontSize: 15 },
