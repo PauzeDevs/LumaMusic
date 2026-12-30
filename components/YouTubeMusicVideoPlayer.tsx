@@ -1,4 +1,4 @@
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef } from "react";
+import { Component, forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, type ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import { WebView, type WebViewMessageEvent } from "react-native-webview";
 
@@ -66,13 +66,20 @@ function buildPlayerHtml(videoId: string, startAt: number, autoPlay: boolean): s
         stopPolling();
         poller = window.setInterval(function () {
           if (!player || typeof player.getCurrentTime !== "function") return;
+          try {
           send({
             type: "progress",
             position: player.getCurrentTime() || 0,
             duration: player.getDuration() || 0
-          });
+          }); } catch (e) { stopPolling(); }
         }, 500);
       }
+      window.__lumaDestroyPlayer = function () {
+        stopPolling();
+        if (readyTimeout) window.clearTimeout(readyTimeout);
+        try { if (player && typeof player.destroy === "function") player.destroy(); } catch (e) {}
+        player = null;
+      };
       window.__lumaPlayerCommand = function (command, value) {
         if (!player || typeof player[command] !== "function") {
           pendingCommand = { command: command, value: value };
@@ -88,7 +95,8 @@ function buildPlayerHtml(videoId: string, startAt: number, autoPlay: boolean): s
           videoId: videoId,
           playerVars: {
             autoplay: ${safeAutoPlay},
-            controls: 1,
+            controls: 0,
+            mute: 1,
             playsinline: 1,
             rel: 0,
             enablejsapi: 1,
@@ -99,6 +107,9 @@ function buildPlayerHtml(videoId: string, startAt: number, autoPlay: boolean): s
               playerReady = true;
               if (readyTimeout) window.clearTimeout(readyTimeout);
               readyTimeout = null;
+              // The song audio is the source of truth; the video is a
+              // muted visual synced to it, never a second audio source.
+              if (typeof event.target.mute === "function") event.target.mute();
               send({ type: "ready" });
               if (startAt > 0) event.target.seekTo(startAt, true);
               if (${safeAutoPlay} === 1) event.target.playVideo();
@@ -136,7 +147,7 @@ function buildPlayerHtml(videoId: string, startAt: number, autoPlay: boolean): s
 </html>`;
 }
 
-export const YouTubeMusicVideoPlayer = forwardRef<YouTubeMusicVideoPlayerHandle, Props>(
+const YouTubeMusicVideoPlayerInner = forwardRef<YouTubeMusicVideoPlayerHandle, Props>(
   function YouTubeMusicVideoPlayer({
     videoId,
     startAt,
@@ -148,8 +159,25 @@ export const YouTubeMusicVideoPlayer = forwardRef<YouTubeMusicVideoPlayerHandle,
     onAutoplayBlocked
   }, ref) {
     const webViewRef = useRef<WebView>(null);
+    const validVideoId = /^[A-Za-z0-9_-]{11}$/.test(videoId);
     const fatalErrorReported = useRef(false);
     useEffect(() => { fatalErrorReported.current = false; }, [videoId]);
+    useEffect(() => {
+      if (!validVideoId) onError(-5);
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [validVideoId]);
+    useEffect(() => () => {
+      // Stop the WebView player and its poller on unmount/track change so a
+      // torn-down video cannot keep playing or leak timers.
+      try {
+        webViewRef.current?.injectJavaScript(
+          "(function(){if(window.__lumaDestroyPlayer)window.__lumaDestroyPlayer();})(); true;"
+        );
+        webViewRef.current?.stopLoading();
+      } catch {
+        // WebView already gone; nothing to clean up.
+      }
+    }, []);
     const reportFatalError = useCallback((code: number) => {
       if (fatalErrorReported.current) return;
       fatalErrorReported.current = true;
@@ -159,6 +187,7 @@ export const YouTubeMusicVideoPlayer = forwardRef<YouTubeMusicVideoPlayerHandle,
     const source = useMemo(() => ({ html, baseUrl: "https://lumamusic.devs.surf" }), [html]);
 
     const handleWebViewError = useCallback(() => reportFatalError(-1), [reportFatalError]);
+    const handleHttpError = useCallback(() => reportFatalError(-6), [reportFatalError]);
     const handleRenderProcessGone = useCallback(() => reportFatalError(-2), [reportFatalError]);
 
     const sendCommand = useCallback((command: string, value?: number) => {
@@ -181,14 +210,20 @@ export const YouTubeMusicVideoPlayer = forwardRef<YouTubeMusicVideoPlayerHandle,
             Number.isFinite(message.position) ? Math.max(0, message.position) : 0,
             Number.isFinite(message.duration) ? Math.max(0, message.duration) : 0
           );
-        } else if (message.type === "state") onStateChange(Number(message.state));
-        else if (message.type === "error") reportFatalError(Number(message.code));
+        } else if (message.type === "state") {
+          const state = Number(message.state);
+          if (Number.isFinite(state)) onStateChange(state);
+        } else if (message.type === "error") {
+          const code = Number(message.code);
+          reportFatalError(Number.isFinite(code) ? code : -7);
+        }
         else if (message.type === "autoplay-blocked") onAutoplayBlocked();
       } catch {
         // Ignore malformed messages from the embedded YouTube player.
       }
     }, [onReady, onProgress, onStateChange, reportFatalError, onAutoplayBlocked]);
 
+    if (!validVideoId) return <View style={styles.container} />;
     return (
       <View style={styles.container}>
         <WebView
@@ -206,6 +241,7 @@ export const YouTubeMusicVideoPlayer = forwardRef<YouTubeMusicVideoPlayerHandle,
           setSupportMultipleWindows={false}
           onMessage={handleMessage}
           onError={handleWebViewError}
+          onHttpError={handleHttpError}
           onRenderProcessGone={handleRenderProcessGone}
           style={styles.webView}
           containerStyle={styles.webView}
@@ -219,3 +255,29 @@ const styles = StyleSheet.create({
   container: { flex: 1, width: "100%", height: "100%", overflow: "hidden", backgroundColor: "#000" },
   webView: { flex: 1, width: "100%", height: "100%", backgroundColor: "#000" }
 });
+
+type BoundaryProps = { onError: (code: number) => void; children: ReactNode };
+
+/** A WebView/render failure must never take Now Playing (or the app) down. */
+class VideoErrorBoundary extends Component<BoundaryProps, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  componentDidCatch() {
+    this.props.onError(-8);
+  }
+  render() {
+    return this.state.failed ? <View style={styles.container} /> : this.props.children;
+  }
+}
+
+export const YouTubeMusicVideoPlayer = forwardRef<YouTubeMusicVideoPlayerHandle, Props>(
+  function YouTubeMusicVideoPlayer(props, ref) {
+    return (
+      <VideoErrorBoundary onError={props.onError}>
+        <YouTubeMusicVideoPlayerInner ref={ref} {...props} />
+      </VideoErrorBoundary>
+    );
+  }
+);
