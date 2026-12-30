@@ -1,12 +1,15 @@
 export type MusicTrack = {
   id: string; title: string; artist: string; artwork: string; durationMs: number;
-  source: "mock" | "audius" | "youtube_music" | "local";
+  // Only sources the app can actually play. The dead "mock"/"audius"
+  // literals were removed; persisted entries with those sources have no
+  // playback route and surface as unsupported instead of pretending.
+  source: "youtube_music" | "local";
   sourceTrackId?: string; youtubeVideoId?: string; youtubeUrl?: string; localUri?: string;
   isStreamable?: boolean; permalink?: string; genre?: string; playCount?: number;
 };
 export type MusicPlaylist = {
   id: string; title: string; subtitle: string; artwork: string; trackIds: string[];
-  source?: "audius" | "youtube_music" | "mock" | "local";
+  source?: "youtube_music" | "local";
   sourcePlaylistId?: string; trackCount?: number; permalink?: string;
 };
 export type MusicArtist = {

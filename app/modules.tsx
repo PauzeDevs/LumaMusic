@@ -8,7 +8,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useCustomizationStore } from "../store/customization";
 import { usePreferencesStore, type AccentTheme, type PlayerStyle, type SurfaceStyle } from "../store/preferences";
 import { useTheme } from "../theme/useTheme";
-import { validateModuleManifest, MODULE_PERMISSION_IDS, type ModuleManifest, type ModulePermission } from "../services/moduleManifest";
+import { validateModuleManifest, type ModuleManifest, type ModulePermission } from "../services/moduleManifest";
 import { resolveModuleRuntime } from "../services/moduleRuntime";
 
 const accents: { id: AccentTheme; label: string; color: string }[] = [
@@ -139,12 +139,12 @@ export default function ModulesScreen() {
       </> : null}
 
       <View style={styles.sectionTop}><Text style={styles.sectionTitle}>Third-Party Modules</Text><Pressable onPress={importModule}><Text style={styles.link}>Import manifest</Text></Pressable></View>
-      <Text style={styles.comingSoon}>Install a signed-off declarative manifest and review each requested permission before granting it.</Text>
+      <Text style={styles.comingSoon}>Import a declarative appearance manifest. Modules are unsigned, run no code, and cannot access your library, queue or network.</Text>
       {extensions.map((extension) => <View key={extension.manifest.id} style={[styles.moduleCard, styles.moduleContent]}>
         <View style={styles.moduleIcon}><Ionicons name="extension-puzzle-outline" size={21} color={colors.accent} /></View>
         <View style={{ flex: 1 }}>
           <Text style={styles.moduleName}>{extension.manifest.name}</Text>
-          <Text style={styles.moduleMeta}>v{extension.manifest.version} · {extension.approvedPermissions.length}/{extension.manifest.permissions.length} permissions granted</Text>
+          <Text style={styles.moduleMeta}>v{extension.manifest.version} · {extension.manifest.permissions.length ? `${extension.approvedPermissions.length}/${extension.manifest.permissions.length} legacy permissions granted` : "No permissions"}</Text>
           <Text style={styles.moduleFoot}>{extension.manifest.description}</Text>
         </View>
         {resolveModuleRuntime(extension.manifest, extension.approvedPermissions).status === "ready" ? <Pressable onPress={() => {
@@ -199,15 +199,15 @@ export default function ModulesScreen() {
         <View style={styles.sheetHeader}><View style={{ flex: 1 }}><Text style={styles.sheetEyebrow}>Module permissions</Text><Text style={styles.sheetTitle}>{pendingManifest ? "Review installation" : "Manage access"}</Text></View><Pressable onPress={() => { setPendingManifest(null); setPermissionEditorId(null); }} style={styles.closeSheet}><Ionicons name="close" size={20} color={colors.text} /></Pressable></View>
         <Text style={styles.moduleName}>{pendingManifest?.name ?? extensions.find((item) => item.manifest.id === permissionEditorId)?.manifest.name}</Text>
         <Text style={styles.moduleMeta}>{pendingManifest?.description ?? "Choose which capabilities this module may request."}</Text>
-        {MODULE_PERMISSION_IDS.filter((permission) => pendingManifest ? pendingManifest.permissions.includes(permission) : extensions.find((item) => item.manifest.id === permissionEditorId)?.manifest.permissions.includes(permission)).map((permission) => {
-          const labels: Record<ModulePermission, string> = { read_library: "Read your music library", manage_queue: "Add or reorder queue tracks", network_access: "Connect to external network services" };
+        {(pendingManifest ? pendingManifest.permissions : extensions.find((item) => item.manifest.id === permissionEditorId)?.manifest.permissions ?? []).map((permission) => {
+          const labels: Partial<Record<ModulePermission, string>> = { read_library: "Read your music library (legacy)", manage_queue: "Add or reorder queue tracks (legacy)", network_access: "Connect to external network services (legacy)" };
           const checked = approvedPermissions.includes(permission);
           return <Pressable key={permission} onPress={() => setApprovedPermissions((current) => checked ? current.filter((item) => item !== permission) : [...current, permission])} style={styles.permissionRow}>
-            <View style={{ flex: 1 }}><Text style={styles.surfaceText}>{labels[permission]}</Text><Text style={styles.playerDetail}>{permission}</Text></View>
+            <View style={{ flex: 1 }}><Text style={styles.surfaceText}>{labels[permission] ?? permission}</Text><Text style={styles.playerDetail}>{permission}</Text></View>
             <Ionicons name={checked ? "checkbox" : "square-outline"} size={22} color={checked ? colors.accent : colors.muted} />
           </Pressable>;
         })}
-        <Text style={styles.moduleBuilderNote}>Permissions are denied by default. Modules in this build are declarative only; no third-party JavaScript is executed.</Text>
+        <Text style={styles.moduleBuilderNote}>Declarative modules request no permissions and run no code. Legacy permission requests below can be revoked; nothing is granted by default.</Text>
         <Pressable onPress={() => {
           if (pendingManifest) installExtension(pendingManifest, approvedPermissions);
           else if (permissionEditorId) updateExtensionPermissions(permissionEditorId, approvedPermissions);

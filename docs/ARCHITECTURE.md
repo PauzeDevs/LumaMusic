@@ -37,7 +37,7 @@ Any future native playback provider must use a playback method authorized for th
 
 ### Library
 - Liked tracks, recently opened tracks and user-created playlists are stored locally.
-- The legacy Audius source literal is retained temporarily for compatibility with previously persisted library entries. No active Audius service calls remain.
+- The legacy Audius/mock source literals have been removed; previously persisted entries with those sources have no playback route and surface as unsupported.
 
 ## Network and failure handling
 

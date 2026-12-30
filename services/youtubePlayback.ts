@@ -1,9 +1,13 @@
 import type { MusicTrack } from "../types/music";
 import { usePreferencesStore } from "../store/preferences";
+import { readBoundedJson } from "./boundedResponse";
 import { resolveWithNewPipe } from "./newPipeResolver";
-import { resolveYouTubePoTokens } from "./poTokenResolver";
+import { racePreferredAttempts } from "./streamAttemptRace";
+import { DATA_SAVER_CAP, selectBestYouTubeAudioFormat } from "./youtubeAudioFormat";
+import { extractYouTubeVideoId, isValidVideoId } from "./youtubeMusicParsing";
 import { boundedExpiry, safeBitrate, safeDuration, validateStreamUrl } from "./youtubeStreamValidation";
-import { selectBestYouTubeAudioFormat } from "./youtubeAudioFormat";
+
+export { extractYouTubeVideoId };
 
 export type ResolvedYouTubeAudio = {
   url: string;
@@ -15,7 +19,7 @@ export type ResolvedYouTubeAudio = {
 };
 
 const PLAYER_URL = "https://www.youtube.com/youtubei/v1/player?prettyPrint=false";
-const VIDEO_ID_PATTERN = /^[A-Za-z0-9_-]{11}$/;
+const MAX_PLAYER_BYTES = 5 * 1024 * 1024;
 // Cache resolved stream URLs in memory so replaying or seeking doesn't re-fetch before expiration
 const streamCache = new Map<string, ResolvedYouTubeAudio>();
 // Stream URLs are large signed strings. Keep only a short LRU window for the current listening session.
@@ -47,32 +51,37 @@ function cacheStream(videoId: string, stream: ResolvedYouTubeAudio) {
   }
 }
 
-async function resolvePoTokenQuickly(videoId: string) {
-  // Let the resolver own the timeout so a timed-out optional request also
-  // unmounts its heavyweight WebView instead of leaving Chromium alive.
-  return resolveYouTubePoTokens(videoId, 2500);
-}
-
 /**
  * NewPipe resolves YouTube's signed and throttled stream URLs before returning
  * them. Prefer it on Android; the InnerTube shortcut is retained as fallback.
  */
-async function resolveNewPipeStream(videoId: string, track: MusicTrack, signal: AbortSignal | undefined, quality: "standard" | "high" | "very_high"): Promise<ResolvedYouTubeAudio | null> {
+async function resolveNewPipeStream(
+  videoId: string,
+  track: MusicTrack,
+  signal: AbortSignal | undefined,
+  quality: "standard" | "high" | "very_high",
+  dataSaverEnabled: boolean
+): Promise<ResolvedYouTubeAudio | null> {
   const result = await resolveWithNewPipe(videoId, signal, quality);
   if (!result?.url) return null;
+
+  // Data Saver must cap the primary route too. The native extractor now
+  // honours the cap, but an older native build could still hand back a
+  // 256 kbps stream; fall through to InnerTube, which can pick <=128 kbps.
+  const bitrate = safeBitrate(result.bitrate);
+  if (dataSaverEnabled && bitrate !== undefined && bitrate > DATA_SAVER_CAP) {
+    return null;
+  }
 
   const validatedUrl = validateStreamUrl(result.url, "NewPipe");
   const url = new URL(validatedUrl);
   const expiry = Number(url.searchParams.get("expire") || 0) * 1000;
-  // PO tokens are optional for this direct-stream route. Resolve them in the
-  // background so WebView startup never delays the first audio request.
-  void resolvePoTokenQuickly(videoId).catch(() => null);
 
   return {
     url: url.toString(),
     mimeType: result.mimeType || "audio/*",
     durationSeconds: safeDuration(result.durationSeconds, safeDuration((track.durationMs || 0) / 1000)),
-    bitrate: safeBitrate(result.bitrate),
+    bitrate,
     userAgent: typeof result.userAgent === "string" && result.userAgent.length <= 512 ? result.userAgent : "Mozilla/5.0",
     expiresAt: boundedExpiry(expiry)
   };
@@ -80,11 +89,11 @@ async function resolveNewPipeStream(videoId: string, track: MusicTrack, signal: 
 
 /**
  * InnerTube client profiles that return direct, unthrottled adaptive audio URLs
- * without requiring a browser JS signature decipherer or external yt-dlp server.
+ * without requiring a browser JS signature decipherer or an external resolver server.
  */
 const INNERTUBE_PLAYER_CLIENTS = [
   // VISIONOS currently returns direct, pre-signed media URLs without requiring
-  // a PO token or JavaScript signature deciphering. Keep the existing clients
+  // JavaScript signature deciphering. Keep the existing clients
   // below as fallbacks in case YouTube changes this route.
   {
     name: "VISIONOS",
@@ -160,17 +169,6 @@ const INNERTUBE_PLAYER_CLIENTS = [
   }
 ] as const;
 
-export function extractYouTubeVideoId(track: MusicTrack): string {
-  if (track.youtubeVideoId?.trim()) return track.youtubeVideoId.trim();
-  if (track.sourceTrackId?.trim()) return track.sourceTrackId.replace(/^youtube:/i, "").trim();
-  if (track.id.startsWith("youtube:")) return track.id.slice("youtube:".length).trim();
-
-  if (track.youtubeUrl) {
-    const match = track.youtubeUrl.match(/[?&]v=([a-zA-Z0-9_-]{11})/);
-    if (match?.[1]) return match[1];
-  }
-  return "";
-}
 
 /**
  * Resolves a playable YouTube audio stream. Android uses NewPipe first so signed
@@ -184,7 +182,7 @@ async function resolveYouTubeMusicAudioUncached(track: MusicTrack, videoId: stri
   // so its active HTTP connections are disconnected before InnerTube fallback.
   const newPipeController = new AbortController();
   let newPipeTimer: ReturnType<typeof setTimeout> | undefined;
-  const newPipeAttempt = resolveNewPipeStream(videoId, track, newPipeController.signal, effectiveQuality);
+  const newPipeAttempt = resolveNewPipeStream(videoId, track, newPipeController.signal, effectiveQuality, dataSaverEnabled);
   const boundedNewPipeAttempt = Promise.race([
     newPipeAttempt,
     new Promise<null>((resolve) => {
@@ -204,8 +202,8 @@ async function resolveYouTubeMusicAudioUncached(track: MusicTrack, videoId: stri
   if (earlyNewPipe) return earlyNewPipe;
 
   // InnerTube remains the fallback when native extraction is unavailable.
-  // Race the profiles and use the first successful playable stream.
-  // Promise.allSettled would wait for every slow/failing client before returning.
+  // Profiles are raced with a preference score: a fast manifest-only
+  // result must not beat a slightly slower direct-audio stream.
   const controllers: AbortController[] = [];
   const profileAttempts = INNERTUBE_PLAYER_CLIENTS.map(async (profile) => {
     const controller = new AbortController();
@@ -231,7 +229,7 @@ async function resolveYouTubeMusicAudioUncached(track: MusicTrack, videoId: stri
         })
       });
       if (!response.ok) throw new Error(`${profile.name}: HTTP ${response.status}`);
-      const payload: Record<string, any> = await response.json();
+      const payload = await readBoundedJson<Record<string, any>>(response, MAX_PLAYER_BYTES, profile.name);
       const status = payload?.playabilityStatus?.status;
       if (status !== "OK") {
         const reason = payload?.playabilityStatus?.reason || status || "Unavailable";
@@ -258,14 +256,15 @@ async function resolveYouTubeMusicAudioUncached(track: MusicTrack, videoId: stri
         bestFormat?.approxDurationMs ? Number(bestFormat.approxDurationMs) / 1000 : 0
       );
       const fallbackDuration = safeDuration((track.durationMs || 0) / 1000);
-      return {
+      const stream: ResolvedYouTubeAudio = {
         url: bestFormat ? validateStreamUrl(bestFormat.url, profile.name) : manifestUrl!,
-        mimeType: bestFormat ? bestFormat.mimeType : hlsManifestUrl ? "application/x-mpegURL" : "application/dash+xml",
+        mimeType: bestFormat ? String(bestFormat.mimeType) : hlsManifestUrl ? "application/x-mpegURL" : "application/dash+xml",
         durationSeconds: durationFromPlayer || durationFromFormat || fallbackDuration,
         bitrate: bestFormat ? safeBitrate(bestFormat.bitrate) ?? 128_000 : undefined,
         userAgent: profile.userAgent,
         expiresAt: boundedExpiry(Date.now() + (Number.isFinite(expiresInSeconds) ? expiresInSeconds : 21_500) * 1000)
-      } satisfies ResolvedYouTubeAudio;
+      };
+      return { stream, isManifest: !bestFormat };
     } finally {
       clearTimeout(timeout);
     }
@@ -273,7 +272,17 @@ async function resolveYouTubeMusicAudioUncached(track: MusicTrack, videoId: stri
 
   let resolvedStream: ResolvedYouTubeAudio | null = null;
   try {
-    resolvedStream = await Promise.any(profileAttempts);
+    const preferred = await racePreferredAttempts(
+      profileAttempts,
+      // Direct audio beats a manifest; among direct streams prefer the
+      // bitrate closest to (not over) the quality cap via higher score
+      // for higher bitrate within the selected format's own cap logic.
+      ({ stream, isManifest }) => (isManifest ? 0 : 1_000_000 + (stream.bitrate ?? 0)),
+      // Accept a direct stream immediately; give a manifest-only result
+      // a short grace period for a direct stream to arrive.
+      { graceMs: 1500, acceptScore: 1_000_000 }
+    );
+    resolvedStream = preferred.stream;
   } catch (error) {
     const failures = error instanceof AggregateError
       ? error.errors.map((item) => item instanceof Error ? item.message : String(item))
@@ -301,7 +310,7 @@ async function resolveYouTubeMusicAudioUncached(track: MusicTrack, videoId: stri
  */
 export async function resolveYouTubeMusicAudio(track: MusicTrack, forceRefresh = false): Promise<ResolvedYouTubeAudio> {
   const videoId = extractYouTubeVideoId(track);
-  if (!VIDEO_ID_PATTERN.test(videoId)) throw new Error("Invalid YouTube video ID for this track.");
+  if (!isValidVideoId(videoId)) throw new Error("Invalid YouTube video ID for this track.");
   const preferences = usePreferencesStore.getState();
   const quality = preferences.audioQuality;
   const dataSaverEnabled = preferences.dataSaverEnabled;

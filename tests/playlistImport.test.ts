@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parsePlaylistExport } from "../services/playlistImport";
+import { parsePlaylistExport, parsePlaylistExportDetailed } from "../services/playlistImport";
 
 test("parses quoted CSV fields containing commas", () => {
   assert.deepEqual(parsePlaylistExport('Track Name,Artist Name\n"Hello, world","Artist, feat. Guest"'), [
@@ -26,11 +26,21 @@ test("supports tab-separated exports", () => {
   ]);
 });
 
-test("deduplicates entries and caps imported tracks at 100", () => {
+test("deduplicates entries without silently capping at 100", () => {
   const rows = ["Track Name,Artist", ...Array.from({ length: 120 }, (_, index) => `Song ${index},Artist`), "Song 0,Artist"];
-  const result = parsePlaylistExport(rows.join("\n"));
-  assert.equal(result.length, 100);
-  assert.equal(result[0].title, "Song 0");
+  const result = parsePlaylistExportDetailed(rows.join("\n"));
+  assert.equal(result.entries.length, 120);
+  assert.equal(result.totalFound, 120);
+  assert.equal(result.truncated, false);
+  assert.equal(result.entries[0].title, "Song 0");
+});
+
+test("reports truncation past the import cap instead of dropping silently", () => {
+  const rows = ["Track Name,Artist", ...Array.from({ length: 520 }, (_, index) => `Song ${index},Artist`)];
+  const result = parsePlaylistExportDetailed(rows.join("\n"));
+  assert.equal(result.entries.length, 500);
+  assert.equal(result.totalFound, 520);
+  assert.equal(result.truncated, true);
 });
 
 test("rejects an unfinished quoted CSV field instead of treating it as a loose text list", () => {

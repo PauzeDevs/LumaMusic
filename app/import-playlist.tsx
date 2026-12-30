@@ -7,7 +7,7 @@ import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, StyleSheet, T
 import { SafeAreaView } from "react-native-safe-area-context";
 import type { ThemePalette } from "../theme/colors";
 import { useTheme } from "../theme/useTheme";
-import { parsePlaylistExport, type ImportedPlaylistEntry } from "../services/playlistImport";
+import { parsePlaylistExportDetailed, type ImportedPlaylistEntry } from "../services/playlistImport";
 import { getYouTubeMusicPlaylistTracks, searchYouTubeMusicTracks } from "../services/youtubeMusic";
 import type { MusicTrack } from "../types/music";
 import { useLibraryStore } from "../store/library";
@@ -59,7 +59,7 @@ export default function ImportPlaylistScreen() {
         return;
       }
       const contents = await FileSystem.readAsStringAsync(asset.uri);
-      const entries = parsePlaylistExport(contents);
+      const { entries, totalFound, truncated } = parsePlaylistExportDetailed(contents);
       if (entries.length === 0) {
         Alert.alert("No tracks found", "LumaMusic couldn't find track names and artists in this file. Try a CSV, JSON, M3U, PLS, or text export.");
         return;
@@ -70,7 +70,9 @@ export default function ImportPlaylistScreen() {
         const suggestedName = asset.name.replace(/\.[^.]+$/, "").trim().slice(0, 50);
         if (suggestedName) setPlaylistName(suggestedName);
       }
-      Alert.alert("Playlist export loaded", entries.length + " tracks found. Preview the matches before saving.");
+      Alert.alert("Playlist export loaded", truncated
+        ? `${totalFound} tracks found; the first ${entries.length} will be imported. Preview the matches before saving.`
+        : entries.length + " tracks found. Preview the matches before saving.");
     } catch (error) {
       Alert.alert("Couldn't read export", error instanceof Error ? error.message : "Choose a text-based playlist export and try again.");
     }
@@ -79,9 +81,13 @@ export default function ImportPlaylistScreen() {
   const previewMatches = async () => {
     let entries: ImportedPlaylistEntry[];
     try {
-      entries = parsePlaylistExport(rawText);
+      const parsed = parsePlaylistExportDetailed(rawText);
+      entries = parsed.entries;
+      if (parsed.truncated) {
+        Alert.alert("Playlist truncated", `${parsed.totalFound} tracks found; only the first ${entries.length} will be imported.`);
+      }
     } catch (error) {
-      Alert.alert("Playlist export too large", error instanceof Error ? error.message : "Please check the CSV and try again.");
+      Alert.alert("Couldn't read playlist export", error instanceof Error ? error.message : "Please check the export and try again.");
       return;
     }
     if (entries.length === 0) {

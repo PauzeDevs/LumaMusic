@@ -1,7 +1,10 @@
 import type { MusicTrack } from "../types/music";
+import { readBoundedText } from "./boundedResponse";
+import { isValidVideoId } from "./youtubeMusicParsing";
 
 const SEARCH_URL = "https://music.youtube.com/youtubei/v1/search?prettyPrint=false";
 const FILTER_VIDEOS = "EgWKAQIQAWoKEAkQBRAKEAMQBA==";
+const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
 const CONTEXT = {
   client: {
     clientName: "WEB_REMIX",
@@ -58,10 +61,14 @@ function collectRenderers(root: unknown, rendererName: string): RecordValue[] {
 function parseDuration(value: string): number {
   const match = value.match(/(?:^|\D)(\d{1,2}:\d{2}(?::\d{2})?)(?:\D|$)/);
   if (!match) return 0;
-  return match[1].split(":").map(Number).reduce((total, part) => total * 60 + part, 0);
+  const parts = match[1].split(":").map(Number);
+  if (parts.some((part) => !Number.isFinite(part)) || parts[parts.length - 1] > 59) return 0;
+  if (parts.length === 3 && parts[1] > 59) return 0;
+  return parts.reduce((total, part) => total * 60 + part, 0);
 }
 
-function candidateFrom(item: RecordValue): VideoCandidate | null {
+export function candidateFrom(item: RecordValue): VideoCandidate | null {
+  if (!item || typeof item !== "object") return null;
   const title = readText(
     item.flexColumns?.[0]?.musicResponsiveListItemFlexColumnRenderer?.text ??
     item.title
@@ -76,25 +83,37 @@ function candidateFrom(item: RecordValue): VideoCandidate | null {
     item.videoId ??
     item.navigationEndpoint?.watchEndpoint?.videoId ??
     item.overlay?.musicItemThumbnailOverlayRenderer?.content?.musicPlayButtonRenderer?.playNavigationEndpoint?.watchEndpoint?.videoId;
-  if (!title || typeof videoId !== "string" || !/^[A-Za-z0-9_-]{11}$/.test(videoId)) return null;
+  if (!title || !isValidVideoId(videoId)) return null;
 
-  const durationText = readText(
-    item.fixedColumns?.[0]?.musicResponsiveListItemFixedColumnRenderer?.text ??
-    item.lengthText ??
+  // Try every duration source: an empty fixed column must not shadow a
+  // usable lengthText/subtitle duration (the old `??` chain stopped at
+  // the first present-but-empty column and rejected the candidate).
+  const durationSeconds = [
+    readText(item.fixedColumns?.[0]?.musicResponsiveListItemFixedColumnRenderer?.text),
+    readText(item.lengthText),
     subtitle
-  );
+  ].map(parseDuration).find((value) => value > 0) ?? 0;
+
+  const ignoredSegments = new Set([
+    "video", "song", "album", "single", "ep", "playlist", "music video", "official video"
+  ]);
   const artist = subtitle
     .split(/\s*[•·]\s*/)
-    .filter((part) => !/^\d{1,2}:\d{2}(?::\d{2})?$/.test(part.trim()))
-    .filter((part) => !/^\d{4}$/.test(part.trim()))
+    .map((part) => part.trim())
+    .filter((part) => part && !ignoredSegments.has(part.toLowerCase()))
+    .filter((part) => !/^\d{1,2}:\d{2}(?::\d{2})?$/.test(part))
+    .filter((part) => !/^\d{4}$/.test(part))
+    .filter((part) => !/^[\d,.]+\s*[kmb]?\s+views?$/i.test(part))
     .join(" ");
 
-  return { videoId, title, artist, durationSeconds: parseDuration(durationText) };
+  return { videoId, title, artist, durationSeconds };
 }
 
 function normalizedWords(value: string): string[] {
   return value
     .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
     .replace(/\b(official|music video|video|visualizer|lyrics|audio|4k|hd)\b/g, " ")
     .replace(/\b(feat|featuring|ft)\b/g, " ")
     .replace(/[^\p{L}\p{N}\p{M}]+/gu, " ")
@@ -111,10 +130,9 @@ function tokenCoverage(expected: string[], actual: string[]): number {
 
 const NON_VIDEO_MARKERS = /\b(lyric|lyrics|visualizer|visualiser|official audio|audio only|live|cover|karaoke|sped up|slowed|8d audio|bass boosted|instrumental|teaser|trailer|behind the scenes|reaction)\b/i;
 const MUSIC_VIDEO_MARKER = /\b(official (music )?video|music video|official mv)\b/i;
-const VIDEO_ID_PATTERN = /^[A-Za-z0-9_-]{11}$/;
 
 export function isValidYouTubeVideoId(value: unknown): value is string {
-  return typeof value === "string" && VIDEO_ID_PATTERN.test(value);
+  return isValidVideoId(value);
 }
 
 /** True only when a verified music-video match exists for exactly this track. */
@@ -126,6 +144,21 @@ export function hasMusicVideo(
   return Boolean(track && matchTrackId === track.id && isValidYouTubeVideoId(videoId));
 }
 
+/**
+ * Marker check with the track's own title removed first: a song actually
+ * called "Live Forever" or "Cover Me" must not be rejected because its
+ * title contains a non-video marker word, while "Song (Live)" uploads
+ * of a studio track still are.
+ */
+function hasNonVideoMarker(trackTitle: string, candidateTitle: string): boolean {
+  const normalizedTrack = normalizedWords(trackTitle).join(" ");
+  const normalizedCandidate = ` ${normalizedWords(candidateTitle).join(" ")} `;
+  const remainder = normalizedTrack
+    ? normalizedCandidate.replace(` ${normalizedTrack} `, " ")
+    : normalizedCandidate;
+  return NON_VIDEO_MARKERS.test(remainder);
+}
+
 function scoreCandidate(track: MusicTrack, candidate: VideoCandidate): number {
   if (!isValidYouTubeVideoId(candidate.videoId)) return -1;
   // The song's own audio upload is not a music video. Offering it made the
@@ -133,7 +166,8 @@ function scoreCandidate(track: MusicTrack, candidate: VideoCandidate): number {
   if (candidate.videoId === track.youtubeVideoId || candidate.videoId === track.sourceTrackId) return -1;
   // Require an explicit music-video marker and reject lyric/visualizer/audio
   // uploads: search returns those for almost every song, video or not.
-  if (!MUSIC_VIDEO_MARKER.test(candidate.title) || NON_VIDEO_MARKERS.test(candidate.title)) return -1;
+  if (!MUSIC_VIDEO_MARKER.test(candidate.title)) return -1;
+  if (hasNonVideoMarker(track.title, candidate.title)) return -1;
 
   const titleWords = normalizedWords(track.title);
   const candidateTitleWords = normalizedWords(candidate.title);
@@ -153,7 +187,7 @@ function scoreCandidate(track: MusicTrack, candidate: VideoCandidate): number {
   // The video is muted and synced to the song audio, so its length must be
   // known and close to the song's; an unknown or far-off duration cannot be
   // synced and usually means a different upload entirely.
-  const expectedDuration = Math.max(0, track.durationMs / 1000);
+  const expectedDuration = Math.max(0, (Number(track.durationMs) || 0) / 1000);
   if (!Number.isFinite(candidate.durationSeconds) || candidate.durationSeconds <= 0) return -1;
   if (expectedDuration > 0 && Math.abs(expectedDuration - candidate.durationSeconds) > 20) return -1;
 
@@ -166,7 +200,7 @@ function scoreCandidate(track: MusicTrack, candidate: VideoCandidate): number {
 /** Pick the best verified music-video match, or null when none exists. */
 export function selectMusicVideoMatch(track: MusicTrack, candidates: VideoCandidate[]): string | null {
   let best: { videoId: string; score: number } | null = null;
-  for (const candidate of candidates) {
+  for (const candidate of candidates ?? []) {
     if (!candidate || typeof candidate.title !== "string" || typeof candidate.artist !== "string") continue;
     const score = scoreCandidate(track, candidate);
     if (score >= 0.85 && (!best || score > best.score)) {
@@ -176,14 +210,29 @@ export function selectMusicVideoMatch(track: MusicTrack, candidates: VideoCandid
   return best?.videoId ?? null;
 }
 
-/**
- * Best-effort video discovery for the official YouTube IFrame player.
- * The InnerTube search endpoint is undocumented; a strict metadata match is
- * required so unrelated covers or live performances are not offered as matches.
- */
-export async function findMatchingYouTubeMusicVideo(track: MusicTrack): Promise<string | null> {
-  if (track.source !== "youtube_music" || !track.title.trim() || !track.artist.trim() || track.artist === "Unknown Artist") return null;
+// Cache verified matches and confirmed no-video results; errors are not
+// cached. Without this every Now Playing mount re-searched InnerTube.
+const matchCache = new Map<string, { videoId: string | null; expiresAt: number }>();
+const matchInFlight = new Map<string, Promise<string | null>>();
+const MATCH_CACHE_LIMIT = 64;
+const POSITIVE_TTL_MS = 30 * 60 * 1000;
+const NEGATIVE_TTL_MS = 10 * 60 * 1000;
 
+export function clearMusicVideoMatchCache(): void {
+  matchCache.clear();
+  matchInFlight.clear();
+}
+
+function matchCacheKey(track: MusicTrack): string {
+  return [
+    track.id,
+    track.title.trim().toLowerCase(),
+    track.artist.trim().toLowerCase(),
+    Math.round((Number(track.durationMs) || 0) / 1000)
+  ].join("::");
+}
+
+async function searchMusicVideo(track: MusicTrack): Promise<string | null> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 12_000);
   try {
@@ -201,16 +250,22 @@ export async function findMatchingYouTubeMusicVideo(track: MusicTrack): Promise<
       },
       body: JSON.stringify({
         context: CONTEXT,
-        query: track.title + " " + track.artist,
+        query: `${track.title} ${track.artist}`.slice(0, 300),
         params: FILTER_VIDEOS
       })
     });
-    if (!response.ok) return null;
-    const contentLength = Number(response.headers.get("content-length") || 0);
-    if (contentLength > 2 * 1024 * 1024) return null;
-    const bodyText = await response.text();
-    if (bodyText.length > 2 * 1024 * 1024) return null;
-    const payload = JSON.parse(bodyText) as RecordValue;
+    // Errors are not "no video": throw so callers can distinguish a
+    // failed lookup (retryable) from a confirmed absence.
+    if (!response.ok) {
+      throw new Error(`Music video search failed (${response.status}).`);
+    }
+    const bodyText = await readBoundedText(response, MAX_RESPONSE_BYTES, "Music video search");
+    let payload: RecordValue;
+    try {
+      payload = JSON.parse(bodyText) as RecordValue;
+    } catch {
+      throw new Error("Music video search returned an invalid response.");
+    }
 
     const renderers = [
       ...collectRenderers(payload, "musicResponsiveListItemRenderer"),
@@ -222,9 +277,61 @@ export async function findMatchingYouTubeMusicVideo(track: MusicTrack): Promise<
       .filter((candidate): candidate is VideoCandidate => Boolean(candidate));
 
     return selectMusicVideoMatch(track, candidates);
-  } catch {
-    return null;
+  } catch (error) {
+    if (controller.signal.aborted) {
+      throw new Error("Music video search timed out.");
+    }
+    throw error;
   } finally {
     clearTimeout(timeout);
   }
+}
+
+/**
+ * Best-effort video discovery for the official YouTube IFrame player.
+ * The InnerTube search endpoint is undocumented; a strict metadata match is
+ * required so unrelated covers or live performances are not offered as matches.
+ *
+ * Returns null only for a confirmed no-match; lookup failures throw.
+ */
+export async function findMatchingYouTubeMusicVideo(track: MusicTrack): Promise<string | null> {
+  if (
+    !track ||
+    track.source !== "youtube_music" ||
+    !track.title?.trim() ||
+    !track.artist?.trim() ||
+    track.artist === "Unknown Artist"
+  ) {
+    return null;
+  }
+
+  const key = matchCacheKey(track);
+  const cached = matchCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) {
+    matchCache.delete(key);
+    matchCache.set(key, cached);
+    return cached.videoId;
+  }
+  if (cached) matchCache.delete(key);
+  const pending = matchInFlight.get(key);
+  if (pending) return pending;
+
+  const request = searchMusicVideo(track)
+    .then((videoId) => {
+      matchCache.set(key, {
+        videoId,
+        expiresAt: Date.now() + (videoId ? POSITIVE_TTL_MS : NEGATIVE_TTL_MS)
+      });
+      while (matchCache.size > MATCH_CACHE_LIMIT) {
+        const oldest = matchCache.keys().next().value;
+        if (oldest === undefined) break;
+        matchCache.delete(oldest);
+      }
+      return videoId;
+    })
+    .finally(() => {
+      if (matchInFlight.get(key) === request) matchInFlight.delete(key);
+    });
+  matchInFlight.set(key, request);
+  return request;
 }
