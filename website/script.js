@@ -1,16 +1,20 @@
 (() => {
 "use strict";
-const year=document.getElementById("year");if(year)year.textContent=String(new Date().getFullYear());
-const reduce=window.matchMedia("(prefers-reduced-motion: reduce)");
-const menu=document.querySelector(".menu-toggle"),nav=document.querySelector(".main-nav");
-if(menu&&nav){const close=()=>{menu.setAttribute("aria-expanded","false");menu.setAttribute("aria-label","Open navigation");nav.classList.remove("is-open");};menu.addEventListener("click",()=>{const open=menu.getAttribute("aria-expanded")==="true";menu.setAttribute("aria-expanded",String(!open));menu.setAttribute("aria-label",open?"Open navigation":"Close navigation");nav.classList.toggle("is-open",!open);});nav.querySelectorAll("a").forEach(a=>a.addEventListener("click",close));document.addEventListener("click",e=>{if(!nav.contains(e.target)&&!menu.contains(e.target))close();});document.addEventListener("keydown",e=>{if(e.key==="Escape")close();});}
-const progress=document.getElementById("scroll-progress");let queued=false;
-const updateProgress=()=>{queued=false;if(!progress)return;const max=document.documentElement.scrollHeight-innerHeight;progress.style.width=(max>0?Math.min(1,scrollY/max)*100:0)+"%";};
-addEventListener("scroll",()=>{if(!queued){queued=true;requestAnimationFrame(updateProgress);}},{passive:true});updateProgress();
-const targets=document.querySelectorAll(".hero-copy,.hero-product,.intro-grid,.experience-rail,.feature-card,.tour-heading,.tour-layout,.faq-heading,.faq-list details,.manifesto-section,.legal-links a,.site-footer");
-if(reduce.matches||!("IntersectionObserver"in window))targets.forEach(n=>n.classList.add("is-visible"));else{const observer=new IntersectionObserver((entries,obs)=>entries.forEach(e=>{if(e.isIntersecting){e.target.classList.add("is-visible");obs.unobserve(e.target);}}),{threshold:.12,rootMargin:"0px 0px -35px 0px"});targets.forEach((n,i)=>{n.classList.add("js-reveal");n.style.transitionDelay=(i%4)*55+"ms";observer.observe(n);});}
-const image=document.getElementById("tour-image"),device=document.querySelector(".tour-device"),label=document.getElementById("tour-label"),count=document.getElementById("tour-count"),tabs=[...document.querySelectorAll(".tour-tab")];
-const select=(tab,index)=>{if(!image||!tab||tab.classList.contains("is-active"))return;tabs.forEach(t=>{const active=t===tab;t.classList.toggle("is-active",active);t.setAttribute("aria-selected",String(active));t.tabIndex=active?0:-1;});device?.classList.add("changing");const next=new Image();next.onload=()=>{image.src=next.src;image.alt=tab.dataset.alt||"LumaMusic app screen";label.textContent=tab.dataset.label||"LUMAMUSIC";count.textContent=String(index+1).padStart(2,"0")+" / "+String(tabs.length).padStart(2,"0");requestAnimationFrame(()=>device?.classList.remove("changing"));};next.onerror=()=>device?.classList.remove("changing");next.src=tab.dataset.image;};
-tabs.forEach((tab,i)=>{tab.addEventListener("click",()=>select(tab,i));tab.addEventListener("keydown",e=>{if(!["ArrowDown","ArrowUp","ArrowRight","ArrowLeft"].includes(e.key))return;e.preventDefault();const d=e.key==="ArrowDown"||e.key==="ArrowRight"?1:-1;const n=(i+d+tabs.length)%tabs.length;tabs[n].focus();select(tabs[n],n);});});
-if(!reduce.matches&&matchMedia("(hover:hover) and (pointer:fine)").matches)document.querySelectorAll(".feature-card").forEach(card=>{card.addEventListener("pointermove",e=>{const r=card.getBoundingClientRect();card.style.setProperty("--tilt-x",(((e.clientX-r.left)/r.width-.5)*2.5)+"deg");card.style.setProperty("--tilt-y",(((e.clientY-r.top)/r.height-.5)*-2.5)+"deg");});card.addEventListener("pointerleave",()=>{card.style.removeProperty("--tilt-x");card.style.removeProperty("--tilt-y");});});
+const y=document.getElementById("year"); if(y) y.textContent=String(new Date().getFullYear());
+const copy={
+ home:["Home — picked for you","On-repeat hero, recently played, mixes from what you actually play. The mini-player lives right above the tabs, just like this."],
+ search:["Search — find anything","Songs, albums, artists and playlists — including Punjabi tracks other players dedupe away. Moods and genres when you don't know what you want."],
+ library:["Library — yours","Liked songs and playlists, stored on your device. Import from Spotify, Apple Music or YouTube Music with one pasted link."],
+ profile:["Profile — stats & modules","Edit your name, play your Re'cap, flip module toggles, add your lossless key. Everything in one place."]
+};
+const tabs=[...document.querySelectorAll(".tab-bar button")];
+const pages=[...document.querySelectorAll(".tour-page")];
+const title=document.getElementById("tour-title"), text=document.getElementById("tour-text");
+tabs.forEach(tab=>tab.addEventListener("click",()=>{
+  tabs.forEach(t=>t.classList.toggle("is-active",t===tab));
+  pages.forEach(p=>p.classList.toggle("is-active",p.dataset.page===tab.dataset.tab));
+  const c=copy[tab.dataset.tab]; if(c&&title&&text){title.textContent=c[0];text.textContent=c[1];}
+}));
+const play=document.getElementById("mini-play");
+if(play) play.addEventListener("click",()=>{play.textContent=play.textContent==="▶"?"⏸":"▶";});
 })();
