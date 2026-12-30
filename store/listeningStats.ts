@@ -3,6 +3,7 @@ import { persist } from "zustand/middleware";
 import type { MusicTrack } from "../types/music";
 import { persistedJSONStorage, STORE_MAX_BYTES } from "./persistedStorage";
 import { boundedString, LIMITS, sanitizeStatsDays, type SanitizedDay, type SanitizedTrackStat } from "./validation";
+import { usePreferencesStore } from "./preferences";
 
 export type ListeningTrackStat = SanitizedTrackStat;
 export type ListeningDay = SanitizedDay;
@@ -98,6 +99,8 @@ export const useListeningStatsStore = create<StatsState>()(persist((set) => ({
     suppressedTrackId = null;
   },
   recordProgress: (track, position, playing) => {
+    // Stats/Re'cap module off: record nothing (existing history is kept).
+    if (!usePreferencesStore.getState().statsEnabled) { lastSample = null; return; }
     if (!track || typeof track.id !== "string" || !track.id) return;
     if (!playing || !Number.isFinite(position) || position < 0) {
       flushPending(set);

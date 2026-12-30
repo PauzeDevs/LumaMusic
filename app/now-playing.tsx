@@ -57,6 +57,8 @@ export default function NowPlayingScreen() {
   const repeatMode = usePlayerStore((s) => s.repeatMode);
   const queue = usePlayerStore((s) => s.queue);
   const progressBarStyle = usePreferencesStore((s) => s.progressBarStyle);
+  const lyricsEnabled = usePreferencesStore((s) => s.lyricsEnabled);
+  const musicVideoEnabled = usePreferencesStore((s) => s.musicVideoEnabled);
   const playerStyle = usePreferencesStore((s) => s.playerStyle);
   const artworkSize = playerStyleForLayout(playerStyle, windowWidth, windowHeight);
   // Apple Music layout: artwork bleeds edge to edge across the top ~58% of
@@ -360,7 +362,7 @@ export default function NowPlayingScreen() {
       <View style={styles.main}>
         <View style={[styles.hero, { height: heroHeight, marginHorizontal: -28, marginTop: -(insets.top + 54) }]}>
           <Animated.View {...(!videoMode ? artworkGesture.panHandlers : {})} accessibilityRole={videoMode ? undefined : "image"} accessibilityLabel={videoMode ? `${track.title} music video` : `${track.title} artwork. Swipe left or right to change tracks, swipe down to close, or hold to change player style.`} style={StyleSheet.absoluteFill}>
-          {videoMode && hasMusicVideo(videoId, videoMatchTrackId, track) && videoId ? (
+          {musicVideoEnabled && videoMode && hasMusicVideo(videoId, videoMatchTrackId, track) && videoId ? (
             <YouTubeMusicVideoPlayer ref={videoPlayerRef} videoId={videoId} startAt={videoStartPositionRef.current} autoPlay={videoInitialAutoPlayRef.current} onReady={handleVideoReady} onProgress={handleVideoProgress} onStateChange={handleVideoStateChange} onError={handleVideoError} onAutoplayBlocked={handleVideoAutoplayBlocked} />
           ) : playerStyle === "vinyl" ? (
             <Pressable onLongPress={() => setStylePickerVisible(true)} delayLongPress={420} style={[styles.vinylWrap, { width: artworkSize, height: artworkSize, marginTop: insets.top + 70 }]}>
@@ -393,9 +395,9 @@ export default function NowPlayingScreen() {
             <Ionicons name="ellipsis-horizontal" size={24} color="rgba(255,255,255,0.9)" />
           </Pressable>
         </View>
-        {videoMode ? (
+        {musicVideoEnabled && videoMode ? (
           <Pressable style={styles.videoSwitchButton} onPress={switchToAudio} accessibilityRole="button" accessibilityLabel="Switch to audio"><Ionicons name="musical-notes" size={14} color={colors.accent} /><Text style={styles.videoSwitchText}>Switch to Audio</Text></Pressable>
-        ) : hasMusicVideo(videoId, videoMatchTrackId, track) && windowWidth >= 244 ? (
+        ) : musicVideoEnabled && hasMusicVideo(videoId, videoMatchTrackId, track) && windowWidth >= 244 ? (
           <Pressable style={styles.videoSwitchButton} onPress={switchToVideo} accessibilityRole="button" accessibilityLabel="Switch to music video"><Ionicons name="videocam-outline" size={14} color={colors.accent} /><Text style={styles.videoSwitchText}>Switch to Music Video</Text></Pressable>
         ) : null}
         <View style={styles.progressArea}>
@@ -442,9 +444,9 @@ export default function NowPlayingScreen() {
         </View>
       </View>
       <View style={styles.bottomGlass}>
-        <Pressable onPress={() => router.navigate("/lyrics")} accessibilityRole="button" accessibilityLabel="Lyrics" style={({ pressed }) => [styles.bottomPillAction, pressed && styles.bottomPillActionPressed]}>
+        {lyricsEnabled ? <Pressable onPress={() => router.navigate("/lyrics")} accessibilityRole="button" accessibilityLabel="Lyrics" style={({ pressed }) => [styles.bottomPillAction, pressed && styles.bottomPillActionPressed]}>
           <Ionicons name="chatbubble-ellipses-outline" size={24} color="rgba(255,255,255,0.75)" />
-        </Pressable>
+        </Pressable> : <View style={styles.bottomPillAction} />}
         <Pressable onPress={() => router.navigate("/audio-settings")} accessibilityRole="button" accessibilityLabel="Audio settings" style={({ pressed }) => [styles.bottomPillAction, pressed && styles.bottomPillActionPressed]}>
           <Ionicons name="radio-outline" size={25} color="rgba(255,255,255,0.75)" />
         </Pressable>
@@ -465,7 +467,7 @@ export default function NowPlayingScreen() {
               { icon: "speedometer-outline", label: "Playback speed", value: playbackRate + "×", active: playbackRate !== 1, action: () => cycleSpeed() },
               { icon: "moon-outline", label: "Sleep timer", value: sleepTimerMinutes === null ? "Off" : sleepTimerMinutes === -1 ? "End of track" : sleepTimerMinutes + " min", active: sleepTimerMinutes !== null, action: () => { setMenuVisible(false); chooseSleepTimer(); } },
               { icon: "share-social-outline", label: "Share", value: "", active: false, action: () => { setMenuVisible(false); void Share.share({ message: track.title + " by " + track.artist + " · " + (track.permalink ?? track.youtubeUrl ?? "LumaMusic") }); } },
-              { icon: "text", label: "Lyrics appearance", value: "", active: false, action: () => { setMenuVisible(false); router.navigate("/lyrics"); } },
+              ...(lyricsEnabled ? [{ icon: "text" as const, label: "Lyrics appearance", value: "", active: false, action: () => { setMenuVisible(false); router.navigate("/lyrics"); } }] : []),
               { icon: "options-outline", label: "Audio settings", value: "", active: false, action: () => { setMenuVisible(false); router.navigate("/audio-settings"); } },
               { icon: "image-outline", label: "Player appearance", value: "", active: false, action: () => { setMenuVisible(false); setStylePickerVisible(true); } }
             ] as { icon: "shuffle" | "repeat" | "speedometer-outline" | "moon-outline" | "share-social-outline" | "text" | "options-outline" | "image-outline"; label: string; value: string; active: boolean; action: () => void }[]).map((item) => (

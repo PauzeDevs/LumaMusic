@@ -9,6 +9,7 @@ import { ScreenHeader } from "../../components/ScreenHeader";
 import { GlassActionPill } from "../../components/GlassPills";
 import { PlaylistStack } from "../../components/PlaylistStack";
 import { usePlayerStore } from "../../store/player";
+import { usePreferencesStore } from "../../store/preferences";
 import { useLibraryStore } from "../../store/library";
 import { router } from "expo-router";
 import { useMemo, useState } from "react";
@@ -30,6 +31,11 @@ export default function ProfileScreen() {
   const isPlaying = usePlayerStore((state) => state.isPlaying);
   const localPlaylists = useLibraryStore((state) => state.playlists);
   const [settingsQuery, setSettingsQuery] = useState("");
+  const profileName = usePreferencesStore((state) => state.profileName);
+  const setProfileName = usePreferencesStore((state) => state.setProfileName);
+  const [editingName, setEditingName] = useState(false);
+  const [nameDraft, setNameDraft] = useState("");
+  const displayName = profileName.trim() || "Music listener";
   const filteredSettings = useMemo(() => {
     const query = settingsQuery.trim().toLocaleLowerCase();
     if (!query) return settings;
@@ -57,27 +63,30 @@ export default function ProfileScreen() {
           <GlassActionPill icon="notifications-outline" label="Alerts" onPress={() => router.navigate("/notifications")} />
         </ScrollView>
         <GlassSurface style={styles.profileCard} contentStyle={styles.profileCardContent}>
-          <View style={styles.avatar}><Text style={styles.avatarText}>P</Text></View>
+          <View style={[styles.avatar, { backgroundColor: colors.accent }]}><Text style={[styles.avatarText, { color: colors.onAccent }]}>{displayName.charAt(0).toUpperCase()}</Text></View>
           <View style={{ flex: 1 }}>
-            <Text style={styles.name}>Music listener</Text>
+            {editingName ? (
+              <TextInput value={nameDraft} onChangeText={setNameDraft} placeholder="Your name" placeholderTextColor={colors.subtle} style={styles.nameInput} maxLength={40} autoFocus returnKeyType="done" accessibilityLabel="Profile name"
+                onSubmitEditing={() => { setProfileName(nameDraft); setEditingName(false); }} onBlur={() => { setProfileName(nameDraft); setEditingName(false); }} />
+            ) : <Text style={styles.name}>{displayName}</Text>}
             <Text style={styles.handle}>Your LumaMusic profile</Text>
           </View>
-          <View style={styles.profileBadge}><Ionicons name="sparkles" size={13} color={colors.accent} /></View>
+          <Pressable onPress={() => { setNameDraft(profileName); setEditingName(true); }} hitSlop={10} accessibilityRole="button" accessibilityLabel="Edit profile name" style={styles.profileBadge}><Ionicons name="pencil" size={14} color={colors.accent} /></Pressable>
         </GlassSurface>
         <View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Your listening</Text><Text style={styles.sectionMeta}>NOW</Text></View>
         <Pressable disabled={!currentTrack} onPress={() => router.navigate("/now-playing")} style={styles.nowCard} accessibilityRole="button" accessibilityLabel={currentTrack ? `Open player: ${currentTrack.title} by ${currentTrack.artist}` : "Nothing playing"} accessibilityState={{ disabled: !currentTrack }}>
-          <View style={styles.nowIcon}><Ionicons name="musical-notes" size={20} color={colors.mint} /></View>
+          <View style={styles.nowIcon}><Ionicons name="musical-notes" size={20} color={colors.accent} /></View>
           <View style={{ flex: 1 }}>
             <Text style={styles.nowTitle}>{currentTrack ? currentTrack.title : "Nothing playing right now"}</Text>
             <Text style={styles.nowSub}>{currentTrack ? currentTrack.artist + (isPlaying ? " · Playing in LumaMusic" : " · In LumaMusic player") : "Pick a track and let the room fill up."}</Text>
           </View>
-          <View style={[styles.statusPill, currentTrack && styles.statusPillActive]}><Text style={styles.statusText}>{currentTrack ? (isPlaying ? "PLAYING" : "PAUSED") : "IDLE"}</Text></View>
+          {currentTrack ? <View style={styles.statusPill}><Text style={styles.statusText}>{isPlaying ? "PLAYING" : "PAUSED"}</Text></View> : null}
         </Pressable>
         <View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Your playlists</Text><Text style={styles.sectionMeta}>{localPlaylists.length} SAVED</Text></View>
         <PlaylistStack items={localPlaylists.map((playlist) => ({
           id: playlist.id,
           title: playlist.name,
-          subtitle: playlist.tracks.length + " tracks · On this device",
+          subtitle: playlist.tracks.length + (playlist.tracks.length === 1 ? " track" : " tracks") + " · On this device",
           artwork: playlist.tracks[0]?.artwork,
           onPress: () => pushOnce({ pathname: "/playlist/[id]", params: { id: playlist.id, title: playlist.name } })
         }))} />
@@ -131,6 +140,7 @@ function createStyles(colors: ThemePalette, isDark: boolean) { return StyleSheet
   avatar: { width: 52, height: 52, borderRadius: 26, backgroundColor: colors.surfaceSoft, alignItems: "center", justifyContent: "center" },
   avatarText: { color: colors.accent, fontSize: 19, fontWeight: "800" },
   name: { color: colors.text, fontSize: 20, fontWeight: "600" },
+  nameInput: { color: colors.text, fontSize: 20, fontWeight: "600", paddingVertical: 2 },
   handle: { color: colors.muted, fontSize: 15, marginTop: 1 },
   profileBadge: { width: 30, height: 30, borderRadius: 11, backgroundColor: "rgba(240,90,104,0.1)", alignItems: "center", justifyContent: "center" },
   sectionHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 11, marginTop: 4 },
@@ -142,7 +152,7 @@ function createStyles(colors: ThemePalette, isDark: boolean) { return StyleSheet
   nowSub: { color: colors.muted, fontSize: 10, marginTop: 4 },
   statusPill: { borderRadius: 20, paddingHorizontal: 9, paddingVertical: 5, backgroundColor: colors.surfaceSoft },
   statusPillActive: { backgroundColor: colors.surfaceSoft },
-  statusText: { color: colors.mint, fontSize: 8, fontWeight: "800", letterSpacing: 1 },
+  statusText: { color: colors.accent, fontSize: 8, fontWeight: "800", letterSpacing: 1 },
   settingsSearch: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, marginBottom: 10, borderRadius: 12, backgroundColor: colors.surface },
   settingsSearchInput: { flex: 1, minHeight: 44, color: colors.text, fontSize: 17, paddingVertical: 0 },
   emptySettings: { minHeight: 64, alignItems: "center", justifyContent: "center", paddingHorizontal: 14 },
