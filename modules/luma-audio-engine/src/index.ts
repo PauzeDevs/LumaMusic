@@ -28,6 +28,7 @@ type NativeAudioEngineModule = {
   seekTo(positionSeconds: number): Promise<void>;
   setPlaybackRate(rate: number): Promise<void>;
   setAudioLab(configuration: AudioLabConfiguration): Promise<void>;
+  setVolume(volume: number): Promise<void>;
   release(): Promise<void>;
   addListener<K extends keyof NativeAudioEventMap>(
     eventName: K,
@@ -105,6 +106,11 @@ export async function setNativeAudioPlaybackRate(rate: number): Promise<void> {
 export async function setNativeAudioLab(configuration: AudioLabConfiguration): Promise<void> {
   if (!nativeModule) throw new Error("Native audio engine is not installed in this build.");
   return nativeModule.setAudioLab(configuration);
+}
+
+export async function setNativeAudioVolume(volume: number): Promise<void> {
+  if (!nativeModule) return;
+  return nativeModule.setVolume(volume);
 }
 
 export async function releaseNativeAudioEngine(): Promise<void> {
