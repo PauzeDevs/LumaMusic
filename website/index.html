@@ -15,17 +15,17 @@
 <link rel="icon" href="./assets/lumamusic-icon.png" type="image/png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="./styles.css?v=14">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Inter+Tight:wght@600;700;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="./styles.css?v=15">
 </head>
 <body>
-<header class="nav">
+<header class="nav"><div class="nav-inner container">
   <a class="brand" href="#top"><img src="./assets/lumamusic-icon.png" alt=""> LumaMusic</a>
   <nav><a href="#features">Features</a><a href="#tour">Quick tour</a><a href="#modules">Modules</a><a href="#faq">FAQ</a></nav>
   <a class="btn btn-red" href="https://github.com/PauzeDevs/LumaMusic/releases" target="_blank" rel="noopener">Download</a>
-</header>
+</div></header>
 <main id="top">
-  <section class="hero">
+  <section class="hero"><div class="container hero-inner">
     <div class="hero-glow" aria-hidden="true"></div>
     <p class="pill">Free · No ads · No account needed · Android</p>
     <h1>Music,<br><span class="grad">beautifully yours.</span></h1>
@@ -58,12 +58,18 @@
       </div><figcaption>Playlist</figcaption></figure>
     </div>
     <p class="note">Screens illustrated in CSS — real screenshots drop into <code>website/assets/screenshots/</code>.</p>
-  </section>
+    <dl class="hero-meta">
+      <div><dt>Price</dt><dd>Free forever</dd></div>
+      <div><dt>Ads</dt><dd>None, ever</dd></div>
+      <div><dt>Account</dt><dd>Not needed</dd></div>
+      <div><dt>Platform</dt><dd>Android</dd></div>
+    </dl>
+  </div></section>
 
   <div class="marquee" aria-hidden="true"><span>SYNCED LYRICS ✦ RE'CAP ✦ LOSSLESS ✦ MODULES ✦ NO ADS ✦ FREE FOREVER ✦&nbsp;</span><span>SYNCED LYRICS ✦ RE'CAP ✦ LOSSLESS ✦ MODULES ✦ NO ADS ✦ FREE FOREVER ✦&nbsp;</span></div>
 
-  <section id="features" class="section">
-    <p class="kicker">Features</p><h2>Built for how<br>you actually listen.</h2>
+  <section id="features" class="section"><div class="container">
+    <div class="section-head"><p class="kicker">Features</p><h2>Built for how<br>you actually listen.</h2><p class="lede">Everything a fan actually wants, nothing they don't.</p></div>
     <div class="grid">
       <article class="card wide"><span class="icon">🍎</span><h3>Apple Music look</h3><p>Full-bleed artwork that melts into the player, glass buttons, artist heroes, playlist washes — light and dark, made for Android.</p></article>
       <article class="card"><span class="icon">🎤</span><h3>Synced lyrics, shareable</h3><p>Line-by-line lyrics that follow the song. Long-press lines, pick your favourites, share an Apple-style card to your story.</p></article>
@@ -74,10 +80,10 @@
       <article class="card"><span class="icon">🎬</span><h3>Music video mode</h3><p>Switch to the official video when one exists — the song stays the source of truth, so lyrics never drift.</p></article>
       <article class="card wide"><span class="icon">🆓</span><h3>Free, no ads, no account</h3><p>Anyone can listen. Your library, likes and stats live on your device — not on our servers, because there aren't any.</p></article>
     </div>
-  </section>
+  </div></section>
 
-  <section id="tour" class="section tour">
-    <p class="kicker">Quick tour</p><h2>Tap around.<br>It works like the app.</h2>
+  <section id="tour" class="section tour"><div class="container">
+    <div class="section-head"><p class="kicker">Quick tour</p><h2>Tap around.<br>It works like the app.</h2></div>
     <div class="tour-wrap">
       <div class="phone tour-phone"><div class="screen">
         <div class="tour-page is-active" data-page="home">
@@ -126,34 +132,34 @@
         </ul>
       </div>
     </div>
-  </section>
+  </div></section>
 
-  <section class="section split">
-    <div><p class="kicker">Re'cap</p><h2>Your year,<br>worth posting.</h2>
+  <section class="section split-section"><div class="container">
+    <div class="split-row"><div class="split-copy"><p class="kicker">Re'cap</p><h2>Your year,<br>worth posting.</h2>
       <p class="sub left">Bold story cards from your real listening — minutes, top song, top artist, streak. One tap to Instagram Stories or Facebook. No fake “top 2% worldwide” — just your numbers.</p></div>
-    <div class="recap-card"><span class="recap-chip">My Minutes Listened</span><b>12,480</b><p>Your peak day was a Sunday.</p><small>◉ LumaMusic</small></div>
-    <div class="lyric-card"><p>“selected lines,<br>bold and beautiful”</p>
+    <div class="recap-card"><span class="recap-chip">My Minutes Listened</span><b>12,480</b><p>Your peak day was a Sunday.</p><small>◉ LumaMusic</small></div></div>
+    <div class="split-row is-reversed"><div class="lyric-card"><p>“selected lines,<br>bold and beautiful”</p>
       <footer><i class="thumb t1"></i><div><b>BROWNIE</b><small>Cheema Y</small></div><span>◉ LumaMusic</span></footer></div>
-    <div><p class="kicker">Share lyrics</p><h2>Say it with<br>a lyric.</h2>
-      <p class="sub left">Long-press any line, extend your selection, and share the card — artwork-tinted, story-sized, ready to post.</p></div>
-  </section>
+    <div class="split-copy"><p class="kicker">Share lyrics</p><h2>Say it with<br>a lyric.</h2>
+      <p class="sub left">Long-press any line, extend your selection, and share the card — artwork-tinted, story-sized, ready to post.</p></div></div>
+  </div></section>
 
-  <section id="modules" class="section">
-    <p class="kicker">Modules</p><h2>Customisable,<br>honestly modular.</h2>
-    <p class="sub left">Every module is built in and does exactly what its toggle says. No fake permissions, no theatre.</p>
+  <section id="modules" class="section"><div class="container">
+    <div class="section-head"><p class="kicker">Modules</p><h2>Customisable,<br>honestly modular.</h2>
+    <p class="lede">Every module is built in and does exactly what its toggle says. No fake permissions, no theatre.</p></div>
     <div class="module-list">
-      <div><b>🎤 Synced Lyrics</b><span class="toggle on"></span></div>
-      <div><b>🎬 Music Video</b><span class="toggle on"></span></div>
-      <div><b>🔀 Crossfade</b><span class="toggle on"></span></div>
-      <div><b>💾 Data Saver</b><span class="toggle"></span></div>
-      <div><b>📊 Stats &amp; Re'cap</b><span class="toggle on"></span></div>
-      <div><b>🫧 Liquid Glass</b><span class="toggle on"></span></div>
-      <div><b>🎧 Lossless (your key)</b><span class="toggle"></span></div>
-      <div><b>😴 Sleep Timer</b><span class="toggle"></span></div>
+      <div class="module-item"><div class="module-copy"><b>🎤 Synced Lyrics</b><small>Line-by-line, follows the song</small></div><span class="toggle on"></span></div>
+      <div class="module-item"><div class="module-copy"><b>🎬 Music Video</b><small>Official video, song stays in sync</small></div><span class="toggle on"></span></div>
+      <div class="module-item"><div class="module-copy"><b>🔀 Crossfade</b><small>Songs melt into each other</small></div><span class="toggle on"></span></div>
+      <div class="module-item"><div class="module-copy"><b>💾 Data Saver</b><small>Lower bitrate on mobile data</small></div><span class="toggle"></span></div>
+      <div class="module-item"><div class="module-copy"><b>📊 Stats &amp; Re'cap</b><small>Your listening, your story</small></div><span class="toggle on"></span></div>
+      <div class="module-item"><div class="module-copy"><b>🫧 Liquid Glass</b><small>Translucent glass, or matte</small></div><span class="toggle on"></span></div>
+      <div class="module-item"><div class="module-copy"><b>🎧 Lossless (your key)</b><small>True FLAC with your free key</small></div><span class="toggle"></span></div>
+      <div class="module-item"><div class="module-copy"><b>😴 Sleep Timer</b><small>Music stops when you do</small></div><span class="toggle"></span></div>
     </div>
-  </section>
+  </div></section>
 
-  <section class="section download">
+  <section class="section download"><div class="container"><div class="download-panel">
     <img class="dl-icon" src="./assets/lumamusic-icon.png" alt="LumaMusic icon">
     <h2>Get LumaMusic.</h2>
     <p class="sub">Android APKs from GitHub — arm64 for almost every phone, armv7 for older ones. Free forever.</p>
@@ -162,10 +168,10 @@
       <a class="btn btn-glass btn-lg" href="https://github.com/PauzeDevs/LumaMusic/actions/workflows/android-apk.yml" target="_blank" rel="noopener">Latest test builds</a>
     </div>
     <p class="note">Installing an APK outside the Play Store: Android will ask you to allow installs from your browser — that's normal for direct downloads.</p>
-  </section>
+  </div></div></section>
 
-  <section id="faq" class="section">
-    <p class="kicker">FAQ</p><h2>Everything you wanted<br>to ask before installing.</h2>
+  <section id="faq" class="section"><div class="container">
+    <div class="section-head"><p class="kicker">FAQ</p><h2>Everything you wanted<br>to ask before installing.</h2></div>
     <div class="faq">
       <details open><summary>Do I need to log in?</summary><p>No. Search, playback, synced lyrics, downloads and Re'cap all work without an account. Your library and stats stay on your device.</p></details>
       <details><summary>Is it really free? Ads?</summary><p>Completely free, no ads, no premium tier. That's the whole point.</p></details>
@@ -176,13 +182,27 @@
       <details><summary>Is it open source?</summary><p>The code is public on <a href="https://github.com/PauzeDevs/LumaMusic" target="_blank" rel="noopener">GitHub</a> under the PauzeX Proprietary License — read it, build it, report bugs. Some third-party components (such as NewPipeExtractor, GPL-3.0) carry their own licences; see <a href="./attribution.html">Attribution</a>.</p></details>
       <details><summary>Something crashed. Help?</summary><p>Grab the latest build first, then open an issue on GitHub with your phone model and what you were doing. Crash reports make the app better for everyone.</p></details>
     </div>
-  </section>
+  </div></section>
 </main>
 <footer>
-  <a class="brand" href="#top"><img src="./assets/lumamusic-icon.png" alt=""> LumaMusic</a>
-  <p>Made by <a href="https://github.com/PauzeDevs" target="_blank" rel="noopener">PauzeDevs</a> · <span id="year"></span></p>
-  <nav><a href="./privacy.html">Privacy</a><a href="./terms.html">Terms</a><a href="./attribution.html">Attribution</a><a href="https://github.com/PauzeDevs/LumaMusic" target="_blank" rel="noopener">GitHub ↗</a></nav>
+  <div class="container footer-grid">
+    <div class="footer-brand">
+      <a class="brand" href="#top"><img src="./assets/lumamusic-icon.png" alt=""> LumaMusic</a>
+      <p>Music, beautifully yours.<br>Free, no ads, no account.</p>
+    </div>
+    <nav class="footer-col" aria-label="Product"><h3>Product</h3>
+      <a href="#features">Features</a><a href="#tour">Quick tour</a><a href="#modules">Modules</a><a href="#faq">FAQ</a></nav>
+    <nav class="footer-col" aria-label="Download"><h3>Download</h3>
+      <a href="https://github.com/PauzeDevs/LumaMusic/releases" target="_blank" rel="noopener">GitHub Releases</a>
+      <a href="https://github.com/PauzeDevs/LumaMusic/actions/workflows/android-apk.yml" target="_blank" rel="noopener">Latest test builds</a></nav>
+    <nav class="footer-col" aria-label="Legal"><h3>Legal</h3>
+      <a href="./privacy.html">Privacy</a><a href="./terms.html">Terms</a><a href="./attribution.html">Attribution</a></nav>
+  </div>
+  <div class="container footer-bottom">
+    <p>Made by <a href="https://github.com/PauzeDevs" target="_blank" rel="noopener">PauzeDevs</a> · © <span id="year"></span> LumaMusic</p>
+    <a href="https://github.com/PauzeDevs/LumaMusic" target="_blank" rel="noopener">GitHub ↗</a>
+  </div>
 </footer>
-<script src="./script.js?v=14" defer></script>
+<script src="./script.js?v=15" defer></script>
 </body>
 </html>
