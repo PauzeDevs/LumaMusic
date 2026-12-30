@@ -215,7 +215,7 @@ export default function ListeningStatsScreen() {
       <Modal visible={storyOpen && Boolean(storyCard)} animationType="fade" onRequestClose={() => setStoryOpen(false)}>
         <View style={styles.storyRoot}>
           <ViewShot ref={storyCardRef} options={{ format: "png", quality: 1 }} style={[styles.storyCard, { width: Math.min(windowWidth - 32, 400) }]}>
-            <LinearGradient colors={storyCard?.palette ?? ["#FA2D48", "#7A1030", "#12060B"]} locations={[0, 0.55, 1]} style={StyleSheet.absoluteFill} />
+            <LinearGradient colors={storyCard?.id === "minutes" ? ["#FF5A3C", "#FF4B33", "#E83A26"] : ["#FA2D48", "#7A1030", "#12060B"]} locations={[0, 0.55, 1]} style={StyleSheet.absoluteFill} />
             <View style={styles.storyBlobA} /><View style={styles.storyBlobB} />
             {storyCard?.artwork ? <Image source={{ uri: storyCard.artwork }} style={styles.storyArtwork} /> : <View style={styles.storyArtworkFallback}><Ionicons name="musical-notes" size={54} color="#FFFFFF" /></View>}
             <View style={styles.storyChip}><Text style={styles.storyEyebrow}>{storyCard?.eyebrow}</Text></View>

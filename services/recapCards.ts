@@ -1,16 +1,5 @@
 export type RecapCard = {
   id: string; eyebrow: string; headline: string; subline: string; artwork?: string;
-  /** Distinct gradient per card so the story does not read as one red block. */
-  palette: [string, string, string];
-};
-const PALETTES: Record<string, [string, string, string]> = {
-  minutes: ["#FF5A3C", "#FF4B33", "#E83A26"],
-  "top-song": ["#FA2D48", "#7A1030", "#12060B"],
-  "top-artist": ["#7C3AED", "#3B1470", "#0D0518"],
-  "top-album": ["#0EA5A4", "#065F5E", "#021414"],
-  days: ["#F59E0B", "#92400E", "#180C02"],
-  genre: ["#2563EB", "#172554", "#030712"],
-  share: ["#111827", "#000000", "#000000"]
 };
 export type RecapSummary = {
   periodLabel: string; seconds: number; plays: number; songs: number; artists: number; albums: number;
@@ -33,7 +22,7 @@ export function formatListeningTime(seconds: number): string {
 export function buildRecapCards(summary: RecapSummary): RecapCard[] {
   if (!summary || summary.seconds <= 0) return [];
   const totalMinutes = Math.round(summary.seconds / 60);
-  const cards: Omit<RecapCard, "palette">[] = [{
+  const cards: RecapCard[] = [{
     id: "minutes", eyebrow: "My Minutes Listened", headline: totalMinutes.toLocaleString("en-IN"),
     subline: summary.peakDay
       ? `My listening peaked on ${summary.peakDay.label} at ${summary.peakDay.minutes.toLocaleString("en-IN")} ${summary.peakDay.minutes === 1 ? "minute" : "minutes"}`
@@ -66,7 +55,7 @@ export function buildRecapCards(summary: RecapSummary): RecapCard[] {
     subline: `${formatListeningTime(summary.seconds)} · ${plural(summary.artists, "artist", "artists")} · ${plural(summary.albums, "album", "albums")}`,
     artwork: summary.topTrack?.artwork || undefined
   });
-  return cards.map((card) => ({ ...card, palette: PALETTES[card.id] ?? PALETTES.share }));
+  return cards;
 }
 export function longestStreak(dayKeys: string[]): number {
   const days = [...new Set(dayKeys)].sort();

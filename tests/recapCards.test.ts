@@ -24,7 +24,7 @@ test("longest streak handles gaps and dupes", () => {
   assert.equal(longestStreak([]), 0);
 });
 
-test("top artist card carries artwork and each card has a distinct palette", () => {
+test("top artist card carries artwork", () => {
   const cards = buildRecapCards({
     periodLabel: "2026", seconds: 7200, plays: 40, songs: 12, artists: 5, albums: 4,
     activeDays: 9, longestStreak: 3,
@@ -33,6 +33,4 @@ test("top artist card carries artwork and each card has a distinct palette", () 
   });
   const artist = cards.find((card) => card.id === "top-artist");
   assert.equal(artist?.artwork, "https://img/artist.jpg");
-  const palettes = new Set(cards.map((card) => card.palette.join(",")));
-  assert.equal(palettes.size, cards.length, "every card palette is distinct");
 });
