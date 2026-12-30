@@ -4,7 +4,7 @@ import { LosslessBadge } from "../components/LosslessBadge";
 import { BackButton } from "../components/BackButton";
 import { router } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Animated, Easing, Image, Modal, PanResponder, Pressable, Share, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { Alert, Animated, Easing, Image, Modal, PanResponder, Pressable, ScrollView, Share, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { LinearGradient } from "expo-linear-gradient";
 import { darkColors, type ThemePalette } from "../theme/colors";
@@ -18,6 +18,7 @@ import { useNowPlayingArtworkMotion } from "../hooks/useNowPlayingArtworkMotion"
 import { GlassActionPill } from "../components/GlassPills";
 import { YouTubeMusicVideoPlayer, type YouTubeMusicVideoPlayerHandle } from "../components/YouTubeMusicVideoPlayer";
 import { findMatchingYouTubeMusicVideo, hasMusicVideo, isValidYouTubeVideoId } from "../services/youtubeMusicVideoMatch";
+import { getLyrics, type LyricsState } from "../services/lyrics";
 
 function playerStyleForLayout(style: PlayerStyle, width: number, height: number) {
   // Keep the artwork proportional to the available viewport so the transport
@@ -85,6 +86,30 @@ export default function NowPlayingScreen() {
   const [videoId, setVideoId] = useState<string | null>(null);
   const [videoMatchTrackId, setVideoMatchTrackId] = useState<string | null>(null);
   const [videoMode, setVideoMode] = useState(false);
+  const [showLyrics, setShowLyrics] = useState(false);
+  const [overlayLyrics, setOverlayLyrics] = useState<LyricsState>({ status: "unconfigured" });
+  const lyricsProvider = usePreferencesStore((s) => s.lyricsProvider);
+  const lyricsScrollRef = useRef<ScrollView>(null);
+  const lyricLineOffsets = useRef<number[]>([]);
+  useEffect(() => {
+    if (!showLyrics || !track) return;
+    let cancelled = false;
+    setOverlayLyrics({ status: "loading" });
+    getLyrics(track, lyricsProvider).then((result) => { if (!cancelled) setOverlayLyrics(result); })
+      .catch(() => { if (!cancelled) setOverlayLyrics({ status: "error" }); });
+    return () => { cancelled = true; };
+  }, [showLyrics, track?.id, lyricsProvider]);
+  const activeLyricIndex = useMemo(() => {
+    if (overlayLyrics.status !== "available") return -1;
+    let active = -1;
+    overlayLyrics.lines.forEach((line, index) => { if (line.time !== null && line.time <= playbackPosition) active = index; });
+    return active;
+  }, [overlayLyrics, playbackPosition]);
+  useEffect(() => {
+    if (!showLyrics || activeLyricIndex < 0) return;
+    const top = lyricLineOffsets.current[activeLyricIndex];
+    if (top !== undefined) lyricsScrollRef.current?.scrollTo({ y: Math.max(0, top - 140), animated: true });
+  }, [showLyrics, activeLyricIndex]);
   const [videoBuffering, setVideoBuffering] = useState(false);
   const [videoAutoplayBlocked, setVideoAutoplayBlocked] = useState(false);
   const videoPlayerRef = useRef<YouTubeMusicVideoPlayerHandle>(null);
@@ -375,6 +400,48 @@ export default function NowPlayingScreen() {
         </Pressable>
       </View>
       <View style={styles.main}>
+        {showLyrics ? (
+          <View style={styles.lyricsOverlay}>
+            <View style={styles.lyricsHeader}>
+              {track.artwork && !artworkFailed ? <Image source={{ uri: track.artwork }} style={styles.lyricsThumb} onError={() => setArtworkFailed(true)} /> : <View style={[styles.lyricsThumb, styles.artworkFallback]}><Ionicons name="musical-notes" size={22} color={colors.accent} /></View>}
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text numberOfLines={1} style={styles.lyricsHeaderTitle}>{track.title}</Text>
+                <Text numberOfLines={1} style={styles.lyricsHeaderArtist}>{track.artist}</Text>
+              </View>
+              <Pressable style={styles.like} onPress={() => toggleLike(track)} accessibilityRole="button" accessibilityLabel={liked ? "Remove from favourites" : "Add to favourites"}>
+                <Ionicons name={liked ? "star" : "star-outline"} size={23} color={liked ? colors.accent : "#FFFFFF"} />
+              </Pressable>
+              <Pressable style={styles.like} onPress={() => setMenuVisible(true)} accessibilityRole="button" accessibilityLabel="More options">
+                <Ionicons name="ellipsis-vertical" size={22} color="#FFFFFF" />
+              </Pressable>
+            </View>
+            {overlayLyrics.status === "available" ? (
+              <ScrollView ref={lyricsScrollRef} style={styles.lyricsScroll} showsVerticalScrollIndicator={false} contentContainerStyle={styles.lyricsContent}>
+                {overlayLyrics.lines.map((line, index) => {
+                  const active = index === activeLyricIndex;
+                  const words = active ? line.words : undefined;
+                  return (
+                    <Pressable key={index} onLayout={(event) => { lyricLineOffsets.current[index] = event.nativeEvent.layout.y; }}
+                      onPress={() => { if (line.time !== null) void seekTo(line.time); }}
+                      onLongPress={() => router.navigate("/lyrics")}
+                      accessibilityRole="button" accessibilityLabel={line.text}>
+                      <Text style={[styles.lyricLine, active && styles.lyricLineActive, index < activeLyricIndex && styles.lyricLinePast]}>
+                        {words?.length ? words.map((word, wordIndex) => (
+                          <Text key={wordIndex} style={word.time <= playbackPosition ? styles.lyricWordSung : styles.lyricWordUpcoming}>{word.text}{wordIndex < words.length - 1 ? " " : ""}</Text>
+                        )) : line.text}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            ) : (
+              <View style={styles.lyricsState}>
+                <Text style={styles.lyricsStateText}>{overlayLyrics.status === "loading" ? "Loading lyrics…" : "Lyrics unavailable for this track."}</Text>
+                <Pressable onPress={() => router.navigate("/lyrics")} accessibilityRole="button" accessibilityLabel="Open lyrics screen"><Text style={styles.videoSwitchText}>Open lyrics</Text></Pressable>
+              </View>
+            )}
+          </View>
+        ) : (<>
         <View style={[styles.hero, { minHeight: Math.min(heroHeight, 320), marginHorizontal: -28, marginTop: -(insets.top + 54) }]}>
           <Animated.View {...(!videoMode ? artworkGesture.panHandlers : {})} accessibilityRole={videoMode ? undefined : "image"} accessibilityLabel={videoMode ? `${track.title} music video` : `${track.title} artwork. Swipe left or right to change tracks, swipe down to close, or hold to change player style.`} style={StyleSheet.absoluteFill}>
           {musicVideoEnabled && videoMode && hasMusicVideo(videoId, videoMatchTrackId, track) && videoId ? (
@@ -416,6 +483,7 @@ export default function NowPlayingScreen() {
         ) : musicVideoEnabled && hasMusicVideo(videoId, videoMatchTrackId, track) && windowWidth >= 244 ? (
           <Pressable style={styles.videoSwitchButton} onPress={switchToVideo} accessibilityRole="button" accessibilityLabel="Switch to music video"><Ionicons name="videocam-outline" size={14} color={colors.accent} /><Text style={styles.videoSwitchText}>Switch to Music Video</Text></Pressable>
         ) : null}
+        </>)}
         <View style={styles.progressArea}>
             {/* Enlarged hit area around the thin track; negative margins
                 keep the Apple layout footprint exactly where it was. */}
@@ -467,8 +535,8 @@ export default function NowPlayingScreen() {
         </View>
       </View>
       <View style={styles.bottomGlass}>
-        {lyricsEnabled ? <Pressable onPress={() => router.navigate("/lyrics")} accessibilityRole="button" accessibilityLabel="Lyrics" style={({ pressed }) => [styles.bottomPillAction, pressed && styles.bottomPillActionPressed]}>
-          <Text style={styles.quoteIcon}>“”</Text>
+        {lyricsEnabled ? <Pressable onPress={() => setShowLyrics((value) => !value)} accessibilityRole="button" accessibilityLabel={showLyrics ? "Hide lyrics" : "Show lyrics"} accessibilityState={{ selected: showLyrics }} style={({ pressed }) => [styles.bottomPillAction, pressed && styles.bottomPillActionPressed]}>
+          <Text style={[styles.quoteIcon, showLyrics && styles.quoteIconActive]}>“”</Text>
         </Pressable> : <View style={styles.bottomPillAction} />}
         <Pressable onPress={() => router.navigate("/audio-settings")} accessibilityRole="button" accessibilityLabel="Audio settings" style={({ pressed }) => [styles.bottomPillAction, pressed && styles.bottomPillActionPressed]}>
           <Ionicons name="radio-outline" size={25} color="rgba(255,255,255,0.75)" />
@@ -623,6 +691,21 @@ function createStyles(colors: ThemePalette, isDark: boolean, surfaceStyle: Surfa
   extraText: { color: colors.muted, fontSize: 13, fontWeight: "500" },
   videoSwitchButton: { alignSelf: "flex-start", marginTop: 12, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, minHeight: 32, paddingHorizontal: 13, borderRadius: 16, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceSoft },
   videoSwitchText: { color: colors.text, fontSize: 11, fontWeight: "700" },
+  lyricsOverlay: { flex: 1, minHeight: 0 },
+  lyricsHeader: { flexDirection: "row", alignItems: "center", gap: 14, marginTop: 18, marginBottom: 22 },
+  lyricsThumb: { width: 58, height: 58, borderRadius: 8 },
+  lyricsHeaderTitle: { color: "#FFFFFF", fontSize: 19, fontWeight: "700", paddingRight: 4 },
+  lyricsHeaderArtist: { color: "rgba(255,255,255,0.72)", fontSize: 16, marginTop: 2, paddingRight: 4 },
+  lyricsScroll: { flex: 1 },
+  lyricsContent: { paddingBottom: 180, gap: 26 },
+  lyricLine: { color: "rgba(255,255,255,0.42)", fontSize: 31, lineHeight: 39, fontWeight: "800", letterSpacing: -0.4, paddingRight: 6 },
+  lyricLineActive: { color: "#FFFFFF" },
+  lyricLinePast: { color: "rgba(255,255,255,0.30)" },
+  lyricWordSung: { color: "#FFFFFF" },
+  lyricWordUpcoming: { color: "rgba(255,255,255,0.45)" },
+  lyricsState: { flex: 1, alignItems: "flex-start", gap: 14, paddingTop: 30 },
+  lyricsStateText: { color: "rgba(255,255,255,0.75)", fontSize: 20, fontWeight: "700" },
+  quoteIconActive: { color: "#FFFFFF", backgroundColor: "rgba(255,255,255,0.22)", borderRadius: 8, overflow: "hidden", paddingHorizontal: 5 },
   volumeRow: { flexDirection: "row", alignItems: "center", gap: 12, marginTop: 18, paddingHorizontal: 4 },
   volumeHit: { flex: 1, height: 28, justifyContent: "center" },
   volumeTrack: { height: 4, borderRadius: 2, backgroundColor: "rgba(255,255,255,0.28)", overflow: "hidden" },
