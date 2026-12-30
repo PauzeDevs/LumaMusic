@@ -13,7 +13,7 @@ const CONTEXT = {
 
 type RecordValue = Record<string, any>;
 
-type VideoCandidate = {
+export type VideoCandidate = {
   videoId: string;
   title: string;
   artist: string;
@@ -109,7 +109,32 @@ function tokenCoverage(expected: string[], actual: string[]): number {
   return expected.filter((token) => actualSet.has(token)).length / expected.length;
 }
 
+const NON_VIDEO_MARKERS = /\b(lyric|lyrics|visualizer|visualiser|official audio|audio only|live|cover|karaoke|sped up|slowed|8d audio|bass boosted|instrumental|teaser|trailer|behind the scenes|reaction)\b/i;
+const MUSIC_VIDEO_MARKER = /\b(official (music )?video|music video|official mv)\b/i;
+const VIDEO_ID_PATTERN = /^[A-Za-z0-9_-]{11}$/;
+
+export function isValidYouTubeVideoId(value: unknown): value is string {
+  return typeof value === "string" && VIDEO_ID_PATTERN.test(value);
+}
+
+/** True only when a verified music-video match exists for exactly this track. */
+export function hasMusicVideo(
+  videoId: string | null | undefined,
+  matchTrackId: string | null | undefined,
+  track: Pick<MusicTrack, "id"> | null | undefined
+): boolean {
+  return Boolean(track && matchTrackId === track.id && isValidYouTubeVideoId(videoId));
+}
+
 function scoreCandidate(track: MusicTrack, candidate: VideoCandidate): number {
+  if (!isValidYouTubeVideoId(candidate.videoId)) return -1;
+  // The song's own audio upload is not a music video. Offering it made the
+  // "Switch to Music Video" button appear for songs with no video at all.
+  if (candidate.videoId === track.youtubeVideoId || candidate.videoId === track.sourceTrackId) return -1;
+  // Require an explicit music-video marker and reject lyric/visualizer/audio
+  // uploads: search returns those for almost every song, video or not.
+  if (!MUSIC_VIDEO_MARKER.test(candidate.title) || NON_VIDEO_MARKERS.test(candidate.title)) return -1;
+
   const titleWords = normalizedWords(track.title);
   const candidateTitleWords = normalizedWords(candidate.title);
   const titleScore = tokenCoverage(titleWords, candidateTitleWords);
@@ -125,16 +150,30 @@ function scoreCandidate(track: MusicTrack, candidate: VideoCandidate): number {
       );
   if (artistScore < 0.5) return -1;
 
+  // The video is muted and synced to the song audio, so its length must be
+  // known and close to the song's; an unknown or far-off duration cannot be
+  // synced and usually means a different upload entirely.
   const expectedDuration = Math.max(0, track.durationMs / 1000);
-  if (expectedDuration > 0 && candidate.durationSeconds > 0) {
-    const difference = Math.abs(expectedDuration - candidate.durationSeconds);
-    if (difference > Math.max(45, expectedDuration * 0.25)) return -1;
-  }
+  if (!Number.isFinite(candidate.durationSeconds) || candidate.durationSeconds <= 0) return -1;
+  if (expectedDuration > 0 && Math.abs(expectedDuration - candidate.durationSeconds) > 20) return -1;
 
-  const durationScore = expectedDuration > 0 && candidate.durationSeconds > 0
-    ? Math.max(0, 1 - Math.abs(expectedDuration - candidate.durationSeconds) / Math.max(45, expectedDuration * 0.25))
+  const durationScore = expectedDuration > 0
+    ? Math.max(0, 1 - Math.abs(expectedDuration - candidate.durationSeconds) / 20)
     : 0.5;
   return titleScore * 0.65 + artistScore * 0.3 + durationScore * 0.05;
+}
+
+/** Pick the best verified music-video match, or null when none exists. */
+export function selectMusicVideoMatch(track: MusicTrack, candidates: VideoCandidate[]): string | null {
+  let best: { videoId: string; score: number } | null = null;
+  for (const candidate of candidates) {
+    if (!candidate || typeof candidate.title !== "string" || typeof candidate.artist !== "string") continue;
+    const score = scoreCandidate(track, candidate);
+    if (score >= 0.85 && (!best || score > best.score)) {
+      best = { videoId: candidate.videoId, score };
+    }
+  }
+  return best?.videoId ?? null;
 }
 
 /**
@@ -182,14 +221,7 @@ export async function findMatchingYouTubeMusicVideo(track: MusicTrack): Promise<
       .map(candidateFrom)
       .filter((candidate): candidate is VideoCandidate => Boolean(candidate));
 
-    let best: { videoId: string; score: number } | null = null;
-    for (const candidate of candidates) {
-      const score = scoreCandidate(track, candidate);
-      if (score >= 0.78 && (!best || score > best.score)) {
-        best = { videoId: candidate.videoId, score };
-      }
-    }
-    return best?.videoId ?? null;
+    return selectMusicVideoMatch(track, candidates);
   } catch {
     return null;
   } finally {

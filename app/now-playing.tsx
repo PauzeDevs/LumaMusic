@@ -13,7 +13,7 @@ import { useNowPlayingSeeking } from "../hooks/useNowPlayingSeeking";
 import { useNowPlayingArtworkMotion } from "../hooks/useNowPlayingArtworkMotion";
 import { GlassActionPill } from "../components/GlassPills";
 import { YouTubeMusicVideoPlayer, type YouTubeMusicVideoPlayerHandle } from "../components/YouTubeMusicVideoPlayer";
-import { findMatchingYouTubeMusicVideo } from "../services/youtubeMusicVideoMatch";
+import { findMatchingYouTubeMusicVideo, hasMusicVideo, isValidYouTubeVideoId } from "../services/youtubeMusicVideoMatch";
 
 function playerStyleForLayout(style: PlayerStyle, width: number, height: number) {
   // Keep the artwork proportional to the available viewport so the transport
@@ -31,7 +31,7 @@ function playerStyleForLayout(style: PlayerStyle, width: number, height: number)
 }
 
 function formatTime(seconds: number) {
-  const safeSeconds = Math.max(0, Math.floor(seconds));
+  const safeSeconds = Number.isFinite(seconds) ? Math.max(0, Math.floor(seconds)) : 0;
   return Math.floor(safeSeconds / 60) + ":" + String(safeSeconds % 60).padStart(2, "0");
 }
 
@@ -74,14 +74,17 @@ export default function NowPlayingScreen() {
   const [videoId, setVideoId] = useState<string | null>(null);
   const [videoMatchTrackId, setVideoMatchTrackId] = useState<string | null>(null);
   const [videoMode, setVideoMode] = useState(false);
-  const [videoPosition, setVideoPosition] = useState(0);
-  const [videoDuration, setVideoDuration] = useState(0);
-  const [videoPlaying, setVideoPlaying] = useState(false);
   const [videoBuffering, setVideoBuffering] = useState(false);
   const [videoAutoplayBlocked, setVideoAutoplayBlocked] = useState(false);
   const videoPlayerRef = useRef<YouTubeMusicVideoPlayerHandle>(null);
   const videoStartPositionRef = useRef(0);
-  const wasAudioPlayingRef = useRef(false);
+  const videoPositionRef = useRef(0);
+  const videoDurationRef = useRef(0);
+  const lastDriftCorrectionRef = useRef(0);
+  const playbackPositionRef = useRef(0);
+  playbackPositionRef.current = playbackPosition;
+  const isPlayingRef = useRef(false);
+  isPlayingRef.current = isPlaying;
   const previousTrackArtwork = useRef<string | null>(null);
   const artworkCrossfade = useRef(new Animated.Value(1)).current;
   const artworkEntranceY = useRef(new Animated.Value(0)).current;
@@ -181,10 +184,10 @@ export default function NowPlayingScreen() {
   }, [track?.id, track?.artwork, motionStyle, artworkCrossfade, artworkEntranceY, artworkEntranceScale]);
   useEffect(() => {
     let cancelled = false;
+    videoPlayerRef.current?.pause();
     setVideoMode(false);
-    setVideoPosition(0);
-    setVideoDuration(0);
-    setVideoPlaying(false);
+    videoPositionRef.current = 0;
+    videoDurationRef.current = 0;
     setVideoBuffering(false);
     setVideoAutoplayBlocked(false);
     setVideoId(null);
@@ -192,107 +195,101 @@ export default function NowPlayingScreen() {
     if (track?.source !== "youtube_music") return () => { cancelled = true; };
     void findMatchingYouTubeMusicVideo(track).then((match) => {
       if (!cancelled) {
-        setVideoId(match);
-        setVideoMatchTrackId(match ? track.id : null);
+        const valid = isValidYouTubeVideoId(match) ? match : null;
+        setVideoId(valid);
+        setVideoMatchTrackId(valid ? track.id : null);
       }
     }).catch(() => {
-      if (!cancelled) setVideoId(null);
+      if (!cancelled) { setVideoId(null); setVideoMatchTrackId(null); }
     });
     return () => { cancelled = true; };
   }, [track?.id, track?.source, track?.title, track?.artist]);
-  const displayDuration = videoMode && videoDuration > 0 ? videoDuration : duration;
-  const displayPosition = videoMode ? videoPosition : playbackPosition;
-  const displayIsPlaying = videoMode ? videoPlaying : isPlaying;
-  const displayIsBuffering = videoMode ? videoBuffering : isBuffering;
+  // Song audio is always the source of truth for position, duration and
+  // lyrics. The music video is a muted visual synced to the audio, so a
+  // video intro/offset can never pull lyrics out of sync.
+  const displayDuration = duration;
+  const displayPosition = playbackPosition;
+  const displayIsPlaying = isPlaying;
+  const displayIsBuffering = isBuffering || (videoMode && videoBuffering);
   const handleSeek = useCallback((seconds: number) => {
-    if (videoMode) {
-      setVideoPosition(seconds);
-      videoPlayerRef.current?.seekTo(seconds);
-      return Promise.resolve();
-    }
-    return seekTo(seconds);
+    if (!Number.isFinite(seconds)) return Promise.resolve();
+    const target = Math.max(0, seconds);
+    if (videoMode) videoPlayerRef.current?.seekTo(target);
+    return seekTo(target);
   }, [videoMode, seekTo]);
   const handlePlaybackToggle = useCallback(() => {
-    if (videoMode) {
-      setVideoAutoplayBlocked(false);
-      if (videoPlaying) videoPlayerRef.current?.pause();
-      else videoPlayerRef.current?.play();
-      return;
-    }
+    setVideoAutoplayBlocked(false);
     togglePlayback();
-  }, [videoMode, videoPlaying, togglePlayback]);
+  }, [togglePlayback]);
+  // Keep the muted video's play state glued to the audio's.
+  useEffect(() => {
+    if (!videoMode) return;
+    if (isPlaying) videoPlayerRef.current?.play();
+    else videoPlayerRef.current?.pause();
+  }, [videoMode, isPlaying]);
   const switchToVideo = useCallback(() => {
-    if (!videoId || !track || videoMatchTrackId !== track.id || isBuffering) return;
+    if (!hasMusicVideo(videoId, videoMatchTrackId, track)) return;
     videoStartPositionRef.current = Number.isFinite(playbackPosition) ? Math.max(0, playbackPosition) : 0;
-    wasAudioPlayingRef.current = isPlaying;
-    if (isPlaying) togglePlayback();
-    setVideoPosition(videoStartPositionRef.current);
-    setVideoDuration(0);
-    setVideoPlaying(false);
+    videoPositionRef.current = videoStartPositionRef.current;
+    videoDurationRef.current = 0;
     setVideoBuffering(true);
     setVideoAutoplayBlocked(false);
+    // Audio keeps playing untouched; only the visual changes.
     setVideoMode(true);
-  }, [videoId, track?.id, videoMatchTrackId, playbackPosition, isPlaying, isBuffering, togglePlayback]);
-  const switchToAudio = useCallback(async () => {
-    const resumeAudio = videoPlaying || ((videoBuffering || videoAutoplayBlocked) && wasAudioPlayingRef.current);
-    const position = Number.isFinite(videoPosition) ? Math.max(0, videoPosition) : videoStartPositionRef.current;
+  }, [videoId, track, videoMatchTrackId, playbackPosition]);
+  const exitVideoMode = useCallback(() => {
+    videoPlayerRef.current?.pause();
     setVideoMode(false);
-    setVideoPlaying(false);
     setVideoBuffering(false);
     setVideoAutoplayBlocked(false);
-    await seekTo(position);
-    if (resumeAudio) togglePlayback();
-  }, [videoPlaying, videoBuffering, videoAutoplayBlocked, videoPosition, seekTo, togglePlayback]);
-  const recoverAudioFromVideoError = useCallback(async () => {
-    const resumeAudio = wasAudioPlayingRef.current;
-    const position = Number.isFinite(videoPosition) ? Math.max(0, videoPosition) : videoStartPositionRef.current;
-    setVideoMode(false);
-    setVideoPlaying(false);
-    setVideoBuffering(false);
-    setVideoAutoplayBlocked(false);
-    await seekTo(position);
-    if (resumeAudio) togglePlayback();
-  }, [videoPosition, seekTo, togglePlayback]);
+  }, []);
+  const switchToAudio = exitVideoMode;
   const handleVideoReady = useCallback(() => setVideoBuffering(false), []);
   const handleVideoAutoplayBlocked = useCallback(() => {
     setVideoAutoplayBlocked(true);
     setVideoBuffering(false);
   }, []);
   const handleVideoProgress = useCallback((position: number, videoLength: number) => {
-    setVideoPosition(position);
-    if (videoLength > 0) setVideoDuration(videoLength);
-  }, []);
-  const handleVideoStateChange = useCallback((state: number) => {
-    setVideoPlaying(state === 1);
-    setVideoBuffering(state === 3);
-    if (state === 0) {
-      if (repeatMode === "one" || (repeatMode === "all" && queue.length <= 1)) {
-        setVideoPosition(0);
-        videoPlayerRef.current?.seekTo(0);
-        videoPlayerRef.current?.play();
+    if (!Number.isFinite(position)) return;
+    videoPositionRef.current = Math.max(0, position);
+    if (Number.isFinite(videoLength) && videoLength > 0) videoDurationRef.current = videoLength;
+    // Drift correction only, throttled, and never via setState: re-rendering
+    // the whole blurred screen twice a second was a jank/memory hazard.
+    const audioPosition = playbackPositionRef.current;
+    const now = Date.now();
+    if (
+      isPlayingRef.current &&
+      Math.abs(videoPositionRef.current - audioPosition) > 2.5 &&
+      now - lastDriftCorrectionRef.current > 4000
+    ) {
+      lastDriftCorrectionRef.current = now;
+      if (videoDurationRef.current > 0 && audioPosition >= videoDurationRef.current) {
+        videoPlayerRef.current?.pause();
       } else {
-        void playNext();
+        videoPlayerRef.current?.seekTo(Math.max(0, audioPosition));
       }
     }
-  }, [playNext, repeatMode, queue.length]);
+  }, []);
+  const handleVideoStateChange = useCallback((state: number) => {
+    setVideoBuffering(state === 3);
+    // Video ended (shorter than the song): back to artwork, audio continues.
+    if (state === 0) exitVideoMode();
+  }, [exitVideoMode]);
   const handleNextTrack = useCallback(() => {
-    if (videoMode) {
-      videoPlayerRef.current?.pause();
-      setVideoMode(false);
-    }
+    exitVideoMode();
     void playNext();
-  }, [videoMode, playNext]);
+  }, [exitVideoMode, playNext]);
   const handlePreviousTrack = useCallback(() => {
-    if (videoMode) {
-      videoPlayerRef.current?.pause();
-      setVideoMode(false);
-    }
+    exitVideoMode();
     void playPrevious();
-  }, [videoMode, playPrevious]);
+  }, [exitVideoMode, playPrevious]);
   const handleVideoError = useCallback((code: number) => {
-    Alert.alert("Music video unavailable", "YouTube could not play this video (error " + code + "). Returning to audio playback.");
-    void recoverAudioFromVideoError();
-  }, [recoverAudioFromVideoError]);
+    // Audio never stopped, so recovery is just leaving video mode.
+    exitVideoMode();
+    setVideoId(null);
+    setVideoMatchTrackId(null);
+    Alert.alert("Music video unavailable", "YouTube could not play this video (error " + code + "). Audio keeps playing.");
+  }, [exitVideoMode]);
   const { progressRef, progressPanResponder, onProgressLayout } = useNowPlayingSeeking(displayDuration, handleSeek);
   // Mochy-inspired player gestures: swipe the artwork to change tracks and
   // swipe down to dismiss. Keep taps and the transport controls untouched.
@@ -329,8 +326,8 @@ export default function NowPlayingScreen() {
     <SafeAreaView style={styles.safe} edges={["bottom"]}>
       {/* Blurred artwork wash anchored to the physical top edge. The sharp
           artwork card floats over it below the header. */}
-      {previousArtwork ? <Image source={{ uri: previousArtwork }} resizeMode="cover" blurRadius={80} style={styles.ambientArtwork} /> : null}
-      {track.artwork && !artworkFailed ? <Animated.Image source={{ uri: track.artwork }} resizeMode="cover" blurRadius={80} style={[styles.ambientArtwork, { opacity: artworkCrossfade }]} /> : null}
+      {!videoMode && previousArtwork ? <Image source={{ uri: previousArtwork }} resizeMode="cover" blurRadius={80} style={styles.ambientArtwork} /> : null}
+      {!videoMode && track.artwork && !artworkFailed ? <Animated.Image source={{ uri: track.artwork }} resizeMode="cover" blurRadius={80} style={[styles.ambientArtwork, { opacity: artworkCrossfade }]} /> : null}
       <View pointerEvents="none" style={styles.ambientScrim}>
         {AMBIENT_SCRIM_BANDS.map((opacity, index) => (
           <View key={index} style={{ flex: 1, backgroundColor: `rgba(0,0,0,${opacity})` }} />
@@ -351,8 +348,8 @@ export default function NowPlayingScreen() {
           <View pointerEvents="none" style={[styles.artworkGlow, { borderRadius: videoMode ? 12 : playerStyle === "vinyl" ? 999 : 12 }]} />
           <Animated.View {...(!videoMode ? artworkGesture.panHandlers : {})} accessibilityRole={videoMode ? undefined : "image"} accessibilityLabel={videoMode ? `${track.title} music video` : `${track.title} artwork. Swipe left or right to change tracks, swipe down to close, or hold to change player style.`} style={[styles.artworkShadow, { borderRadius: videoMode ? 12 : playerStyle === "vinyl" ? 999 : 12, transform: [{ translateY: artworkTranslateY }, { scale: artworkTransformScale }, { rotate: !videoMode && playerStyle === "vinyl" ? vinylRotate : "0deg" }] }]}>
           <View style={[styles.artFrame, { borderRadius: videoMode ? 12 : playerStyle === "vinyl" ? 999 : 12 }]}>
-          {videoMode && videoId && videoMatchTrackId === track.id ? (
-            <YouTubeMusicVideoPlayer ref={videoPlayerRef} videoId={videoId} startAt={videoStartPositionRef.current} autoPlay={wasAudioPlayingRef.current} onReady={handleVideoReady} onProgress={handleVideoProgress} onStateChange={handleVideoStateChange} onError={handleVideoError} onAutoplayBlocked={handleVideoAutoplayBlocked} />
+          {videoMode && hasMusicVideo(videoId, videoMatchTrackId, track) && videoId ? (
+            <YouTubeMusicVideoPlayer ref={videoPlayerRef} videoId={videoId} startAt={videoStartPositionRef.current} autoPlay={isPlaying} onReady={handleVideoReady} onProgress={handleVideoProgress} onStateChange={handleVideoStateChange} onError={handleVideoError} onAutoplayBlocked={handleVideoAutoplayBlocked} />
           ) : (
             <Pressable onLongPress={() => setStylePickerVisible(true)} delayLongPress={420} style={StyleSheet.absoluteFill}>
               {previousArtwork ? <Image source={{ uri: previousArtwork }} resizeMethod="resize" resizeMode="cover" style={[styles.artwork, StyleSheet.absoluteFill]} /> : null}
@@ -375,8 +372,8 @@ export default function NowPlayingScreen() {
           </Pressable>
         </View>
         {videoMode ? (
-          <Pressable style={styles.videoSwitchButton} onPress={() => { void switchToAudio(); }} accessibilityRole="button" accessibilityLabel="Switch to audio"><Ionicons name="musical-notes" size={14} color={colors.accent} /><Text style={styles.videoSwitchText}>Switch to Audio</Text></Pressable>
-        ) : videoId && videoMatchTrackId === track.id && windowWidth >= 244 && sleepTimerMinutes === null && !isBuffering ? (
+          <Pressable style={styles.videoSwitchButton} onPress={switchToAudio} accessibilityRole="button" accessibilityLabel="Switch to audio"><Ionicons name="musical-notes" size={14} color={colors.accent} /><Text style={styles.videoSwitchText}>Switch to Audio</Text></Pressable>
+        ) : hasMusicVideo(videoId, videoMatchTrackId, track) && windowWidth >= 244 ? (
           <Pressable style={styles.videoSwitchButton} onPress={switchToVideo} accessibilityRole="button" accessibilityLabel="Switch to music video"><Ionicons name="videocam-outline" size={14} color={colors.accent} /><Text style={styles.videoSwitchText}>Switch to Music Video</Text></Pressable>
         ) : null}
         <View style={styles.progressArea}>
@@ -404,7 +401,7 @@ export default function NowPlayingScreen() {
               <Text style={[styles.time, styles.timeRight]}>-{formatTime(Math.max(0, displayDuration - displayPosition))}</Text>
             </View>
         </View>
-        {displayIsBuffering ? <Text style={styles.status}>{videoMode ? "Buffering video…" : "Buffering audio…"}</Text> : videoMode && videoAutoplayBlocked ? <Text style={styles.status}>Tap play to start the video</Text> : null}
+        {displayIsBuffering ? <Text style={styles.status}>{videoMode ? "Buffering…" : "Buffering audio…"}</Text> : videoMode && videoAutoplayBlocked ? <Text style={styles.status}>Tap play to start the video</Text> : null}
         {playbackError ? <Text style={styles.error}>{playbackError}</Text> : null}
         <View style={styles.controls}>
           <Pressable style={styles.skipButton} onPress={handlePreviousTrack} accessibilityRole="button" accessibilityLabel="Previous track"><Ionicons name="play-back" size={38} color={colors.text} /></Pressable>
