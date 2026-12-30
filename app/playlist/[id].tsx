@@ -5,10 +5,11 @@ import { useMemo, useState } from "react";
 import * as DocumentPicker from "expo-document-picker";
 import * as FileSystem from "expo-file-system/legacy";
 import { useQuery } from "@tanstack/react-query";
-import { Alert, FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { Alert, FlatList, Image, Modal, Pressable, Share, StyleSheet, Text, TextInput, View } from "react-native";
+import { BlurView } from "expo-blur";
+import { LinearGradient } from "expo-linear-gradient";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { TrackRow } from "../../components/TrackRow";
-import { BackButton } from "../../components/BackButton";
 import { goBackOr } from "../../components/navigation";
 import { PlaylistRecommendations } from "../../components/PlaylistRecommendations";
 import { Artwork } from "../../components/Artwork";
@@ -20,9 +21,19 @@ import { useTheme } from "../../theme/useTheme";
 import type { MusicTrack } from "../../types/music";
 import { resolveManagedUri, safeFileExtension, toRelativeManagedPath } from "../../services/localStorage";
 
+/** "#RGB"/"#RRGGBB" + alpha -> rgba() string, for multi-stop gradient fades. */
+function hexToRgba(hex: string, alpha: number): string {
+  const match = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(hex.trim());
+  if (!match) return hex;
+  const digits = match[1].length === 3 ? match[1].split("").map((digit) => digit + digit).join("") : match[1];
+  const value = parseInt(digits, 16);
+  return `rgba(${(value >> 16) & 255},${(value >> 8) & 255},${value & 255},${alpha})`;
+}
+
 export default function PlaylistScreen() {
-  const { colors } = useTheme();
-  const styles = useMemo(() => makeStyles(colors), [colors]);
+  const { colors, isDark, blurTint } = useTheme();
+  const insets = useSafeAreaInsets();
+  const styles = useMemo(() => makeStyles(colors, isDark), [colors, isDark]);
   const params = useLocalSearchParams<{ id: string; title?: string; artwork?: string }>();
   const id = String(params.id ?? "");
   const localPlaylist = useLibraryStore((state) => state.playlists.find((playlist) => playlist.id === id));
@@ -170,6 +181,46 @@ export default function PlaylistScreen() {
     ]);
   };
 
+  const playlistTitle = localPlaylist?.name ?? remoteTitle;
+  // Same cover the hero shows; local covers may be relative managed paths,
+  // which the blurred backdrop Image (unlike <Artwork>) cannot resolve itself.
+  const artworkUri = localPlaylist ? (localPlaylist.coverUri || localPlaylist.tracks[0]?.artwork || "") : remoteArtwork;
+  const backdropUri = artworkUri && toRelativeManagedPath(artworkUri)
+    ? resolveManagedUri(artworkUri, FileSystem.documentDirectory) ?? ""
+    : artworkUri;
+  const createdLabel = localPlaylist && Number.isFinite(localPlaylist.createdAt)
+    ? new Date(localPlaylist.createdAt).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })
+    : "";
+
+  const sharePlaylist = () => {
+    const count = (localPlaylist?.tracks ?? remoteTracks).length;
+    void Share.share({
+      title: playlistTitle,
+      message: `${playlistTitle} — ${localPlaylist ? "Your Playlist" : "Playlist"} on LumaMusic${count > 0 ? ` · ${count} ${count === 1 ? "song" : "songs"}` : ""}`
+    }).catch(() => undefined);
+  };
+
+  const openPlaylistMenu = () => {
+    if (localPlaylist) {
+      Alert.alert(playlistTitle, undefined, [
+        { text: "Share playlist", onPress: sharePlaylist },
+        { text: "Edit playlist", onPress: openEdit },
+        { text: "Delete playlist", style: "destructive", onPress: confirmDelete },
+        { text: "Cancel", style: "cancel" }
+      ]);
+    } else {
+      Alert.alert(playlistTitle, undefined, [
+        { text: "Share playlist", onPress: sharePlaylist },
+        ...(savedCopy
+          ? [{ text: "In Library" }]
+          : remoteTracks.length > 0
+            ? [{ text: "Add to Library", onPress: saveToLibrary }]
+            : []),
+        { text: "Cancel", style: "cancel" as const }
+      ]);
+    }
+  };
+
   const tracks: MusicTrack[] = localPlaylist?.tracks ?? remoteTracks;
   const visibleTracks = filter.trim()
     ? tracks.filter((track) => `${track.title} ${track.artist}`.toLowerCase().includes(filter.trim().toLowerCase()))
@@ -214,59 +265,79 @@ export default function PlaylistScreen() {
 
   return (
     <PageEntrance><SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
-      <View style={styles.header}>
-        <BackButton label="Back" fallback="/(tabs)/library" />
-        {localPlaylist ? <View style={styles.headerActions}>
-          <Pressable onPress={openEdit} style={styles.headerAction} accessibilityRole="button" accessibilityLabel="Edit playlist"><Ionicons name="pencil-outline" size={18} color={colors.muted} /></Pressable>
-          <Pressable onPress={confirmDelete} style={styles.headerAction} accessibilityRole="button" accessibilityLabel="Delete playlist"><Ionicons name="trash-outline" size={18} color={colors.muted} /></Pressable>
-        </View> : null}
-      </View>
       <FlatList<MusicTrack>
         data={visibleTracks}
         keyExtractor={(track) => track.id}
-        renderItem={({ item }) => <TrackRow track={item} index={tracks.indexOf(item)} showIndex queue={tracks} playlistId={localPlaylist?.id} />}
+        renderItem={({ item }) => (
+          <View style={styles.inner}>
+            <TrackRow track={item} index={tracks.indexOf(item)} showIndex queue={tracks} playlistId={localPlaylist?.id} />
+          </View>
+        )}
         contentContainerStyle={styles.content}
         ListHeaderComponent={
           <View>
             <View style={styles.hero}>
-              {localPlaylist ? (localPlaylist.coverUri || localPlaylist.tracks[0]?.artwork ? <Artwork uri={localPlaylist.coverUri || localPlaylist.tracks[0]?.artwork} size={240} radius={12} /> : <View style={styles.artwork}><Ionicons name="musical-notes" size={72} color={colors.accent} /></View>)
-                : remoteArtwork ? <Artwork uri={remoteArtwork} size={240} radius={12} />
-                : <View style={styles.artwork}><Ionicons name="musical-notes" size={72} color={colors.accent} /></View>}
-              <Text style={styles.title}>{localPlaylist?.name ?? remoteTitle}</Text>
-              {localPlaylist?.description ? <Text style={styles.description}>{localPlaylist.description}</Text> : null}
-              <Text style={styles.copy}>
-                {loading ? "Loading tracks…"
-                  : failed ? "Couldn't load this playlist right now."
-                  : tracks.length + (tracks.length === 1 ? " song" : " songs") + (durationLabel ? " · " + durationLabel : "")}
-              </Text>
-              <View style={styles.heroActions}>
-                <Pressable onPress={playAll} disabled={tracks.length === 0} style={[styles.playButton, tracks.length === 0 && styles.disabled]} accessibilityRole="button" accessibilityLabel="Play playlist">
-                  <Ionicons name="play" size={20} color={colors.accent} /><Text style={styles.playButtonText}>Play</Text>
-                </Pressable>
-                <Pressable onPress={shufflePlay} disabled={tracks.length === 0} style={[styles.playButton, tracks.length === 0 && styles.disabled]} accessibilityRole="button" accessibilityLabel="Shuffle playlist">
-                  <Ionicons name="shuffle" size={20} color={colors.accent} /><Text style={styles.playButtonText}>Shuffle</Text>
-                </Pressable>
-              </View>
-              {!localPlaylist && tracks.length > 0 ? (
-                <Pressable onPress={saveToLibrary} disabled={Boolean(savedCopy)} style={[styles.saveButton, savedCopy && styles.disabled]} accessibilityRole="button" accessibilityLabel={savedCopy ? "Already in your library" : "Save playlist to library"} accessibilityState={{ disabled: Boolean(savedCopy), selected: Boolean(savedCopy) }}>
-                  <Ionicons name={savedCopy ? "checkmark" : "add"} size={18} color={colors.accent} /><Text style={styles.saveText}>{savedCopy ? "In Library" : "Add to Library"}</Text>
-                </Pressable>
+              {backdropUri ? (
+                <Image source={{ uri: backdropUri }} resizeMode="cover" blurRadius={60} style={styles.heroBackdrop} accessibilityIgnoresInvertColors />
               ) : null}
-              {tracks.length > 8 ? (
-                <View style={styles.filterBar}>
-                  <Ionicons name="search" size={17} color={colors.muted} />
-                  <TextInput value={filter} onChangeText={setFilter} placeholder="Search in playlist" accessibilityLabel="Search in playlist" placeholderTextColor={colors.subtle} style={styles.filterInput} returnKeyType="search" autoCorrect={false} />
-                  {filter ? <Pressable onPress={() => setFilter("")} hitSlop={10} accessibilityRole="button" accessibilityLabel="Clear playlist search"><Ionicons name="close-circle" size={18} color={colors.muted} /></Pressable> : null}
+              {/* Continuous eased fade from the tinted wash into the page
+                  background — many stops so there is no visible band/edge. */}
+              <LinearGradient
+                pointerEvents="none"
+                colors={backdropUri
+                  ? [hexToRgba(colors.background, 0.32), hexToRgba(colors.background, 0.52), hexToRgba(colors.background, 0.74), hexToRgba(colors.background, 0.9), hexToRgba(colors.background, 0.98), colors.background]
+                  : [hexToRgba(colors.accent, isDark ? 0.34 : 0.2), hexToRgba(colors.background, 0.55), hexToRgba(colors.background, 0.85), colors.background]}
+                locations={backdropUri ? [0, 0.34, 0.58, 0.78, 0.92, 1] : [0, 0.45, 0.78, 1]}
+                style={StyleSheet.absoluteFill}
+              />
+              <View style={styles.heroInner}>
+                <View style={styles.artworkShadow}>
+                  {artworkUri ? <Artwork uri={artworkUri} size={240} radius={12} />
+                    : <View style={styles.artwork}><Ionicons name="musical-notes" size={72} color={colors.accent} /></View>}
                 </View>
+                <Text style={styles.title} numberOfLines={2}>{playlistTitle}</Text>
+                <Text style={styles.curator}>{localPlaylist ? "Your Playlist" : "Playlist"}</Text>
+                <Text style={styles.copy}>
+                  {loading ? "Loading tracks…"
+                    : failed ? "Couldn't load this playlist right now."
+                    : (createdLabel ? `Created ${createdLabel} · ` : "") + tracks.length + (tracks.length === 1 ? " song" : " songs") + (durationLabel ? " · " + durationLabel : "")}
+                </Text>
+                <View style={styles.heroActions}>
+                  <Pressable onPress={shufflePlay} disabled={tracks.length === 0} hitSlop={6} style={[styles.sideAction, tracks.length === 0 && styles.disabled]} accessibilityRole="button" accessibilityLabel="Shuffle playlist" accessibilityState={{ disabled: tracks.length === 0, selected: isShuffled }}>
+                    <Ionicons name="shuffle" size={25} color={isShuffled ? colors.accent : colors.text} />
+                  </Pressable>
+                  <Pressable onPress={playAll} disabled={tracks.length === 0} style={[styles.playButton, tracks.length === 0 && styles.disabled]} accessibilityRole="button" accessibilityLabel="Play playlist" accessibilityState={{ disabled: tracks.length === 0 }}>
+                    <Ionicons name="play" size={19} color="#000000" /><Text style={styles.playButtonText}>Play</Text>
+                  </Pressable>
+                  {localPlaylist ? (
+                    <Pressable onPress={() => router.navigate("/(tabs)/search")} hitSlop={6} style={styles.sideAction} accessibilityRole="button" accessibilityLabel="Add tracks">
+                      <Ionicons name="add" size={29} color={colors.text} />
+                    </Pressable>
+                  ) : (
+                    <Pressable onPress={saveToLibrary} disabled={Boolean(savedCopy) || tracks.length === 0} hitSlop={6} style={[styles.sideAction, (Boolean(savedCopy) || tracks.length === 0) && styles.disabled]} accessibilityRole="button" accessibilityLabel={savedCopy ? "Already in your library" : "Add to Library"} accessibilityState={{ disabled: Boolean(savedCopy) || tracks.length === 0, selected: Boolean(savedCopy) }}>
+                      <Ionicons name={savedCopy ? "checkmark" : "add"} size={29} color={savedCopy ? colors.accent : colors.text} />
+                    </Pressable>
+                  )}
+                </View>
+                {localPlaylist?.description ? <Text style={styles.description}>{localPlaylist.description}</Text> : null}
+                {tracks.length > 8 ? (
+                  <View style={styles.filterBar}>
+                    <Ionicons name="search" size={17} color={colors.muted} />
+                    <TextInput value={filter} onChangeText={setFilter} placeholder="Search in playlist" accessibilityLabel="Search in playlist" placeholderTextColor={colors.subtle} style={styles.filterInput} returnKeyType="search" autoCorrect={false} />
+                    {filter ? <Pressable onPress={() => setFilter("")} hitSlop={10} accessibilityRole="button" accessibilityLabel="Clear playlist search"><Ionicons name="close-circle" size={18} color={colors.muted} /></Pressable> : null}
+                  </View>
+                ) : null}
+              </View>
+            </View>
+            <View style={styles.inner}>
+              {localPlaylist ? <PlaylistRecommendations playlist={localPlaylist} /> : null}
+              {!localPlaylist && loading ? null : !localPlaylist && failed ? null : tracks.length > 0 ? (
+                <View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Tracks</Text><Text style={styles.count}>{filtering ? `${visibleTracks.length} of ${tracks.length}` : tracks.length}</Text></View>
               ) : null}
             </View>
-            {localPlaylist ? <PlaylistRecommendations playlist={localPlaylist} /> : null}
-            {!localPlaylist && loading ? null : !localPlaylist && failed ? null : tracks.length > 0 ? (
-              <View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Tracks</Text><Text style={styles.count}>{filtering ? `${visibleTracks.length} of ${tracks.length}` : tracks.length}</Text></View>
-            ) : null}
           </View>
         }
-        ListEmptyComponent={emptyContent}
+        ListEmptyComponent={<View style={styles.inner}>{emptyContent}</View>}
         initialNumToRender={8}
         maxToRenderPerBatch={8}
         updateCellsBatchingPeriod={50}
@@ -274,6 +345,23 @@ export default function PlaylistScreen() {
         removeClippedSubviews
         showsVerticalScrollIndicator={false}
       />
+      {/* Floating glass toolbar over the hero wash; stays put while scrolling. */}
+      <View pointerEvents="box-none" style={[styles.topBar, { top: insets.top + 8 }]}>
+        <Pressable onPress={() => goBackOr("/(tabs)/library")} hitSlop={6} style={styles.glassButton} accessibilityRole="button" accessibilityLabel="Go back">
+          <BlurView pointerEvents="none" intensity={45} tint={blurTint} style={StyleSheet.absoluteFill} />
+          <Ionicons name="chevron-back" size={22} color={colors.text} />
+        </Pressable>
+        <View style={styles.topBarActions}>
+          <Pressable onPress={sharePlaylist} hitSlop={6} style={styles.glassButton} accessibilityRole="button" accessibilityLabel="Share playlist">
+            <BlurView pointerEvents="none" intensity={45} tint={blurTint} style={StyleSheet.absoluteFill} />
+            <Ionicons name="share-outline" size={20} color={colors.text} />
+          </Pressable>
+          <Pressable onPress={openPlaylistMenu} hitSlop={6} style={styles.glassButton} accessibilityRole="button" accessibilityLabel="Playlist options">
+            <BlurView pointerEvents="none" intensity={45} tint={blurTint} style={StyleSheet.absoluteFill} />
+            <Ionicons name="ellipsis-horizontal" size={20} color={colors.text} />
+          </Pressable>
+        </View>
+      </View>
       <Modal visible={renameVisible} transparent animationType="fade" onRequestClose={cancelEdit}>
         <View style={styles.modalBackdrop}>
           <Pressable style={StyleSheet.absoluteFill} onPress={cancelEdit} accessibilityRole="button" accessibilityLabel="Close edit playlist" />
@@ -300,13 +388,16 @@ export default function PlaylistScreen() {
   );
 }
 
-const makeStyles = (colors: ReturnType<typeof useTheme>["colors"]) => StyleSheet.create({
+const makeStyles = (colors: ReturnType<typeof useTheme>["colors"], isDark: boolean) => StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
-  header: { minHeight: 52, paddingHorizontal: 20, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  back: { flexDirection: "row", alignItems: "center", gap: 5, paddingVertical: 10 },
-  backText: { color: colors.accent, fontSize: 17 },
-  headerActions: { flexDirection: "row", alignItems: "center", gap: 3 },
-  headerAction: { width: 38, height: 38, alignItems: "center", justifyContent: "center" },
+  topBar: { position: "absolute", left: 20, right: 20, flexDirection: "row", alignItems: "center", justifyContent: "space-between", zIndex: 10 },
+  topBarActions: { flexDirection: "row", alignItems: "center", gap: 10 },
+  glassButton: {
+    width: 40, height: 40, borderRadius: 20, overflow: "hidden", alignItems: "center", justifyContent: "center",
+    backgroundColor: isDark ? "rgba(28,28,30,0.45)" : "rgba(255,255,255,0.45)",
+    borderWidth: StyleSheet.hairlineWidth, borderColor: isDark ? "rgba(255,255,255,0.22)" : "rgba(0,0,0,0.10)",
+    shadowColor: "#000000", shadowOpacity: isDark ? 0.35 : 0.14, shadowRadius: 10, shadowOffset: { width: 0, height: 3 }, elevation: 4
+  },
   modalBackdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.76)", justifyContent: "center", padding: 22 },
   modalCard: { backgroundColor: colors.surfaceElevated, borderRadius: 20, borderWidth: 1, borderColor: colors.border, padding: 18 },
   modalTitle: { color: colors.text, fontSize: 22, fontWeight: "700", letterSpacing: -0.3 },
@@ -324,19 +415,29 @@ const makeStyles = (colors: ReturnType<typeof useTheme>["colors"]) => StyleSheet
   modalCancelText: { color: colors.muted, fontSize: 11, fontWeight: "700" },
   modalSave: { paddingHorizontal: 16, paddingVertical: 10, borderRadius: 11, backgroundColor: colors.accent },
   modalSaveText: { color: colors.onAccent, fontSize: 11, fontWeight: "800" },
-  content: { paddingHorizontal: 20, paddingBottom: 110 },
-  hero: { alignItems: "center", paddingTop: 12, marginBottom: 22 },
-  heroActions: { flexDirection: "row", alignSelf: "stretch", gap: 12, marginTop: 18 },
-  playButton: { flex: 1, height: 46, borderRadius: 12, backgroundColor: colors.surface, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7 },
-  playButtonText: { color: colors.accent, fontSize: 17, fontWeight: "600" },
-  saveButton: { flexDirection: "row", alignItems: "center", gap: 4, marginTop: 16, paddingVertical: 6 },
-  saveText: { color: colors.accent, fontSize: 15, fontWeight: "500" },
+  // Full-bleed list: the hero wash spans the screen width and every section
+  // below it re-applies the 20pt screen padding via `inner`/`heroInner`.
+  content: { paddingHorizontal: 0, paddingBottom: 110 },
+  inner: { paddingHorizontal: 20 },
+  hero: { position: "relative", overflow: "hidden", marginBottom: 20 },
+  heroBackdrop: { ...StyleSheet.absoluteFill, opacity: isDark ? 0.62 : 0.5, transform: [{ scale: 1.25 }] },
+  heroInner: { alignItems: "center", paddingHorizontal: 20, paddingTop: 64, paddingBottom: 22 },
+  artworkShadow: { borderRadius: 12, shadowColor: "#000000", shadowOpacity: isDark ? 0.55 : 0.28, shadowRadius: 24, shadowOffset: { width: 0, height: 12 }, elevation: 10 },
+  heroActions: { flexDirection: "row", alignSelf: "stretch", alignItems: "center", gap: 14, marginTop: 20 },
+  sideAction: { width: 48, height: 52, alignItems: "center", justifyContent: "center" },
+  playButton: {
+    flex: 1, height: 52, borderRadius: 26, backgroundColor: "#FFFFFF", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7,
+    borderWidth: isDark ? 0 : StyleSheet.hairlineWidth, borderColor: "rgba(60,60,67,0.18)",
+    shadowColor: "#000000", shadowOpacity: isDark ? 0.3 : 0.16, shadowRadius: 14, shadowOffset: { width: 0, height: 5 }, elevation: 5
+  },
+  playButtonText: { color: "#000000", fontSize: 17, fontWeight: "600" },
   filterBar: { alignSelf: "stretch", minHeight: 44, borderRadius: 12, backgroundColor: colors.surface, flexDirection: "row", alignItems: "center", paddingHorizontal: 12, gap: 8, marginTop: 16 },
   filterInput: { flex: 1, color: colors.text, fontSize: 17, paddingVertical: 10 },
   artwork: { width: 240, height: 240, borderRadius: 12, backgroundColor: colors.surface, alignItems: "center", justifyContent: "center" },
-  title: { color: colors.text, fontSize: 22, fontWeight: "700", letterSpacing: -0.3, textAlign: "center", marginTop: 18 },
-  description: { color: colors.muted, fontSize: 15, lineHeight: 20, textAlign: "center", marginTop: 6, maxWidth: 320 },
-  copy: { color: colors.muted, fontSize: 15, lineHeight: 20, textAlign: "center", marginTop: 4 },
+  title: { color: colors.text, fontSize: 26, lineHeight: 31, fontWeight: "700", letterSpacing: -0.4, textAlign: "center", marginTop: 22 },
+  curator: { color: colors.accent, fontSize: 17, lineHeight: 22, fontWeight: "600", textAlign: "center", marginTop: 4 },
+  description: { color: colors.muted, fontSize: 15, lineHeight: 20, textAlign: "left", alignSelf: "stretch", marginTop: 16 },
+  copy: { color: colors.muted, fontSize: 14, lineHeight: 19, textAlign: "center", marginTop: 3 },
   primaryButton: { minHeight: 43, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, backgroundColor: colors.accent, paddingHorizontal: 19, borderRadius: 13, marginTop: 17 },
   disabled: { opacity: 0.4 },
   primaryText: { color: colors.onAccent, fontWeight: "800", fontSize: 11 },
