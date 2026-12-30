@@ -44,16 +44,28 @@ function applyReleaseSigning(gradle) {
 
   // Point the release build type at the release config when credentials are
   // present, at debug only for explicit test APKs, and fail otherwise.
-  const releaseSigningLine = /signingConfig\s+signingConfigs\.debug/;
-  if (!releaseSigningLine.test(gradle)) {
+  // The generated template also has `signingConfig signingConfigs.debug` in
+  // the *debug* build type, which comes first — replacing the first match
+  // would rewire debug and leave release debug-signed. Locate the release
+  // build type explicitly and rewrite only its signing line. The ternary
+  // must be parenthesised as the method argument, otherwise Groovy parses
+  // it as a ternary on the signingConfig(...) call itself.
+  const buildTypesMatch = /buildTypes\s*\{/.exec(gradle);
+  const releaseBuildType = buildTypesMatch
+    ? /\brelease\s*\{/.exec(gradle.slice(buildTypesMatch.index))
+    : null;
+  if (!buildTypesMatch || !releaseBuildType) {
+    throw new Error("withLumaReleaseSigning: no release build type in android/app/build.gradle");
+  }
+  const releaseStart = buildTypesMatch.index + releaseBuildType.index;
+  const releaseSigningLine = /signingConfig\s+signingConfigs\.debug/.exec(gradle.slice(releaseStart));
+  if (!releaseSigningLine) {
     throw new Error("withLumaReleaseSigning: release build type does not use signingConfigs.debug as expected");
   }
-  gradle = gradle.replace(
-    releaseSigningLine,
-    `signingConfig (System.getenv("LUMA_UPLOAD_STORE_FILE") || project.hasProperty("LUMA_UPLOAD_STORE_FILE"))
-                ? signingConfigs.release
-                : signingConfigs.debug`
-  );
+  const lineStart = releaseStart + releaseSigningLine.index;
+  gradle = gradle.slice(0, lineStart) +
+    `signingConfig ((System.getenv("LUMA_UPLOAD_STORE_FILE") || project.hasProperty("LUMA_UPLOAD_STORE_FILE")) ? signingConfigs.release : signingConfigs.debug)` +
+    gradle.slice(lineStart + releaseSigningLine[0].length);
 
   // Fail release packaging (not debug compiles) when unsigned-by-us.
   gradle += `
