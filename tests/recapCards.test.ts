@@ -23,3 +23,16 @@ test("longest streak handles gaps and dupes", () => {
   assert.equal(longestStreak(["2026-12-01", "2026-12-02", "2026-12-02", "2026-12-04", "2026-12-05", "2026-12-06"]), 3);
   assert.equal(longestStreak([]), 0);
 });
+
+test("top artist card carries artwork and each card has a distinct palette", () => {
+  const cards = buildRecapCards({
+    periodLabel: "2026", seconds: 7200, plays: 40, songs: 12, artists: 5, albums: 4,
+    activeDays: 9, longestStreak: 3,
+    topTrack: { title: "Luxury", artist: "Cheema Y", artwork: "https://img/song.jpg", seconds: 900, plays: 6 },
+    topArtist: { name: "Cheema Y", seconds: 3725, artwork: "https://img/artist.jpg" }
+  });
+  const artist = cards.find((card) => card.id === "top-artist");
+  assert.equal(artist?.artwork, "https://img/artist.jpg");
+  const palettes = new Set(cards.map((card) => card.palette.join(",")));
+  assert.equal(palettes.size, cards.length, "every card palette is distinct");
+});

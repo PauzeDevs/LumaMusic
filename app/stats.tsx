@@ -81,8 +81,10 @@ export default function ListeningStatsScreen() {
     const topAlbumEntry = [...albumSeconds.entries()].sort((a, b) => b[1] - a[1])[0];
     return { seconds, plays, tracks: topTracks, artists: artists.size, albums: albums.size, genres: topGenres, timeline, days: selectedDays.length,
       activeDayKeys: selectedDays.filter(([, day]) => day.seconds > 0).map(([key]) => key),
-      topArtist: topArtistEntry ? { name: topArtistEntry[0], seconds: topArtistEntry[1] } : undefined,
-      topAlbum: topAlbumEntry ? { name: topAlbumEntry[0], seconds: topAlbumEntry[1] } : undefined,
+      // Artist/album photo: artwork of the most-played track by that
+      // artist / from that album, from recorded listening data.
+      topArtist: topArtistEntry ? { name: topArtistEntry[0], seconds: topArtistEntry[1], artwork: topTracks.find((track) => track.artist === topArtistEntry[0] && track.artwork)?.artwork } : undefined,
+      topAlbum: topAlbumEntry ? { name: topAlbumEntry[0], seconds: topAlbumEntry[1], artwork: topTracks.find((track) => track.album === topAlbumEntry[0] && track.artwork)?.artwork } : undefined,
       peakDay: (() => { const peak = selectedDays.filter(([, day]) => day.seconds > 0).sort((a, b) => b[1].seconds - a[1].seconds)[0];
         if (!peak) return undefined; const d = dateParts(peak[0]);
         return { label: `${d.day} ${MONTHS[d.month]}`, minutes: Math.max(1, Math.round(peak[1].seconds / 60)) }; })() };
@@ -213,7 +215,7 @@ export default function ListeningStatsScreen() {
       <Modal visible={storyOpen && Boolean(storyCard)} animationType="fade" onRequestClose={() => setStoryOpen(false)}>
         <View style={styles.storyRoot}>
           <ViewShot ref={storyCardRef} options={{ format: "png", quality: 1 }} style={[styles.storyCard, { width: Math.min(windowWidth - 32, 400) }]}>
-            <LinearGradient colors={storyCard?.id === "minutes" ? ["#FF5A3C", "#FF4B33", "#E83A26"] : ["#FA2D48", "#7A1030", "#12060B"]} locations={[0, 0.55, 1]} style={StyleSheet.absoluteFill} />
+            <LinearGradient colors={storyCard?.palette ?? ["#FA2D48", "#7A1030", "#12060B"]} locations={[0, 0.55, 1]} style={StyleSheet.absoluteFill} />
             <View style={styles.storyBlobA} /><View style={styles.storyBlobB} />
             {storyCard?.artwork ? <Image source={{ uri: storyCard.artwork }} style={styles.storyArtwork} /> : <View style={styles.storyArtworkFallback}><Ionicons name="musical-notes" size={54} color="#FFFFFF" /></View>}
             <View style={styles.storyChip}><Text style={styles.storyEyebrow}>{storyCard?.eyebrow}</Text></View>
