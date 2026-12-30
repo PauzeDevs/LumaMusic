@@ -1,15 +1,18 @@
 import { Ionicons } from "@react-native-vector-icons/ionicons/static";
+import { BackButton } from "../components/BackButton";
 import { router } from "expo-router";
 import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { usePreferencesStore, type AccentTheme, type AppearanceMode, type MotionStyle, type PlayerStyle, type SurfaceStyle } from "../store/preferences";
 import { useTheme } from "../theme/useTheme";
+import { darkAccents, lightAccents } from "../theme/colors";
+import { useMemo } from "react";
 
-const accents: { id: AccentTheme; label: string; color: string }[] = [
-  { id: "red", label: "Velvet", color: "#FA2D48" }, { id: "violet", label: "Amethyst", color: "#B69BFF" },
-  { id: "blue", label: "Ocean", color: "#72B7F4" }, { id: "green", label: "Emerald", color: "#35B88A" },
-  { id: "amber", label: "Amber", color: "#E7A84B" }, { id: "rose", label: "Rose", color: "#F080A8" },
-  { id: "arctic", label: "Arctic", color: "#8BD9E8" }, { id: "mono", label: "Mono", color: "#D5D5D5" }
+const accents: { id: AccentTheme; label: string }[] = [
+  { id: "red", label: "Velvet" }, { id: "violet", label: "Amethyst" },
+  { id: "blue", label: "Ocean" }, { id: "green", label: "Emerald" },
+  { id: "amber", label: "Amber" }, { id: "rose", label: "Rose" },
+  { id: "arctic", label: "Arctic" }, { id: "mono", label: "Mono" }
 ];
 const appearanceModes: { id: AppearanceMode; label: string; detail: string; icon: string }[] = [
   { id: "system", label: "System", detail: "Follow your device appearance", icon: "phone-portrait-outline" },
@@ -38,17 +41,17 @@ export default function AppearanceScreen() {
   const setPlayerStyle = usePreferencesStore((s) => s.setPlayerStyle);
   const setSurfaceStyle = usePreferencesStore((s) => s.setSurfaceStyle);
   const setAnimationIntensity = usePreferencesStore((s) => s.setAnimationIntensity);
-  const styles = makeStyles(colors, isDark);
+  const styles = useMemo(() => makeStyles(colors, isDark), [colors, isDark]);
 
   return <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
     <View style={styles.header}>
-      <Pressable onPress={() => router.back()} style={styles.back} accessibilityRole="button" accessibilityLabel="Go back"><Ionicons name="chevron-back" size={24} color={colors.accent} /><Text style={styles.backText}>Profile</Text></Pressable>
+      <BackButton label="Back" fallback="/(tabs)/profile" />
       <Text style={styles.title}>Appearance</Text>
     </View>
     <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
       <Text style={styles.copy}>Choose how LumaMusic looks. System follows your phone setting.</Text>
       <View style={[styles.panel, styles.motionPanel]}>
-        {appearanceModes.map((item, index) => <Pressable key={item.id} onPress={() => setAppearanceMode(item.id)} style={[styles.motionOption, index === appearanceModes.length - 1 && styles.last]}>
+        {appearanceModes.map((item, index) => <Pressable key={item.id} onPress={() => setAppearanceMode(item.id)} style={[styles.motionOption, index === appearanceModes.length - 1 && styles.last]} accessibilityRole="radio" accessibilityLabel={item.label} accessibilityHint={item.detail} accessibilityState={{ selected: appearanceMode === item.id }}>
           <View style={styles.modeIcon}><Ionicons name={item.icon as never} size={18} color={colors.accent} /></View>
           <View style={{ flex: 1 }}><Text style={styles.optionText}>{item.label}</Text><Text style={styles.optionDetail}>{item.detail}</Text></View>
           <Ionicons name={appearanceMode === item.id ? "radio-button-on" : "radio-button-off"} size={19} color={appearanceMode === item.id ? colors.accent : colors.subtle} />
@@ -57,15 +60,15 @@ export default function AppearanceScreen() {
       <Text style={styles.heading}>Choose your accent</Text>
       <Text style={styles.copy}>A little colour, without changing the character of the interface.</Text>
       <View style={[styles.panel, styles.accentGrid]}>
-        {accents.map((item) => <Pressable key={item.id} onPress={() => setAccentTheme(item.id)} style={[styles.accentOption, accentTheme === item.id && styles.selected]}>
-          <View style={[styles.swatch, { backgroundColor: item.color }]} /><Text style={styles.optionText}>{item.label}</Text>
-          {accentTheme === item.id ? <Ionicons name="checkmark-circle" size={17} color={item.color} /> : null}
+        {accents.map((item) => <Pressable key={item.id} onPress={() => setAccentTheme(item.id)} style={[styles.accentOption, accentTheme === item.id && styles.selected]} accessibilityRole="radio" accessibilityLabel={`${item.label} accent`} accessibilityState={{ selected: accentTheme === item.id }}>
+          <View style={[styles.swatch, { backgroundColor: isDark ? darkAccents[item.id] : lightAccents[item.id] }]} /><Text style={styles.optionText}>{item.label}</Text>
+          {accentTheme === item.id ? <Ionicons name="checkmark-circle" size={17} color={colors.accent} /> : null}
         </Pressable>)}
       </View>
       <Text style={styles.heading}>Motion & animation</Text>
       <Text style={styles.copy}>Tune how LumaMusic moves.</Text>
       <View style={[styles.panel, styles.motionPanel]}>
-        {motions.map((item, index) => <Pressable key={item.id} onPress={() => setMotionStyle(item.id)} style={[styles.motionOption, index === motions.length - 1 && styles.last]}>
+        {motions.map((item, index) => <Pressable key={item.id} onPress={() => setMotionStyle(item.id)} style={[styles.motionOption, index === motions.length - 1 && styles.last]} accessibilityRole="radio" accessibilityLabel={item.label} accessibilityHint={item.detail} accessibilityState={{ selected: motionStyle === item.id }}>
           <View style={{ flex: 1 }}><Text style={styles.optionText}>{item.label}</Text><Text style={styles.optionDetail}>{item.detail}</Text></View>
           <Ionicons name={motionStyle === item.id ? "radio-button-on" : "radio-button-off"} size={19} color={motionStyle === item.id ? colors.accent : colors.subtle} />
         </Pressable>)}
@@ -74,15 +77,15 @@ export default function AppearanceScreen() {
       <Text style={styles.heading}>Player design</Text>
       <Text style={styles.copy}>Choose the shape and personality of your Now Playing screen.</Text>
       <View style={[styles.panel, styles.motionPanel]}>
-        {([{ id: "standard", label: "Classic", detail: "Balanced artwork and controls" }, { id: "vinyl", label: "Vinyl", detail: "Round record-inspired artwork" }, { id: "poster", label: "Poster", detail: "Bold edge-to-edge artwork" }, { id: "compact", label: "Compact", detail: "Smaller artwork with more room for controls" }] as { id: PlayerStyle; label: string; detail: string }[]).map((item, index, all) => <Pressable key={item.id} onPress={() => setPlayerStyle(item.id)} style={[styles.motionOption, index === all.length - 1 && styles.last]}>
+        {([{ id: "standard", label: "Classic", detail: "Balanced artwork and controls" }, { id: "vinyl", label: "Vinyl", detail: "Round record-inspired artwork" }, { id: "poster", label: "Poster", detail: "Bold edge-to-edge artwork" }, { id: "compact", label: "Compact", detail: "Smaller artwork with more room for controls" }] as { id: PlayerStyle; label: string; detail: string }[]).map((item, index, all) => <Pressable key={item.id} onPress={() => setPlayerStyle(item.id)} style={[styles.motionOption, index === all.length - 1 && styles.last]} accessibilityRole="radio" accessibilityLabel={item.label} accessibilityHint={item.detail} accessibilityState={{ selected: playerStyle === item.id }}>
           <View style={{ flex: 1 }}><Text style={styles.optionText}>{item.label}</Text><Text style={styles.optionDetail}>{item.detail}</Text></View>
           <Ionicons name={playerStyle === item.id ? "radio-button-on" : "radio-button-off"} size={19} color={playerStyle === item.id ? colors.accent : colors.subtle} />
         </Pressable>)}
       </View>
       <Text style={styles.heading}>Surface finish</Text>
-      <Text style={styles.copy}>Keep the app dark and matte, then choose how its cards catch the light.</Text>
+      <Text style={styles.copy}>Choose how cards and surfaces catch the light.</Text>
       <View style={[styles.panel, styles.motionPanel]}>
-        {([{ id: "liquid", label: "Liquid glass", detail: "Glossy edges, depth and soft reflections" }, { id: "frosted", label: "Frosted glass", detail: "Soft blur with a quieter finish" }, { id: "clear", label: "Clear glass", detail: "More transparent floating surfaces" }, { id: "matte", label: "Dark matte", detail: "Minimal reflection and solid surfaces" }] as { id: SurfaceStyle; label: string; detail: string }[]).map((item, index, all) => <Pressable key={item.id} onPress={() => setSurfaceStyle(item.id)} style={[styles.motionOption, index === all.length - 1 && styles.last]}>
+        {([{ id: "liquid", label: "Liquid glass", detail: "Glossy edges, depth and soft reflections" }, { id: "frosted", label: "Frosted glass", detail: "Soft blur with a quieter finish" }, { id: "clear", label: "Clear glass", detail: "More transparent floating surfaces" }, { id: "matte", label: "Matte", detail: "Minimal reflection and solid surfaces" }] as { id: SurfaceStyle; label: string; detail: string }[]).map((item, index, all) => <Pressable key={item.id} onPress={() => setSurfaceStyle(item.id)} style={[styles.motionOption, index === all.length - 1 && styles.last]} accessibilityRole="radio" accessibilityLabel={item.label} accessibilityHint={item.detail} accessibilityState={{ selected: surfaceStyle === item.id }}>
           <View style={{ flex: 1 }}><Text style={styles.optionText}>{item.label}</Text><Text style={styles.optionDetail}>{item.detail}</Text></View>
           <Ionicons name={surfaceStyle === item.id ? "radio-button-on" : "radio-button-off"} size={19} color={surfaceStyle === item.id ? colors.accent : colors.subtle} />
         </Pressable>)}
@@ -91,7 +94,7 @@ export default function AppearanceScreen() {
       <Text style={styles.copy}>Set how expressive playback animations should feel.</Text>
       <View style={[styles.panel, styles.motionPanel]}>
         <View style={styles.intensityRow}>
-          {([{ value: 20, label: "Quiet" }, { value: 60, label: "Balanced" }, { value: 100, label: "Expressive" }] as const).map((item) => <Pressable key={item.value} onPress={() => setAnimationIntensity(item.value)} style={[styles.intensityOption, animationIntensity === item.value && styles.selected]}>
+          {([{ value: 20, label: "Quiet" }, { value: 60, label: "Balanced" }, { value: 100, label: "Expressive" }] as const).map((item) => <Pressable key={item.value} onPress={() => setAnimationIntensity(item.value)} style={[styles.intensityOption, animationIntensity === item.value && styles.selected]} accessibilityRole="radio" accessibilityLabel={`${item.label} animation intensity`} accessibilityState={{ selected: animationIntensity === item.value }}>
             <Text style={[styles.optionText, animationIntensity === item.value && { color: colors.accent }]}>{item.label}</Text>
           </Pressable>)}
         </View>
@@ -99,7 +102,7 @@ export default function AppearanceScreen() {
       <Text style={styles.heading}>Listening layout</Text>
       <View style={[styles.panel, styles.switchRow]}>
         <View style={{ flex: 1 }}><Text style={styles.optionText}>Compact track rows</Text><Text style={styles.optionDetail}>Fit more music on screen with tighter spacing.</Text></View>
-        <Switch value={compactRows} onValueChange={setCompactRows} trackColor={{ false: isDark ? "#343840" : "#D1D1D6", true: colors.accentStrong }} thumbColor="#FFFFFF" />
+        <Switch value={compactRows} accessibilityLabel="Compact track rows" onValueChange={setCompactRows} trackColor={{ false: isDark ? "#343840" : "#D1D1D6", true: colors.accentStrong }} thumbColor="#FFFFFF" />
       </View>
       <View style={styles.note}><Ionicons name="sparkles-outline" size={16} color={colors.accent} /><Text style={styles.noteText}>Your choices are saved on this device.</Text></View>
     </ScrollView>
@@ -112,7 +115,7 @@ function makeStyles(c: ReturnType<typeof useTheme>["colors"], isDark: boolean) {
     back: { flexDirection: "row", alignItems: "center", gap: 2, alignSelf: "flex-start", paddingBottom: 6 },
     backText: { color: c.accent, fontSize: 17 },
     title: { color: c.text, fontSize: 34, lineHeight: 41, fontWeight: "700", letterSpacing: -0.5 },
-    content: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 48 }, heading: { color: c.text, fontSize: 22, fontWeight: "700", letterSpacing: -0.3, marginTop: 28, marginBottom: 4 },
+    content: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 110 }, heading: { color: c.text, fontSize: 22, fontWeight: "700", letterSpacing: -0.3, marginTop: 28, marginBottom: 4 },
     copy: { color: c.muted, fontSize: 15, lineHeight: 20, marginBottom: 12 }, panel: { borderRadius: 16, backgroundColor: c.surface },
     accentGrid: { padding: 8 }, accentOption: { minHeight: 52, borderRadius: 12, paddingHorizontal: 12, flexDirection: "row", alignItems: "center", gap: 12 },
     selected: { backgroundColor: c.surfaceSoft },

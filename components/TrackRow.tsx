@@ -1,9 +1,8 @@
 import { Ionicons } from "@react-native-vector-icons/ionicons/static";
-import { memo, useEffect, useRef, useState } from "react";
-import { Alert, Animated, Easing, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { memo, useMemo, useRef, useState } from "react";
+import { Alert, Animated, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import type { MusicTrack } from "../types/music";
 import type { LocalPlaylist } from "../store/library";
-
 import type { ThemePalette } from "../theme/colors";
 import { useTheme } from "../theme/useTheme";
 import { usePreferencesStore } from "../store/preferences";
@@ -14,42 +13,31 @@ import { useAudioEngine } from "../providers/AudioPlayerProvider";
 
 type Props = { track: MusicTrack; index?: number; showIndex?: boolean; queue?: MusicTrack[]; playlistId?: string };
 
+/**
+ * Memoized row for virtualized lists. It subscribes only to booleans about
+ * itself (current / liked) instead of whole store slices, and reads the
+ * playlist list on demand when the picker opens, so unrelated library or
+ * playback changes do not re-render every row. No entrance animation: rows
+ * recycle while scrolling and re-animating them caused flicker.
+ */
 export const TrackRow = memo(function TrackRow({ track, index, showIndex = false, queue, playlistId }: Props) {
   const { colors } = useTheme();
-  const accent = colors.accent;
-  const styles = createStyles(colors);
-  const [pickerVisible, setPickerVisible] = useState(false);
+  const styles = useMemo(() => createStyles(colors), [colors]);
+  const [pickerPlaylists, setPickerPlaylists] = useState<LocalPlaylist[] | null>(null);
   const compactRows = usePreferencesStore((state) => state.compactRows);
   const motionStyle = usePreferencesStore((state) => state.motionStyle);
-  const entrance = useRef(new Animated.Value(motionStyle === "off" ? 1 : 0)).current;
   const pressScale = useRef(new Animated.Value(1)).current;
-  useEffect(() => {
-    entrance.stopAnimation();
-    if (motionStyle === "off") { entrance.setValue(1); return; }
-    entrance.setValue(0);
-    const delay = Math.min(index ?? 0, 6) * (motionStyle === "subtle" ? 22 : 38);
-    const animation = Animated.sequence([
-      Animated.delay(delay),
-      Animated.parallel([
-        Animated.timing(entrance, { toValue: 1, duration: motionStyle === "subtle" ? 230 : 360, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
-        Animated.spring(pressScale, { toValue: 1, damping: 22, stiffness: 220, useNativeDriver: true })
-      ])
-    ]);
-    animation.start();
-    return () => animation.stop();
-  }, [entrance, index, motionStyle]);
-  const animatePress = (pressed: boolean) => {
-    if (motionStyle === "off") return;
-    Animated.spring(pressScale, { toValue: pressed ? 0.985 : 1, damping: 18, stiffness: 360, useNativeDriver: true }).start();
-  };
-  const currentTrack = usePlayerStore((state) => state.currentTrack);
+  const isCurrent = usePlayerStore((state) => state.currentTrack?.id === track.id);
   const isLiked = useLibraryStore((state) => state.likedTracks.some((item) => item.id === track.id));
-  const playlists = useLibraryStore((state) => state.playlists);
   const toggleLike = useLibraryStore((state) => state.toggleLike);
   const addTrackToPlaylist = useLibraryStore((state) => state.addTrackToPlaylist);
   const removeTrackFromPlaylist = useLibraryStore((state) => state.removeTrackFromPlaylist);
   const { playTrack } = useAudioEngine();
-  const isCurrent = currentTrack?.id === track.id;
+
+  const animatePress = (pressed: boolean) => {
+    if (motionStyle === "off") return;
+    Animated.spring(pressScale, { toValue: pressed ? 0.985 : 1, damping: 18, stiffness: 360, useNativeDriver: true }).start();
+  };
 
   const handlePlay = () => {
     playTrack(track, queue ?? [track]).catch((error: unknown) => {
@@ -65,55 +53,80 @@ export const TrackRow = memo(function TrackRow({ track, index, showIndex = false
       ]);
       return;
     }
+    const playlists = useLibraryStore.getState().playlists;
     if (playlists.length === 0) {
       Alert.alert("No playlists yet", "Create a playlist in Your Library first.");
       return;
     }
-    setPickerVisible(true);
+    setPickerPlaylists(playlists);
   };
 
+  const closePicker = () => setPickerPlaylists(null);
+
   return (
-    <Animated.View style={{ opacity: entrance, transform: [{ translateY: entrance.interpolate({ inputRange: [0, 1], outputRange: [motionStyle === "subtle" ? 5 : 13, 0] }) }, { scale: pressScale }] }}>
-    <View style={[styles.row, compactRows && styles.compactRow]}>
-      {showIndex ? <Text style={[styles.index, isCurrent && { color: accent }]}>{String((index ?? 0) + 1).padStart(2, "0")}</Text> : null}
-      <Pressable onPress={handlePlay} onPressIn={() => animatePress(true)} onPressOut={() => animatePress(false)} style={styles.main}>
-        <Artwork uri={track.artwork} size={48} radius={6} />
-        <View style={styles.copy}>
-          <Text numberOfLines={1} style={[styles.title, isCurrent && styles.active]}>{track.title}</Text>
-          <Text numberOfLines={1} style={styles.artist}>{track.artist}</Text>
-        </View>
-      </Pressable>
-      <Pressable hitSlop={10} style={styles.more} onPress={handleCollectionAction} accessibilityRole="button" accessibilityLabel={playlistId ? "Remove from playlist" : "Add to playlist"}>
-        <Ionicons name={playlistId ? "remove-circle-outline" : "add-circle-outline"} size={20} color={colors.muted} />
-      </Pressable>
-      <Pressable hitSlop={10} style={styles.more} onPress={() => toggleLike(track)} accessibilityRole="button" accessibilityLabel={isLiked ? "Unlike track" : "Like track"}>
-        <Ionicons name={isLiked ? "heart" : "heart-outline"} size={19} color={isLiked ? accent : colors.muted} />
-      </Pressable>
-      <Modal visible={pickerVisible} transparent animationType="fade" onRequestClose={() => setPickerVisible(false)}>
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Add to playlist</Text>
-            <Text numberOfLines={1} style={styles.modalSubtitle}>{track.title}</Text>
-            <ScrollView style={styles.playlistOptions} keyboardShouldPersistTaps="handled">
-              {playlists.map((playlist) => (
-                <Pressable key={playlist.id} style={styles.playlistOption} onPress={() => {
-                  addTrackToPlaylist(playlist.id, track);
-                  setPickerVisible(false);
-                }}>
-                  <Ionicons name="albums-outline" size={18} color={colors.accent} />
-                  <View style={styles.playlistCopy}>
-                    <Text numberOfLines={1} style={styles.playlistName}>{playlist.name}</Text>
-                    <Text style={styles.playlistCount}>{playlist.tracks.length} tracks</Text>
-                  </View>
-                  <Ionicons name="add" size={18} color={colors.muted} />
-                </Pressable>
-              ))}
-            </ScrollView>
-            <Pressable style={styles.modalClose} onPress={() => setPickerVisible(false)}><Text style={styles.modalCloseText}>Cancel</Text></Pressable>
+    <Animated.View style={{ transform: [{ scale: pressScale }] }}>
+      <View style={[styles.row, compactRows && styles.compactRow]}>
+        {showIndex ? <Text style={[styles.index, isCurrent && { color: colors.accent }]}>{String((index ?? 0) + 1).padStart(2, "0")}</Text> : null}
+        <Pressable
+          onPress={handlePlay}
+          onPressIn={() => animatePress(true)}
+          onPressOut={() => animatePress(false)}
+          style={styles.main}
+          accessibilityRole="button"
+          accessibilityLabel={`Play ${track.title} by ${track.artist}${isCurrent ? ", currently playing" : ""}`}
+          accessibilityState={{ selected: isCurrent }}
+        >
+          <Artwork uri={track.artwork} size={48} radius={6} />
+          <View style={styles.copy}>
+            <Text numberOfLines={1} style={[styles.title, isCurrent && styles.active]}>{track.title}</Text>
+            <Text numberOfLines={1} style={styles.artist}>{track.artist}</Text>
           </View>
-        </View>
-      </Modal>
-    </View>
+        </Pressable>
+        <Pressable hitSlop={10} style={styles.more} onPress={handleCollectionAction} accessibilityRole="button" accessibilityLabel={playlistId ? `Remove ${track.title} from playlist` : `Add ${track.title} to playlist`}>
+          <Ionicons name={playlistId ? "remove-circle-outline" : "add-circle-outline"} size={20} color={colors.muted} />
+        </Pressable>
+        <Pressable hitSlop={10} style={styles.more} onPress={() => toggleLike(track)} accessibilityRole="button" accessibilityLabel={isLiked ? `Unlike ${track.title}` : `Like ${track.title}`} accessibilityState={{ selected: isLiked }}>
+          <Ionicons name={isLiked ? "heart" : "heart-outline"} size={19} color={isLiked ? colors.accent : colors.muted} />
+        </Pressable>
+        <Modal visible={pickerPlaylists !== null} transparent animationType="fade" onRequestClose={closePicker}>
+          <View style={styles.modalBackdrop}>
+            <Pressable style={StyleSheet.absoluteFill} onPress={closePicker} accessibilityRole="button" accessibilityLabel="Close playlist picker" />
+            <View style={styles.modalCard} accessibilityViewIsModal accessibilityLabel="Add to playlist">
+              <Text style={styles.modalTitle} accessibilityRole="header">Add to playlist</Text>
+              <Text numberOfLines={1} style={styles.modalSubtitle}>{track.title}</Text>
+              <ScrollView style={styles.playlistOptions} keyboardShouldPersistTaps="handled">
+                {(pickerPlaylists ?? []).map((playlist) => {
+                  const alreadyAdded = playlist.tracks.some((item) => item.id === track.id);
+                  return (
+                    <Pressable
+                      key={playlist.id}
+                      style={[styles.playlistOption, alreadyAdded && styles.playlistOptionAdded]}
+                      disabled={alreadyAdded}
+                      accessibilityRole="button"
+                      accessibilityLabel={alreadyAdded ? `${playlist.name}, already contains this track` : `Add to ${playlist.name}`}
+                      accessibilityState={{ disabled: alreadyAdded, selected: alreadyAdded }}
+                      onPress={() => {
+                        addTrackToPlaylist(playlist.id, track);
+                        closePicker();
+                      }}
+                    >
+                      <Ionicons name="albums-outline" size={18} color={colors.accent} />
+                      <View style={styles.playlistCopy}>
+                        <Text numberOfLines={1} style={styles.playlistName}>{playlist.name}</Text>
+                        <Text style={styles.playlistCount}>{alreadyAdded ? "Already in this playlist" : `${playlist.tracks.length} tracks`}</Text>
+                      </View>
+                      <Ionicons name={alreadyAdded ? "checkmark" : "add"} size={18} color={alreadyAdded ? colors.accent : colors.muted} />
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+              <Pressable style={styles.modalClose} onPress={closePicker} accessibilityRole="button" accessibilityLabel="Cancel">
+                <Text style={styles.modalCloseText}>Cancel</Text>
+              </Pressable>
+            </View>
+          </View>
+        </Modal>
+      </View>
     </Animated.View>
   );
 });
@@ -121,19 +134,20 @@ export const TrackRow = memo(function TrackRow({ track, index, showIndex = false
 function createStyles(colors: ThemePalette) { return StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: 5, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
   compactRow: { paddingVertical: 5 },
-  main: { flex: 1, flexDirection: "row", alignItems: "center", gap: 12, minWidth: 0 },
+  main: { flex: 1, flexDirection: "row", alignItems: "center", gap: 12, minWidth: 0, minHeight: 48 },
   index: { width: 22, color: colors.muted, fontSize: 15, fontWeight: "400" },
   copy: { flex: 1, gap: 1, minWidth: 0 },
   title: { color: colors.text, fontSize: 16, fontWeight: "400" },
   artist: { color: colors.muted, fontSize: 13 },
   active: { color: colors.accent },
-  more: { padding: 7 },
+  more: { padding: 7, minWidth: 36, minHeight: 44, alignItems: "center", justifyContent: "center" },
   modalBackdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.76)", justifyContent: "center", padding: 22 },
   modalCard: { maxHeight: "75%", backgroundColor: colors.surfaceElevated, borderRadius: 22, borderWidth: 1, borderColor: colors.border, padding: 18 },
   modalTitle: { color: colors.text, fontSize: 19, fontWeight: "800" },
   modalSubtitle: { color: colors.muted, fontSize: 11, marginTop: 5, marginBottom: 14 },
   playlistOptions: { flexGrow: 0 },
-  playlistOption: { flexDirection: "row", alignItems: "center", gap: 11, paddingVertical: 12, borderTopWidth: 1, borderTopColor: colors.border },
+  playlistOption: { flexDirection: "row", alignItems: "center", gap: 11, paddingVertical: 12, minHeight: 52, borderTopWidth: 1, borderTopColor: colors.border },
+  playlistOptionAdded: { opacity: 0.6 },
   playlistCopy: { flex: 1 },
   playlistName: { color: colors.text, fontSize: 12, fontWeight: "700" },
   playlistCount: { color: colors.subtle, fontSize: 10, marginTop: 3 },

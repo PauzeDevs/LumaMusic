@@ -1,4 +1,5 @@
 import { Ionicons } from "@react-native-vector-icons/ionicons/static";
+import { BackButton } from "../components/BackButton";
 import { router } from "expo-router";
 import { useMemo, useState } from "react";
 import * as DocumentPicker from "expo-document-picker";
@@ -106,7 +107,7 @@ export default function ModulesScreen() {
   return <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
     <View style={styles.header}>
       <View style={styles.headerRow}>
-        <Pressable onPress={() => router.back()} style={styles.back} accessibilityRole="button" accessibilityLabel="Go back"><Ionicons name="chevron-back" size={24} color={colors.accent} /><Text style={styles.backText}>Profile</Text></Pressable>
+        <BackButton label="Back" fallback="/(tabs)/profile" />
         <Pressable onPress={() => setBuilderOpen(true)} style={styles.createButton} accessibilityRole="button" accessibilityLabel="Create a look"><Ionicons name="color-palette-outline" size={22} color={colors.accent} /></Pressable>
       </View>
       <Text style={styles.title}>Modules</Text>
@@ -189,14 +190,14 @@ export default function ModulesScreen() {
         <Pressable onPress={() => applyLook(look.accent, look.surface, look.playerStyle ?? "standard")} style={[styles.action, activeAccent === look.accent && activeSurface === look.surface && activePlayerStyle === (look.playerStyle ?? "standard") && styles.actionInstalled]}><Text style={[styles.actionText, activeAccent === look.accent && activeSurface === look.surface && activePlayerStyle === (look.playerStyle ?? "standard") && styles.actionTextInstalled]}>{activeAccent === look.accent && activeSurface === look.surface && activePlayerStyle === (look.playerStyle ?? "standard") ? "Active" : "Apply"}</Text></Pressable>
         <Pressable onPress={() => deleteLook(look.id)} style={styles.removeButton}><Ionicons name="trash-outline" size={16} color={colors.muted} /></Pressable>
       </View>)}
-      <Pressable onPress={() => router.push("/appearance")} style={styles.moreSettings}><Ionicons name="options-outline" size={17} color={colors.accent} /><Text style={styles.moreSettingsText}>Open all appearance controls</Text><Ionicons name="chevron-forward" size={16} color={colors.subtle} /></Pressable>
+      <Pressable onPress={() => router.navigate("/appearance")} style={styles.moreSettings}><Ionicons name="options-outline" size={17} color={colors.accent} /><Text style={styles.moreSettingsText}>Open all appearance controls</Text><Ionicons name="chevron-forward" size={16} color={colors.subtle} /></Pressable>
       <Text style={styles.footer}>Modules are managed locally. This build does not execute arbitrary third-party JavaScript or install unverified code.</Text>
     </ScrollView>
 
     <Modal visible={Boolean(pendingManifest || permissionEditorId)} transparent animationType="slide" onRequestClose={() => { setPendingManifest(null); setPermissionEditorId(null); }}>
-      <View style={styles.modalBackdrop}><View style={styles.sheet}>
+      <View style={styles.modalBackdrop}><Pressable style={StyleSheet.absoluteFill} onPress={() => { setPendingManifest(null); setPermissionEditorId(null); }} accessibilityRole="button" accessibilityLabel="Close module permissions" /><View style={styles.sheet} accessibilityViewIsModal accessibilityLabel="Module permissions">
         <View style={styles.sheetHandle} />
-        <View style={styles.sheetHeader}><View style={{ flex: 1 }}><Text style={styles.sheetEyebrow}>Module permissions</Text><Text style={styles.sheetTitle}>{pendingManifest ? "Review installation" : "Manage access"}</Text></View><Pressable onPress={() => { setPendingManifest(null); setPermissionEditorId(null); }} style={styles.closeSheet}><Ionicons name="close" size={20} color={colors.text} /></Pressable></View>
+        <View style={styles.sheetHeader}><View style={{ flex: 1 }}><Text style={styles.sheetEyebrow}>Module permissions</Text><Text style={styles.sheetTitle}>{pendingManifest ? "Review installation" : "Manage access"}</Text></View><Pressable onPress={() => { setPendingManifest(null); setPermissionEditorId(null); }} style={styles.closeSheet} accessibilityRole="button" accessibilityLabel="Close"><Ionicons name="close" size={20} color={colors.text} /></Pressable></View>
         <Text style={styles.moduleName}>{pendingManifest?.name ?? extensions.find((item) => item.manifest.id === permissionEditorId)?.manifest.name}</Text>
         <Text style={styles.moduleMeta}>{pendingManifest?.description ?? "Choose which capabilities this module may request."}</Text>
         {(pendingManifest ? pendingManifest.permissions : extensions.find((item) => item.manifest.id === permissionEditorId)?.manifest.permissions ?? []).map((permission) => {
@@ -217,9 +218,9 @@ export default function ModulesScreen() {
     </Modal>
 
     <Modal visible={moduleBuilderOpen} transparent animationType="slide" onRequestClose={() => setModuleBuilderOpen(false)}>
-      <View style={styles.modalBackdrop}><View style={styles.sheet}>
+      <View style={styles.modalBackdrop}><Pressable style={StyleSheet.absoluteFill} onPress={() => setModuleBuilderOpen(false)} accessibilityRole="button" accessibilityLabel="Close create module" /><View style={styles.sheet} accessibilityViewIsModal accessibilityLabel="Create a module">
         <View style={styles.sheetHandle} />
-        <View style={styles.sheetHeader}><View style={{ flex: 1 }}><Text style={styles.sheetEyebrow}>Personal extension</Text><Text style={styles.sheetTitle}>Create a module</Text></View><Pressable onPress={() => setModuleBuilderOpen(false)} style={styles.closeSheet}><Ionicons name="close" size={20} color={colors.text} /></Pressable></View>
+        <View style={styles.sheetHeader}><View style={{ flex: 1 }}><Text style={styles.sheetEyebrow}>Personal extension</Text><Text style={styles.sheetTitle}>Create a module</Text></View><Pressable onPress={() => setModuleBuilderOpen(false)} style={styles.closeSheet} accessibilityRole="button" accessibilityLabel="Close"><Ionicons name="close" size={20} color={colors.text} /></Pressable></View>
         <Text style={styles.fieldLabel}>Module name</Text>
         <TextInput value={moduleName} onChangeText={setModuleName} placeholder="e.g. Study mix" placeholderTextColor={colors.subtle} style={styles.nameInput} maxLength={28} />
         <Text style={styles.fieldLabel}>Description</Text>
@@ -229,9 +230,9 @@ export default function ModulesScreen() {
       </View></View>
     </Modal>
     <Modal visible={builderOpen} transparent animationType="slide" onRequestClose={() => setBuilderOpen(false)}>
-      <View style={styles.modalBackdrop}><View style={styles.sheet}>
+      <View style={styles.modalBackdrop}><Pressable style={StyleSheet.absoluteFill} onPress={() => setBuilderOpen(false)} accessibilityRole="button" accessibilityLabel="Close create a look" /><View style={styles.sheet} accessibilityViewIsModal accessibilityLabel="Create a look">
         <View style={styles.sheetHandle} />
-        <View style={styles.sheetHeader}><View style={{ flex: 1 }}><Text style={styles.sheetEyebrow}>Personal design</Text><Text style={styles.sheetTitle}>Create a look</Text></View><Pressable onPress={() => setBuilderOpen(false)} style={styles.closeSheet}><Ionicons name="close" size={20} color={colors.text} /></Pressable></View>
+        <View style={styles.sheetHeader}><View style={{ flex: 1 }}><Text style={styles.sheetEyebrow}>Personal design</Text><Text style={styles.sheetTitle}>Create a look</Text></View><Pressable onPress={() => setBuilderOpen(false)} style={styles.closeSheet} accessibilityRole="button" accessibilityLabel="Close"><Ionicons name="close" size={20} color={colors.text} /></Pressable></View>
         <Text style={styles.fieldLabel}>Name your design</Text>
         <TextInput value={lookName} onChangeText={setLookName} placeholder="e.g. Midnight chrome" placeholderTextColor={colors.subtle} style={styles.nameInput} maxLength={28} />
         <Text style={styles.fieldLabel}>Accent colour</Text>
@@ -254,7 +255,7 @@ function makeStyles(c: ReturnType<typeof useTheme>["colors"], isDark: boolean) {
   backText: { color: c.accent, fontSize: 17 },
   title: { color: c.text, fontSize: 34, lineHeight: 41, fontWeight: "700", letterSpacing: -0.5 },
   createButton: { width: 40, height: 40, alignItems: "center", justifyContent: "center" },
-  content: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 38 },
+  content: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 110 },
   intro: { color: c.muted, fontSize: 15, lineHeight: 20, marginBottom: 20 },
   addPanel: { minHeight: 76, borderRadius: 16, backgroundColor: c.surface, paddingHorizontal: 16, paddingVertical: 14, flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 8 },
   addIcon: { width: 40, height: 40, alignItems: "center", justifyContent: "center" },

@@ -1,4 +1,6 @@
 import { Ionicons } from "@react-native-vector-icons/ionicons/static";
+import { goBackOr } from "../components/navigation";
+import { BackButton } from "../components/BackButton";
 import { router } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Animated, Easing, Image, Modal, PanResponder, Pressable, Share, StyleSheet, Text, View, useWindowDimensions } from "react-native";
@@ -308,13 +310,13 @@ export default function NowPlayingScreen() {
       } else if (gesture.dx >= 58 && Math.abs(gesture.dx) > Math.abs(gesture.dy)) {
         void playPrevious();
       } else if (gesture.dy >= 82 && gesture.dy > Math.abs(gesture.dx)) {
-        router.back();
+        goBackOr("/(tabs)");
       }
     }
   }), [playNext, playPrevious]);
 
   if (!track) {
-    return <SafeAreaView style={styles.safe}><Text style={styles.empty}>Choose a track to start listening.</Text></SafeAreaView>;
+    return <SafeAreaView style={styles.safe}><View style={{ paddingHorizontal: 20 }}><BackButton label="Back" fallback="/(tabs)" /></View><Text style={styles.empty}>Choose a track to start listening.</Text></SafeAreaView>;
   }
 
   const liked = likedTracks.some((item) => item.id === track.id);
@@ -422,13 +424,13 @@ export default function NowPlayingScreen() {
         </View>
       </View>
       <View style={styles.bottomGlass}>
-        <Pressable onPress={() => router.push("/lyrics")} accessibilityRole="button" accessibilityLabel="Lyrics" style={({ pressed }) => [styles.bottomPillAction, pressed && styles.bottomPillActionPressed]}>
+        <Pressable onPress={() => router.navigate("/lyrics")} accessibilityRole="button" accessibilityLabel="Lyrics" style={({ pressed }) => [styles.bottomPillAction, pressed && styles.bottomPillActionPressed]}>
           <Ionicons name="chatbubble-ellipses-outline" size={24} color="rgba(255,255,255,0.75)" />
         </Pressable>
-        <Pressable onPress={() => router.push("/audio-settings")} accessibilityRole="button" accessibilityLabel="Audio settings" style={({ pressed }) => [styles.bottomPillAction, pressed && styles.bottomPillActionPressed]}>
+        <Pressable onPress={() => router.navigate("/audio-settings")} accessibilityRole="button" accessibilityLabel="Audio settings" style={({ pressed }) => [styles.bottomPillAction, pressed && styles.bottomPillActionPressed]}>
           <Ionicons name="radio-outline" size={25} color="rgba(255,255,255,0.75)" />
         </Pressable>
-        <Pressable onPress={() => router.push("/queue")} accessibilityRole="button" accessibilityLabel="Queue" style={({ pressed }) => [styles.bottomPillAction, pressed && styles.bottomPillActionPressed]}>
+        <Pressable onPress={() => router.navigate("/queue")} accessibilityRole="button" accessibilityLabel="Queue" style={({ pressed }) => [styles.bottomPillAction, pressed && styles.bottomPillActionPressed]}>
           <Ionicons name="list" size={24} color="rgba(255,255,255,0.75)" />
         </Pressable>
       </View>
@@ -445,8 +447,8 @@ export default function NowPlayingScreen() {
               { icon: "speedometer-outline", label: "Playback speed", value: playbackRate + "×", active: playbackRate !== 1, action: () => cycleSpeed() },
               { icon: "moon-outline", label: "Sleep timer", value: sleepTimerMinutes === null ? "Off" : sleepTimerMinutes === -1 ? "End of track" : sleepTimerMinutes + " min", active: sleepTimerMinutes !== null, action: () => { setMenuVisible(false); chooseSleepTimer(); } },
               { icon: "share-social-outline", label: "Share", value: "", active: false, action: () => { setMenuVisible(false); void Share.share({ message: track.title + " by " + track.artist + " · " + (track.permalink ?? track.youtubeUrl ?? "LumaMusic") }); } },
-              { icon: "text", label: "Lyrics appearance", value: "", active: false, action: () => { setMenuVisible(false); router.push("/lyrics"); } },
-              { icon: "options-outline", label: "Audio settings", value: "", active: false, action: () => { setMenuVisible(false); router.push("/audio-settings"); } },
+              { icon: "text", label: "Lyrics appearance", value: "", active: false, action: () => { setMenuVisible(false); router.navigate("/lyrics"); } },
+              { icon: "options-outline", label: "Audio settings", value: "", active: false, action: () => { setMenuVisible(false); router.navigate("/audio-settings"); } },
               { icon: "image-outline", label: "Player appearance", value: "", active: false, action: () => { setMenuVisible(false); setStylePickerVisible(true); } }
             ] as { icon: "shuffle" | "repeat" | "speedometer-outline" | "moon-outline" | "share-social-outline" | "text" | "options-outline" | "image-outline"; label: string; value: string; active: boolean; action: () => void }[]).map((item) => (
               <Pressable key={item.label} onPress={item.action} accessibilityRole="button" accessibilityLabel={item.label} style={styles.menuRow}>

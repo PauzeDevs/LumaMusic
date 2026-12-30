@@ -1,4 +1,5 @@
 import { Ionicons } from "@react-native-vector-icons/ionicons/static";
+import { BackButton } from "../components/BackButton";
 import * as Notifications from "expo-notifications";
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useState, type ComponentProps } from "react";
@@ -116,10 +117,7 @@ export default function NotificationsScreen() {
   return (
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
       <View style={styles.header}>
-        <Pressable onPress={() => router.back()} style={styles.back} accessibilityRole="button" accessibilityLabel="Go back">
-          <Ionicons name="chevron-back" size={24} color={colors.accent} />
-          <Text style={styles.backText}>Profile</Text>
-        </Pressable>
+        <BackButton label="Back" fallback="/(tabs)/profile" />
         <Text style={styles.title}>Notifications</Text>
       </View>
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
@@ -165,7 +163,7 @@ function makeStyles(c: ReturnType<typeof useTheme>["colors"]) {
     back: { flexDirection: "row", alignItems: "center", gap: 2, alignSelf: "flex-start", paddingBottom: 6 },
     backText: { color: c.accent, fontSize: 17 },
     title: { color: c.text, fontSize: 34, lineHeight: 41, fontWeight: "700", letterSpacing: -0.5 },
-    content: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 40 },
+    content: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 110 },
     permissionCard: { flexDirection: "row", alignItems: "center", gap: 12, padding: 16, borderRadius: 16, backgroundColor: c.surface, marginBottom: 24 },
     permissionIcon: { width: 36, alignItems: "center", justifyContent: "center" },
     permissionTitle: { color: c.text, fontSize: 17 },

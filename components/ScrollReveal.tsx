@@ -1,46 +1,42 @@
-import { useEffect, useRef, useState, type PropsWithChildren } from "react";
-import { Animated, Dimensions, type LayoutChangeEvent } from "react-native";
+import { useMemo, useRef, useState, type PropsWithChildren } from "react";
+import { Animated, useWindowDimensions, type LayoutChangeEvent } from "react-native";
 import { usePreferencesStore } from "../store/preferences";
 
 type Props = PropsWithChildren<{ scrollY: Animated.Value; delay?: number }>;
-const VIEWPORT_HEIGHT = Dimensions.get("window").height;
 
+/**
+ * Reveals a section as it scrolls into view. Interpolations are memoized
+ * (previously a fresh Animated.Value(1) and interpolation were allocated on
+ * every render) and content already in the first viewport is never hidden.
+ */
 export function ScrollReveal({ children, scrollY, delay = 0 }: Props) {
   const [top, setTop] = useState<number | null>(null);
-  const entrance = useRef(new Animated.Value(0)).current;
+  const { height: viewportHeight } = useWindowDimensions();
   const motionStyle = usePreferencesStore((state) => state.motionStyle);
+  const one = useRef(new Animated.Value(1)).current;
 
-  useEffect(() => {
-    if (motionStyle === "off") {
-      entrance.setValue(1);
-      return;
-    }
-    const animation = Animated.spring(entrance, {
-      toValue: 1,
-      damping: motionStyle === "subtle" ? 25 : 20,
-      stiffness: motionStyle === "subtle" ? 190 : 150,
-      mass: 0.8,
-      useNativeDriver: true
-    });
-    animation.start();
-    return () => animation.stop();
-  }, [entrance, motionStyle]);
+  const reveal = useMemo(() => {
+    if (motionStyle === "off" || top === null || top < viewportHeight * 0.88) return one;
+    const start = Math.max(0, top - viewportHeight * 0.92 + delay);
+    const end = Math.max(start + 1, top - viewportHeight * 0.52 + delay);
+    return scrollY.interpolate({ inputRange: [start, end], outputRange: [0, 1], extrapolate: "clamp" });
+  }, [motionStyle, top, viewportHeight, delay, scrollY, one]);
 
-  const onLayout = (event: LayoutChangeEvent) => setTop(event.nativeEvent.layout.y);
-  const reveal = motionStyle === "off" || top === null || top < VIEWPORT_HEIGHT * 0.88 ? new Animated.Value(1) : scrollY.interpolate({
-    inputRange: [
-      Math.max(0, top - VIEWPORT_HEIGHT * 0.92 + delay),
-      Math.max(1, top - VIEWPORT_HEIGHT * 0.52 + delay)
-    ],
-    outputRange: [0, 1],
-    extrapolate: "clamp"
-  });
-  const opacity = Animated.multiply(entrance, reveal);
-  const translateY = Animated.add(
-    entrance.interpolate({ inputRange: [0, 1], outputRange: [motionStyle === "subtle" ? 5 : 14, 0] }),
-    reveal.interpolate({ inputRange: [0, 1], outputRange: [motionStyle === "subtle" ? 8 : 22, 0] })
-  );
-  const scale = reveal.interpolate({ inputRange: [0, 1], outputRange: [0.985, 1] });
+  const animatedStyle = useMemo(() => {
+    if (reveal === one) return { opacity: 1 as const };
+    return {
+      opacity: reveal,
+      transform: [
+        { translateY: reveal.interpolate({ inputRange: [0, 1], outputRange: [motionStyle === "subtle" ? 8 : 22, 0] }) },
+        { scale: reveal.interpolate({ inputRange: [0, 1], outputRange: [0.985, 1] }) }
+      ]
+    };
+  }, [reveal, one, motionStyle]);
 
-  return <Animated.View onLayout={onLayout} style={{ opacity, transform: [{ translateY }, { scale }] }}>{children}</Animated.View>;
+  const onLayout = (event: LayoutChangeEvent) => {
+    const y = event.nativeEvent.layout.y;
+    setTop((prev) => (prev === null || Math.abs(prev - y) > 1 ? y : prev));
+  };
+
+  return <Animated.View onLayout={onLayout} style={animatedStyle}>{children}</Animated.View>;
 }

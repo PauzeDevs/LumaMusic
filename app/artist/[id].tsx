@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useMemo, useRef } from "react";
 import { Alert } from "react-native";
 import { Ionicons } from "@react-native-vector-icons/ionicons/static";
 import { PageEntrance } from "../../components/PageEntrance";
@@ -8,6 +8,9 @@ import { router, useLocalSearchParams } from "expo-router";
 import { ActivityIndicator, Animated, FlatList, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { TrackRow } from "../../components/TrackRow";
+import { BackButton } from "../../components/BackButton";
+import { pushOnce } from "../../components/navigation";
+import { usePlayerStore } from "../../store/player";
 import { useAudioEngine } from "../../providers/AudioPlayerProvider";
 import type { ThemePalette } from "../../theme/colors";
 import { useTheme } from "../../theme/useTheme";
@@ -16,8 +19,9 @@ import { usePreferencesStore } from "../../store/preferences";
 
 export default function ArtistScreen() {
   const { colors } = useTheme();
-  const styles = createStyles(colors);
-  const { playTrack } = useAudioEngine();
+  const styles = useMemo(() => createStyles(colors), [colors]);
+  const { playTrack, toggleShuffle } = useAudioEngine();
+  const isShuffled = usePlayerStore((state) => state.isShuffled);
   const { id, name, artwork } = useLocalSearchParams<{ id: string; name?: string; artwork?: string }>();
   const artistId = Array.isArray(id) ? id[0] : id;
   const artistName = Array.isArray(name) ? name[0] : name;
@@ -41,11 +45,15 @@ export default function ArtistScreen() {
   const singles = releases.filter((release) => release.kind === "single");
   const playArtist = (shuffle = false) => {
     if (!tracks.length) return;
-    const queue = shuffle ? [...tracks].sort(() => Math.random() - 0.5) : tracks;
-    playTrack(queue[0], queue).catch((error: unknown) => Alert.alert("Couldn't start artist mix", error instanceof Error ? error.message : "Please try again."));
+    // Match playlist/release shuffle: keep the queue order, start from a
+    // random track and turn shuffle mode on (a biased sort() shuffle of the
+    // queue itself was inconsistent and could not be undone).
+    if (shuffle && !isShuffled) toggleShuffle();
+    const first = shuffle ? tracks[Math.floor(Math.random() * tracks.length)] : tracks[0];
+    playTrack(first, tracks).catch((error: unknown) => Alert.alert("Couldn't start artist mix", error instanceof Error ? error.message : "Please try again."));
   };
 
-  const openRelease = (release: MusicRelease) => router.push({
+  const openRelease = (release: MusicRelease) => pushOnce({
     pathname: "/release/[id]",
     params: {
       id: release.browseId,
@@ -70,19 +78,16 @@ export default function ArtistScreen() {
           removeClippedSubviews
           ListHeaderComponent={
             <>
-              <Pressable onPress={() => router.back()} style={styles.back} accessibilityRole="button" accessibilityLabel="Go back">
-                <Ionicons name="chevron-back" size={24} color={colors.accent} />
-                <Text style={styles.backText}>Back</Text>
-              </Pressable>
+              <BackButton label="Back" fallback="/(tabs)/search" />
 
               <View style={styles.hero}>
                 <AlbumArtwork uri={artistArtwork ?? ""} size={180} radius={90} />
                 <Text style={styles.title}>{artistName || "Artist"}</Text>
                 <View style={styles.heroActions}>
-                  <Pressable onPress={() => playArtist(false)} style={styles.playButton} accessibilityRole="button" accessibilityLabel="Play artist">
+                  <Pressable onPress={() => playArtist(false)} disabled={!tracks.length} style={[styles.playButton, !tracks.length && styles.disabled]} accessibilityRole="button" accessibilityLabel="Play artist" accessibilityState={{ disabled: !tracks.length }}>
                     <Ionicons name="play" size={20} color={colors.accent} /><Text style={styles.playButtonText}>Play</Text>
                   </Pressable>
-                  <Pressable onPress={() => playArtist(true)} style={styles.playButton} accessibilityRole="button" accessibilityLabel="Shuffle artist">
+                  <Pressable onPress={() => playArtist(true)} disabled={!tracks.length} style={[styles.playButton, !tracks.length && styles.disabled]} accessibilityRole="button" accessibilityLabel="Shuffle artist" accessibilityState={{ disabled: !tracks.length }}>
                     <Ionicons name="shuffle" size={20} color={colors.accent} /><Text style={styles.playButtonText}>Shuffle</Text>
                   </Pressable>
                 </View>
@@ -135,7 +140,14 @@ export default function ArtistScreen() {
                   </Pressable>
                 </View>
               ) : null}
-              {!tracksQuery.isLoading && !tracksQuery.isError && tracks.length === 0 ? (
+              {!artistId?.startsWith("UC") ? (
+                <View style={styles.state}>
+                  <Ionicons name="person-outline" size={23} color={colors.subtle} />
+                  <Text style={styles.stateTitle}>Artist unavailable</Text>
+                  <Text style={styles.stateCopy}>This artist link could not be opened. Try searching for the artist instead.</Text>
+                </View>
+              ) : null}
+              {artistId?.startsWith("UC") && !tracksQuery.isLoading && !tracksQuery.isError && tracks.length === 0 ? (
                 <View style={styles.state}>
                   <Ionicons name="musical-notes-outline" size={23} color={colors.subtle} />
                   <Text style={styles.stateTitle}>No tracks found</Text>
@@ -154,13 +166,14 @@ export default function ArtistScreen() {
 function createStyles(colors: ThemePalette) {
   return StyleSheet.create({
     safe: { flex: 1, backgroundColor: colors.background },
-    content: { paddingHorizontal: 20, paddingBottom: 42 },
+    content: { paddingHorizontal: 20, paddingBottom: 110 },
     back: { flexDirection: "row", alignItems: "center", gap: 2, paddingVertical: 12 },
     backText: { color: colors.accent, fontSize: 17 },
     hero: { alignItems: "center", paddingTop: 8, marginBottom: 28 },
     heroActions: { flexDirection: "row", alignSelf: "stretch", gap: 12, marginTop: 18 },
     playButton: { flex: 1, height: 46, borderRadius: 12, backgroundColor: colors.surface, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7 },
     playButtonText: { color: colors.accent, fontSize: 17, fontWeight: "600" },
+    disabled: { opacity: 0.4 },
     title: { color: colors.text, fontSize: 28, fontWeight: "700", letterSpacing: -0.4, textAlign: "center", marginTop: 16 },
     catalogueHeading: { marginBottom: 14 },
     sectionTitle: { color: colors.text, fontSize: 22, fontWeight: "700", letterSpacing: -0.3 },

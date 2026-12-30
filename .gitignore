@@ -7,3 +7,10 @@ web-build/
 !.env.example
 *.log
 .DS_Store
+/android/
+/ios/
+*.keystore
+*.jks
+keystore.properties
+*.p12
+*.mobileprovision

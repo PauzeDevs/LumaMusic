@@ -1,4 +1,5 @@
 import { Ionicons } from "@react-native-vector-icons/ionicons/static";
+import { BackButton } from "../components/BackButton";
 import { router } from "expo-router";
 import { useMemo, useState } from "react";
 import { Image, Modal, Pressable, ScrollView, Share, StyleSheet, Text, View } from "react-native";
@@ -28,7 +29,7 @@ function dateParts(key: string) {
 }
 export default function ListeningStatsScreen() {
   const { colors } = useTheme();
-  const styles = makeStyles(colors);
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const days = useListeningStatsStore((state) => state.days);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [mode, setMode] = useState<FilterMode>("month");
@@ -93,15 +94,15 @@ export default function ListeningStatsScreen() {
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
-          <Pressable onPress={() => router.back()} style={styles.back} accessibilityRole="button" accessibilityLabel="Go back"><Ionicons name="chevron-back" size={24} color={colors.accent} /><Text style={styles.backText}>Profile</Text></Pressable>
+          <BackButton label="Back" fallback="/(tabs)/profile" />
           <View style={{ flex: 1 }} />
           <View style={{ flexDirection: "row", gap: 8 }}>
-            <Pressable onPress={() => void shareRecap()} style={styles.filter} accessibilityLabel="Share listening recap"><Ionicons name="share-outline" size={22} color={colors.accent} /></Pressable>
-            <Pressable onPress={() => setSheetOpen(true)} style={styles.filter} accessibilityLabel="Choose recap period"><Ionicons name="options-outline" size={22} color={colors.accent} /></Pressable>
+            <Pressable onPress={() => void shareRecap()} disabled={summary.seconds === 0} style={[styles.filter, summary.seconds === 0 && { opacity: 0.4 }]} accessibilityRole="button" accessibilityLabel="Share listening recap" accessibilityState={{ disabled: summary.seconds === 0 }}><Ionicons name="share-outline" size={22} color={colors.accent} /></Pressable>
+            <Pressable onPress={() => setSheetOpen(true)} style={styles.filter} accessibilityRole="button" accessibilityLabel="Choose recap period"><Ionicons name="options-outline" size={22} color={colors.accent} /></Pressable>
           </View>
         </View>
         <Text style={styles.title}>Stats</Text>
-        <Text style={styles.subtitle}>{year} Re’cap</Text>
+        <Text style={styles.subtitle}>{titlePeriod} Re’cap</Text>
 
         <View style={styles.periodRow}><Text style={styles.period}>{titlePeriod}</Text><Text style={styles.periodHint}>{mode === "year" ? "Yearly overview" : "Monthly overview"}</Text></View>
         <View style={styles.timelineCard}>
@@ -144,7 +145,7 @@ export default function ListeningStatsScreen() {
               <View style={styles.donutCenter}><Text style={styles.donutPercent}>{totalGenreSeconds ? Math.round((summary.genres[0][1] / totalGenreSeconds) * 100) : 0}%</Text><Text style={styles.donutLabel}>Top genre</Text></View>
             </View>
             <View style={styles.genreList}>{topGenres.map(([name, value], index) => <View key={name} style={styles.genreRow}><View style={[styles.legendDot, { backgroundColor: COLORS[index % COLORS.length] }]} /><View style={{ flex: 1 }}><Text style={styles.genreRowName} numberOfLines={1}>{name}</Text><Text style={styles.genreRowTime}>{formatTime(value)}</Text></View><Text style={styles.genrePercent}>{totalGenreSeconds ? Math.round(value / totalGenreSeconds * 100) : 0}%</Text></View>)}
-              {summary.genres.length > 4 ? <Pressable onPress={() => setExpandedGenre(!expandedGenre)}><Text style={styles.expand}>{expandedGenre ? "Show less" : "Show all genres"} <Ionicons name={expandedGenre ? "chevron-up" : "chevron-down"} size={12} /></Text></Pressable> : null}
+              {summary.genres.length > 4 ? <Pressable onPress={() => setExpandedGenre(!expandedGenre)} accessibilityRole="button" accessibilityLabel={expandedGenre ? "Show fewer genres" : "Show all genres"} accessibilityState={{ expanded: expandedGenre }} hitSlop={8}><Text style={styles.expand}>{expandedGenre ? "Show less" : "Show all genres"} <Ionicons name={expandedGenre ? "chevron-up" : "chevron-down"} size={12} /></Text></Pressable> : null}
             </View>
           </View> : <View style={styles.genreEmptyState}><View style={styles.genreEmptyIcon}><Ionicons name="musical-notes-outline" size={24} color={colors.muted} /></View><View style={{ flex: 1 }}><Text style={styles.genreEmptyTitle}>Genre insights unavailable</Text><Text style={styles.genreEmptyCopy}>This source doesn’t provide genre metadata. Your listening time and track statistics are still being saved.</Text></View></View>}
         </View>
@@ -157,23 +158,23 @@ export default function ListeningStatsScreen() {
             <View style={{ flex: 1 }}><Text style={styles.trackTitle} numberOfLines={1}>{track.title}</Text><Text style={styles.trackArtist} numberOfLines={1}>{track.artist}</Text></View>
             <Text style={styles.trackTime}>{formatTime(track.seconds)}</Text>
           </View>) : <Text style={styles.empty}>Start playing music and your top tracks will show up here.</Text>}
-          {summary.tracks.length > 5 ? <Pressable onPress={() => setExpandedTop(!expandedTop)} style={styles.showMore}><Text style={styles.expand}>{expandedTop ? "Show less" : "Show more"}</Text></Pressable> : null}
+          {summary.tracks.length > 5 ? <Pressable onPress={() => setExpandedTop(!expandedTop)} style={styles.showMore} accessibilityRole="button" accessibilityLabel={expandedTop ? "Show fewer tracks" : "Show more tracks"} accessibilityState={{ expanded: expandedTop }}><Text style={styles.expand}>{expandedTop ? "Show less" : "Show more"}</Text></Pressable> : null}
         </View>
         <Text style={styles.footnote}>Listening time is recorded while LumaMusic playback is active on this device. Streaming tracks are included.</Text>
       </ScrollView>
 
       <Modal visible={sheetOpen} transparent animationType="slide" onRequestClose={() => setSheetOpen(false)}>
-        <Pressable style={styles.scrim} onPress={() => setSheetOpen(false)} />
-        <View style={styles.sheet}>
+        <Pressable style={styles.scrim} onPress={() => setSheetOpen(false)} accessibilityRole="button" accessibilityLabel="Close period picker" />
+        <View style={styles.sheet} accessibilityViewIsModal accessibilityLabel="Choose recap period">
           <View style={styles.sheetHandle} />
-          <View style={styles.sheetTop}><Text style={styles.sheetTitle}>Show by</Text><Pressable onPress={() => setSheetOpen(false)}><Ionicons name="close" size={22} color={colors.muted} /></Pressable></View>
-          <Pressable onPress={() => setMode("month")} style={styles.choice}><View style={[styles.radio, mode === "month" && styles.radioActive]}>{mode === "month" ? <View style={styles.radioDot} /> : null}</View><Text style={styles.choiceText}>Month</Text>{mode === "month" ? <Text style={styles.selected}>Selected</Text> : null}</Pressable>
-          <Pressable onPress={() => setMode("year")} style={styles.choice}><View style={[styles.radio, mode === "year" && styles.radioActive]}>{mode === "year" ? <View style={styles.radioDot} /> : null}</View><Text style={styles.choiceText}>Year</Text>{mode === "year" ? <Text style={styles.selected}>Selected</Text> : null}</Pressable>
+          <View style={styles.sheetTop}><Text style={styles.sheetTitle} accessibilityRole="header">Show by</Text><Pressable onPress={() => setSheetOpen(false)} accessibilityRole="button" accessibilityLabel="Close" hitSlop={10}><Ionicons name="close" size={22} color={colors.muted} /></Pressable></View>
+          <Pressable onPress={() => setMode("month")} style={styles.choice} accessibilityRole="radio" accessibilityLabel="Month" accessibilityState={{ selected: mode === "month" }}><View style={[styles.radio, mode === "month" && styles.radioActive]}>{mode === "month" ? <View style={styles.radioDot} /> : null}</View><Text style={styles.choiceText}>Month</Text>{mode === "month" ? <Text style={styles.selected}>Selected</Text> : null}</Pressable>
+          <Pressable onPress={() => setMode("year")} style={styles.choice} accessibilityRole="radio" accessibilityLabel="Year" accessibilityState={{ selected: mode === "year" }}><View style={[styles.radio, mode === "year" && styles.radioActive]}>{mode === "year" ? <View style={styles.radioDot} /> : null}</View><Text style={styles.choiceText}>Year</Text>{mode === "year" ? <Text style={styles.selected}>Selected</Text> : null}</Pressable>
           <View style={styles.sheetDivider} />
           <Text style={styles.pickerLabel}>What year?</Text>
-          <View style={styles.pickerRow}><Pressable onPress={() => setYear(Math.max(2000, year - 1))} style={styles.pickerArrow}><Ionicons name="chevron-back" size={18} color={colors.accent} /></Pressable><Text style={styles.pickerValue}>{year}</Text><Pressable onPress={() => setYear(Math.min(new Date().getFullYear(), year + 1))} style={styles.pickerArrow}><Ionicons name="chevron-forward" size={18} color={colors.accent} /></Pressable></View>
-          {mode === "month" ? <><Text style={styles.pickerLabel}>What month?</Text><View style={styles.monthGrid}>{MONTHS.map((name, index) => <Pressable key={name} onPress={() => setMonth(index)} style={[styles.monthChoice, month === index && styles.monthChoiceActive]}><Text style={[styles.monthText, month === index && styles.monthTextActive]}>{name.slice(0, 3)}</Text></Pressable>)}</View></> : null}
-          <Pressable style={styles.doneButton} onPress={() => setSheetOpen(false)}><Text style={styles.doneText}>Done</Text></Pressable>
+          <View style={styles.pickerRow}><Pressable onPress={() => setYear(Math.max(2000, year - 1))} style={styles.pickerArrow} accessibilityRole="button" accessibilityLabel="Previous year"><Ionicons name="chevron-back" size={18} color={colors.accent} /></Pressable><Text style={styles.pickerValue}>{year}</Text><Pressable disabled={year >= new Date().getFullYear()} onPress={() => setYear(Math.min(new Date().getFullYear(), year + 1))} style={[styles.pickerArrow, year >= new Date().getFullYear() && { opacity: 0.35 }]} accessibilityRole="button" accessibilityLabel="Next year" accessibilityState={{ disabled: year >= new Date().getFullYear() }}><Ionicons name="chevron-forward" size={18} color={colors.accent} /></Pressable></View>
+          {mode === "month" ? <><Text style={styles.pickerLabel}>What month?</Text><View style={styles.monthGrid}>{MONTHS.map((name, index) => { const future = year === new Date().getFullYear() && index > new Date().getMonth(); return <Pressable key={name} disabled={future} onPress={() => setMonth(index)} style={[styles.monthChoice, month === index && styles.monthChoiceActive, future && { opacity: 0.35 }]} accessibilityRole="radio" accessibilityLabel={name} accessibilityState={{ selected: month === index, disabled: future }}><Text style={[styles.monthText, month === index && styles.monthTextActive]}>{name.slice(0, 3)}</Text></Pressable>; })}</View></> : null}
+          <Pressable style={styles.doneButton} onPress={() => setSheetOpen(false)} accessibilityRole="button" accessibilityLabel="Done"><Text style={styles.doneText}>Done</Text></Pressable>
         </View>
       </Modal>
     </SafeAreaView>
@@ -181,12 +182,12 @@ export default function ListeningStatsScreen() {
 }
 function Metric({ value, label }: { value: string; label: string }) {
   const { colors } = useTheme();
-  const styles = makeStyles(colors);
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   return <View style={styles.metric}><Text style={styles.metricValue}>{value}</Text><Text style={styles.metricLabel}>{label}</Text></View>;
 }
 function makeStyles(c: ThemePalette) { return StyleSheet.create({
   safe: { flex: 1, backgroundColor: c.background },
-  content: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 36 },
+  content: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 110 },
   header: { flexDirection: "row", alignItems: "center", gap: 12 },
   back: { flexDirection: "row", alignItems: "center", gap: 2, paddingBottom: 6 },
   backText: { color: c.accent, fontSize: 17 },
@@ -266,7 +267,7 @@ function makeStyles(c: ThemePalette) { return StyleSheet.create({
   monthChoice: { width: "22%", height: 42, borderRadius: 12, backgroundColor: c.surface, alignItems: "center", justifyContent: "center" },
   monthChoiceActive: { backgroundColor: c.accent },
   monthText: { color: c.text, fontSize: 15 },
-  monthTextActive: { color: "#FFFFFF" },
+  monthTextActive: { color: c.onAccent },
   doneButton: { backgroundColor: c.surface, borderRadius: 12, height: 50, alignItems: "center", justifyContent: "center", marginTop: 22 },
   doneText: { color: c.accent, fontSize: 17, fontWeight: "600" }
 }); }

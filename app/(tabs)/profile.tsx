@@ -1,9 +1,9 @@
 import { Ionicons } from "@react-native-vector-icons/ionicons/static";
-import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View, RefreshControl } from "react-native";
+import { Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import type { ThemePalette } from "../../theme/colors";
 import { useTheme } from "../../theme/useTheme";
-import { SiriRefreshOverlay, useSiriRefresh } from "../../components/SiriRefresh";
+import { pushOnce } from "../../components/navigation";
 import { GlassSurface } from "../../components/GlassSurface";
 import { ScreenHeader } from "../../components/ScreenHeader";
 import { GlassActionPill } from "../../components/GlassPills";
@@ -25,8 +25,7 @@ const settings = [
 
 export default function ProfileScreen() {
   const { colors, isDark } = useTheme();
-  const styles = createStyles(colors, isDark);
-  const { refreshing, onRefresh, assistantVisible } = useSiriRefresh();
+  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
   const currentTrack = usePlayerStore((state) => state.currentTrack);
   const isPlaying = usePlayerStore((state) => state.isPlaying);
   const localPlaylists = useLibraryStore((state) => state.playlists);
@@ -38,24 +37,24 @@ export default function ProfileScreen() {
   }, [settingsQuery]);
   const openSetting = (title: string) => {
     switch (title) {
-      case "Listening Stats": router.push("/stats"); break;
-      case "Playback": router.push("/audio-settings"); break;
-      case "Privacy": router.push("/privacy"); break;
-      case "Notifications": router.push("/notifications"); break;
-      case "Modules": router.push("/modules"); break;
-      case "Appearance": router.push("/appearance"); break;
+      case "Listening Stats": router.navigate("/stats"); break;
+      case "Playback": router.navigate("/audio-settings"); break;
+      case "Privacy": router.navigate("/privacy"); break;
+      case "Notifications": router.navigate("/notifications"); break;
+      case "Modules": router.navigate("/modules"); break;
+      case "Appearance": router.navigate("/appearance"); break;
       default: void Linking.openURL("https://github.com/PauzeDevs/LumaMusic");
     }
   };
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.accent} colors={[colors.accent, colors.mint]} progressBackgroundColor={colors.surface} />}>
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <ScreenHeader title="Profile" horizontalPadding={0} />
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingBottom: 26 }}>
-          <GlassActionPill icon="stats-chart-outline" label="Your stats" onPress={() => router.push("/stats")} active />
-          <GlassActionPill icon="color-palette-outline" label="Appearance" onPress={() => router.push("/appearance")} />
-          <GlassActionPill icon="options-outline" label="Playback" onPress={() => router.push("/audio-settings")} />
-          <GlassActionPill icon="notifications-outline" label="Alerts" onPress={() => router.push("/notifications")} />
+          <GlassActionPill icon="stats-chart-outline" label="Your stats" onPress={() => router.navigate("/stats")} active />
+          <GlassActionPill icon="color-palette-outline" label="Appearance" onPress={() => router.navigate("/appearance")} />
+          <GlassActionPill icon="options-outline" label="Playback" onPress={() => router.navigate("/audio-settings")} />
+          <GlassActionPill icon="notifications-outline" label="Alerts" onPress={() => router.navigate("/notifications")} />
         </ScrollView>
         <GlassSurface style={styles.profileCard} contentStyle={styles.profileCardContent}>
           <View style={styles.avatar}><Text style={styles.avatarText}>P</Text></View>
@@ -66,21 +65,21 @@ export default function ProfileScreen() {
           <View style={styles.profileBadge}><Ionicons name="sparkles" size={13} color={colors.accent} /></View>
         </GlassSurface>
         <View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Your listening</Text><Text style={styles.sectionMeta}>NOW</Text></View>
-        <View style={styles.nowCard}>
+        <Pressable disabled={!currentTrack} onPress={() => router.navigate("/now-playing")} style={styles.nowCard} accessibilityRole="button" accessibilityLabel={currentTrack ? `Open player: ${currentTrack.title} by ${currentTrack.artist}` : "Nothing playing"} accessibilityState={{ disabled: !currentTrack }}>
           <View style={styles.nowIcon}><Ionicons name="musical-notes" size={20} color={colors.mint} /></View>
           <View style={{ flex: 1 }}>
             <Text style={styles.nowTitle}>{currentTrack ? currentTrack.title : "Nothing playing right now"}</Text>
             <Text style={styles.nowSub}>{currentTrack ? currentTrack.artist + (isPlaying ? " · Playing in LumaMusic" : " · In LumaMusic player") : "Pick a track and let the room fill up."}</Text>
           </View>
           <View style={[styles.statusPill, currentTrack && styles.statusPillActive]}><Text style={styles.statusText}>{currentTrack ? (isPlaying ? "PLAYING" : "PAUSED") : "IDLE"}</Text></View>
-        </View>
+        </Pressable>
         <View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Your playlists</Text><Text style={styles.sectionMeta}>{localPlaylists.length} SAVED</Text></View>
         <PlaylistStack items={localPlaylists.map((playlist) => ({
           id: playlist.id,
           title: playlist.name,
           subtitle: playlist.tracks.length + " tracks · On this device",
           artwork: playlist.tracks[0]?.artwork,
-          onPress: () => router.push({ pathname: "/playlist/[id]", params: { id: playlist.id, title: playlist.name } })
+          onPress: () => pushOnce({ pathname: "/playlist/[id]", params: { id: playlist.id, title: playlist.name } })
         }))} />
         <View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Preferences</Text><Text style={styles.sectionMeta}>PERSONALISE</Text></View>
         <View style={styles.settingsSearch}>
@@ -100,7 +99,7 @@ export default function ProfileScreen() {
         </View>
         <View style={styles.settings}>
           {filteredSettings.length > 0 ? filteredSettings.map((item, index) => (
-            <Pressable key={item.title} onPress={() => openSetting(item.title)} style={[styles.setting, index === filteredSettings.length - 1 && styles.last]} android_ripple={{ color: "rgba(240,90,104,0.08)" }}>
+            <Pressable key={item.title} onPress={() => openSetting(item.title)} style={[styles.setting, index === filteredSettings.length - 1 && styles.last]} android_ripple={{ color: "rgba(240,90,104,0.08)" }} accessibilityRole="button" accessibilityLabel={item.title === "About LumaMusic" ? "About LumaMusic, opens GitHub" : item.title} accessibilityHint={item.subtitle}>
               <View style={styles.settingIcon}><Ionicons name={item.icon} size={19} color={colors.accent} /></View>
               <View style={{ flex: 1 }}>
                 <Text style={styles.settingTitle}>{item.title}</Text>
@@ -115,14 +114,13 @@ export default function ProfileScreen() {
           <Text style={styles.footer}>Made for the love of listening.{"\n"}LumaMusic by PauzeDevs</Text>
         </View>
       </ScrollView>
-      <SiriRefreshOverlay visible={assistantVisible} refreshing={refreshing} onPress={onRefresh} />
     </SafeAreaView>
   );
 }
 
 function createStyles(colors: ThemePalette, isDark: boolean) { return StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
-  content: { paddingHorizontal: 20, paddingBottom: 34 },
+  content: { paddingHorizontal: 20, paddingBottom: 120 },
   topline: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 14 },
   liveDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.mint },
   eyebrow: { color: colors.accent, fontSize: 9, fontWeight: "800", letterSpacing: 1.8 },

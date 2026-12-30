@@ -1,15 +1,15 @@
 import { Ionicons } from "@react-native-vector-icons/ionicons/static";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Animated, Image, Pressable, ScrollView, StyleSheet, Text, View, RefreshControl } from "react-native";
 import { router } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { BlurView } from "expo-blur";
 import { useTheme } from "../../theme/useTheme";
 import { ScrollReveal } from "../../components/ScrollReveal";
 import { GlassActionPill } from "../../components/GlassPills";
 import { ScreenHeader } from "../../components/ScreenHeader";
 import { useSiriRefresh, SiriRefreshOverlay } from "../../components/SiriRefresh";
+import { pushOnce } from "../../components/navigation";
 import { useAudioEngine } from "../../providers/AudioPlayerProvider";
 import { useLibraryStore } from "../../store/library";
 import { usePreferencesStore } from "../../store/preferences";
@@ -20,15 +20,16 @@ import type { MusicTrack } from "../../types/music";
 export default function ListenScreen() {
   const { colors, blurTint, isDark } = useTheme();
   const motionStyle = usePreferencesStore((state) => state.motionStyle);
-  const styles = createStyles(colors, isDark);
-  const { refreshing, onRefresh, assistantVisible } = useSiriRefresh();
+  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
   const { playTrack } = useAudioEngine();
   const recentTracks = useLibraryStore((state) => state.recentTracks);
   const [heroFailed, setHeroFailed] = useState(false);
   const heroFade = useRef(new Animated.Value(1)).current;
   const scrollY = useRef(new Animated.Value(0)).current;
   const { data: tracks = [], isLoading, error, refetch } = useQuery({ queryKey: ["youtubeMusic", "trending", 20], queryFn: () => getDiscoveryTracks(20) });
-  const { data: playlists = [], isLoading: playlistsLoading } = useQuery({ queryKey: ["youtubeMusic", "trending-playlists", 8], queryFn: () => getFeaturedPlaylists(8) });
+  const { data: playlists = [], isLoading: playlistsLoading, refetch: refetchPlaylists } = useQuery({ queryKey: ["youtubeMusic", "trending-playlists", 8], queryFn: () => getFeaturedPlaylists(8) });
+  const refreshHome = useCallback(async () => { await Promise.allSettled([refetch(), refetchPlaylists()]); }, [refetch, refetchPlaylists]);
+  const { refreshing, onRefresh, assistantVisible } = useSiriRefresh(refreshHome);
   const heroTrack = recentTracks[0] ?? tracks[0];
   const horizontalRecent = recentTracks.length ? recentTracks : tracks.slice(0, 10);
 
@@ -57,7 +58,7 @@ export default function ListenScreen() {
     <Animated.ScrollView onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: true })} scrollEventThrottle={8} showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.accent} colors={[colors.accent]} progressBackgroundColor={colors.surface} />}>
       <ScreenHeader title="Home" trailing={
-        <Pressable onPress={() => router.push("/(tabs)/profile")} accessibilityRole="button" accessibilityLabel="Your profile" hitSlop={8}>
+        <Pressable onPress={() => router.navigate("/(tabs)/profile")} accessibilityRole="button" accessibilityLabel="Your profile" hitSlop={8}>
           <Ionicons name="person-circle-outline" size={34} color={colors.accent} />
         </Pressable>
       } />
@@ -65,7 +66,7 @@ export default function ListenScreen() {
       <ScrollReveal scrollY={scrollY}>
       <View style={styles.hero}>
         {heroTrack?.artwork && !heroFailed
-          ? <Animated.Image source={{ uri: heroTrack.artwork }} style={[styles.heroImage, { opacity: heroFade }]} onError={() => setHeroFailed(true)} />
+          ? <Animated.Image key={heroTrack.artwork} source={{ uri: heroTrack.artwork }} style={[styles.heroImage, { opacity: heroFade }]} onError={() => setHeroFailed(true)} />
           : <View style={styles.heroFallback}><Ionicons name="musical-notes" size={54} color={colors.accent} /></View>}
         <View style={styles.heroShade} />
         <View style={styles.heroTop}>
@@ -76,7 +77,7 @@ export default function ListenScreen() {
           <Text style={styles.kicker}>{recentTracks.length ? "PICK UP WHERE YOU LEFT OFF" : "MADE FOR YOUR ROTATION"}</Text>
           <Text numberOfLines={2} style={styles.heroTitle}>{heroTrack?.title ?? "Find your next favourite."}</Text>
           <Text numberOfLines={1} style={styles.heroArtist}>{heroTrack?.artist ?? "A soundtrack for right now"}</Text>
-          <Pressable onPress={() => heroTrack ? play(heroTrack, recentTracks.length ? recentTracks : tracks) : router.push("/(tabs)/search")} style={styles.viewButton}>
+          <Pressable onPress={() => heroTrack ? play(heroTrack, recentTracks.length ? recentTracks : tracks) : router.navigate("/(tabs)/search")} style={styles.viewButton} accessibilityRole="button" accessibilityLabel={heroTrack ? `Listen now: ${heroTrack.title} by ${heroTrack.artist}` : "Explore music"}>
             <Text style={styles.viewText}>{heroTrack ? "Listen now" : "Explore music"}</Text>
             <Ionicons name="arrow-forward" size={17} color="#101014" />
           </Pressable>
@@ -86,31 +87,31 @@ export default function ListenScreen() {
 
       <ScrollReveal scrollY={scrollY}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.quickActions}>
-          <GlassActionPill icon="play" label="Play mix" onPress={() => heroTrack ? play(heroTrack, recentTracks.length ? recentTracks : tracks) : router.push("/(tabs)/search")} active />
-          <GlassActionPill icon="compass-outline" label="Discover" onPress={() => router.push("/(tabs)/search")} />
-          <GlassActionPill icon="heart-outline" label="Liked" onPress={() => router.push("/liked")} />
-          <GlassActionPill icon="albums-outline" label="Library" onPress={() => router.push("/(tabs)/library")} />
+          <GlassActionPill icon="play" label="Play mix" onPress={() => heroTrack ? play(heroTrack, recentTracks.length ? recentTracks : tracks) : router.navigate("/(tabs)/search")} active />
+          <GlassActionPill icon="compass-outline" label="Discover" onPress={() => router.navigate("/(tabs)/search")} />
+          <GlassActionPill icon="heart-outline" label="Liked" onPress={() => router.navigate("/liked")} />
+          <GlassActionPill icon="albums-outline" label="Library" onPress={() => router.navigate("/(tabs)/library")} />
         </ScrollView>
       </ScrollReveal>
 
       <ScrollReveal scrollY={scrollY}><View style={styles.section}>
         <View style={styles.sectionHeading}>
-          <Text style={styles.sectionTitle}>Recently Played</Text>
-          <Pressable onPress={() => router.push("/(tabs)/library")} style={styles.seeAll}><Text style={styles.seeAllText}>See all</Text><Ionicons name="chevron-forward" size={16} color={colors.muted} /></Pressable>
+          <Text style={styles.sectionTitle} accessibilityRole="header">{recentTracks.length ? "Recently Played" : "Trending Now"}</Text>
+          {recentTracks.length ? <Pressable onPress={() => router.navigate("/(tabs)/library")} style={styles.seeAll} accessibilityRole="button" accessibilityLabel="See all recently played in Library"><Text style={styles.seeAllText}>See all</Text><Ionicons name="chevron-forward" size={16} color={colors.muted} /></Pressable> : null}
         </View>
         {horizontalRecent.length ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontal}>
-          {horizontalRecent.slice(0, 12).map((track, index) => <Pressable key={track.id} onPress={() => play(track, horizontalRecent)} style={({ pressed }) => [styles.albumCard, { opacity: pressed ? 0.82 : 1, transform: [{ scale: pressed ? 0.97 : 1 }] }]}>
+          {horizontalRecent.slice(0, 12).map((track) => <Pressable key={track.id} onPress={() => play(track, horizontalRecent)} accessibilityRole="button" accessibilityLabel={`Play ${track.title} by ${track.artist}`} style={({ pressed }) => [styles.albumCard, { opacity: pressed ? 0.82 : 1, transform: [{ scale: pressed ? 0.97 : 1 }] }]}>
             {track.artwork ? <Image source={{ uri: track.artwork }} style={styles.albumArt} /> : <View style={styles.albumFallback}><Ionicons name="musical-notes" size={30} color={colors.accent} /></View>}
             <Text numberOfLines={1} style={styles.albumTitle}>{track.title}</Text>
             <Text numberOfLines={1} style={styles.albumArtist}>{track.artist}</Text>
           </Pressable>)}
-        </ScrollView> : <Text style={styles.emptyText}>{isLoading ? "Finding music for you…" : "Your recently played tracks will appear here."}</Text>}
+        </ScrollView> : <Text style={styles.emptyText}>{isLoading ? "Finding music for you…" : "Trending tracks are unavailable right now. Pull down to try again."}</Text>}
       </View></ScrollReveal>
 
       <ScrollReveal scrollY={scrollY} delay={70}><View style={styles.section}>
-        <View style={styles.sectionHeading}><Text style={styles.sectionTitle}>Made for you</Text><Pressable onPress={() => router.push("/(tabs)/search")}><Text style={styles.seeAllText}>Explore</Text></Pressable></View>
+        <View style={styles.sectionHeading}><Text style={styles.sectionTitle} accessibilityRole="header">Made for you</Text><Pressable onPress={() => router.navigate("/(tabs)/search")} accessibilityRole="button" accessibilityLabel="Explore playlists in Search" hitSlop={8}><Text style={styles.seeAllText}>Explore</Text></Pressable></View>
         {playlistsLoading ? <Text style={styles.emptyText}>Curating your mix…</Text> : <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontal}>
-          {playlists.slice(0, 10).map((playlist) => <Pressable key={playlist.id} onPress={() => playlist.sourcePlaylistId && router.push({ pathname: "/playlist/[id]", params: { id: playlist.sourcePlaylistId, title: playlist.title, artwork: playlist.artwork } })} style={styles.playlistCard}>
+          {playlists.slice(0, 10).map((playlist) => <Pressable key={playlist.id} disabled={!playlist.sourcePlaylistId} accessibilityRole="button" accessibilityLabel={playlist.sourcePlaylistId ? `Open playlist ${playlist.title}` : `${playlist.title}, unavailable`} accessibilityState={{ disabled: !playlist.sourcePlaylistId }} onPress={() => { if (playlist.sourcePlaylistId) pushOnce({ pathname: "/playlist/[id]", params: { id: playlist.sourcePlaylistId, title: playlist.title, artwork: playlist.artwork } }); }} style={[styles.playlistCard, !playlist.sourcePlaylistId && { opacity: 0.55 }]}>
             {playlist.artwork ? <Image source={{ uri: playlist.artwork }} style={styles.albumArt} /> : <View style={styles.albumFallback}><Ionicons name="albums" size={30} color={colors.accent} /></View>}
             <Text numberOfLines={1} style={styles.albumTitle}>{playlist.title}</Text><Text numberOfLines={1} style={styles.albumArtist}>{playlist.subtitle ?? "Playlist"}</Text>
           </Pressable>)}
@@ -118,11 +119,10 @@ export default function ListenScreen() {
       </View></ScrollReveal>
 
       <ScrollReveal scrollY={scrollY} delay={110}><View style={styles.section}>
-        <View style={styles.sectionHeading}><Text style={styles.sectionTitle}>Discover something new</Text><Pressable onPress={() => { void refetch(); }}><Ionicons name="refresh" size={18} color={colors.muted} /></Pressable></View>
-        {error ? <Text style={styles.emptyText}>Could not load recommendations. Pull down to try again.</Text> : tracks.slice(0, 6).map((track) => <Pressable key={track.id} onPress={() => play(track, tracks)} style={styles.trackRow}>
+        <View style={styles.sectionHeading}><Text style={styles.sectionTitle} accessibilityRole="header">Discover something new</Text><Pressable onPress={() => { void refetch(); }} accessibilityRole="button" accessibilityLabel="Refresh recommendations" hitSlop={10}><Ionicons name="refresh" size={18} color={colors.muted} /></Pressable></View>
+        {error ? <Text style={styles.emptyText}>Could not load recommendations. Pull down to try again.</Text> : tracks.slice(0, 6).map((track) => <Pressable key={track.id} onPress={() => play(track, tracks)} style={styles.trackRow} accessibilityRole="button" accessibilityLabel={`Play ${track.title} by ${track.artist}`}>
           {track.artwork ? <Image source={{ uri: track.artwork }} style={styles.trackArt} /> : <View style={styles.trackArtFallback}><Ionicons name="musical-notes" color={colors.accent} size={18} /></View>}
           <View style={styles.trackCopy}><Text numberOfLines={1} style={styles.albumTitle}>{track.title}</Text><Text numberOfLines={1} style={styles.albumArtist}>{track.artist}</Text></View>
-          <Ionicons name="ellipsis-horizontal" size={19} color={colors.muted} />
         </Pressable>)}
       </View></ScrollReveal>
     </Animated.ScrollView>
@@ -132,7 +132,7 @@ export default function ListenScreen() {
 
 function createStyles(colors: ThemePalette, isDark: boolean) { return StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
-  content: { paddingBottom: 34 },
+  content: { paddingBottom: 120 },
   header: { height: 82, paddingHorizontal: 20, flexDirection: "row", alignItems: "center", justifyContent: "space-between", borderBottomWidth: 1, borderBottomColor: colors.border },
   brand: { flexDirection: "row", alignItems: "center", gap: 12 },
   logo: { width: 46, height: 46, borderRadius: 14 },

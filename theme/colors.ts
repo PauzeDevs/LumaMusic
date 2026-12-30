@@ -1,7 +1,7 @@
 export type ThemePalette = {
   background: string; surface: string; surfaceElevated: string; surfaceSoft: string;
   border: string; text: string; muted: string; subtle: string; accent: string;
-  accentStrong: string; mint: string; pink: string; orange: string; danger: string;
+  accentStrong: string; onAccent: string; mint: string; pink: string; orange: string; danger: string;
 };
 
 // Apple Music-style palettes: true black / white pages, grouped surfaces,
@@ -9,14 +9,14 @@ export type ThemePalette = {
 export const darkColors: ThemePalette = {
   background: "#000000", surface: "#1C1C1E", surfaceElevated: "#2C2C2E",
   surfaceSoft: "#2C2C2E", border: "rgba(84,84,88,0.55)", text: "#FFFFFF",
-  muted: "#98989F", subtle: "#636366", accent: "#FA2D48", accentStrong: "#E0213C",
+  muted: "#98989F", subtle: "#636366", accent: "#FA2D48", accentStrong: "#E0213C", onAccent: "#FFFFFF",
   mint: "#30D158", pink: "#FF6482", orange: "#FF9F0A", danger: "#FF453A"
 };
 
 export const lightColors: ThemePalette = {
   background: "#FFFFFF", surface: "#F2F2F7", surfaceElevated: "#FFFFFF",
   surfaceSoft: "#E9E9EB", border: "rgba(60,60,67,0.14)", text: "#000000",
-  muted: "#6E6E73", subtle: "#AEAEB2", accent: "#FA2D48", accentStrong: "#D91E38",
+  muted: "#6E6E73", subtle: "#AEAEB2", accent: "#FA2D48", accentStrong: "#D91E38", onAccent: "#FFFFFF",
   mint: "#248A3D", pink: "#D30F45", orange: "#C93400", danger: "#D70015"
 };
 
@@ -35,3 +35,23 @@ export const typography = {
   footnote: { fontSize: 13, lineHeight: 18, fontWeight: "400" },
   caption: { fontSize: 12, lineHeight: 16, fontWeight: "400" }
 } as const;
+
+export type AccentThemeName = "red" | "violet" | "blue" | "green" | "amber" | "rose" | "arctic" | "mono";
+// Pastel accents read well on black but wash out on white, so light mode uses
+// deeper variants of the same hues (mono flips to near-black).
+export const darkAccents: Record<AccentThemeName, string> = {
+  red: "#FA2D48", violet: "#B69BFF", blue: "#72B7F4", green: "#35B88A",
+  amber: "#E7A84B", rose: "#F080A8", arctic: "#8BD9E8", mono: "#D5D5D5"
+};
+export const lightAccents: Record<AccentThemeName, string> = {
+  red: "#D7002E", violet: "#6D28D9", blue: "#0B63CE", green: "#0B7A55",
+  amber: "#9A5B00", rose: "#C2185B", arctic: "#0E7490", mono: "#1C1C1E"
+};
+export const darkOnAccents: Record<AccentThemeName, string> = {
+  red: "#FFFFFF", violet: "#241243", blue: "#0A2A44", green: "#06382A",
+  amber: "#3D2703", rose: "#4A0E24", arctic: "#083344", mono: "#1C1C1E"
+};
+export const lightOnAccents: Record<AccentThemeName, string> = {
+  red: "#FFFFFF", violet: "#FFFFFF", blue: "#FFFFFF", green: "#FFFFFF",
+  amber: "#FFFFFF", rose: "#FFFFFF", arctic: "#FFFFFF", mono: "#FFFFFF"
+};
