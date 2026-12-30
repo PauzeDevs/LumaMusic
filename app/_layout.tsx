@@ -5,7 +5,6 @@ import { useEffect } from "react";
 import { DotPattern } from "../components/DotPattern";
 import { StatusBar } from "expo-status-bar";
 import { AudioPlayerProvider } from "../providers/AudioPlayerProvider";
-import PoTokenWebViewHost from "../components/PoTokenWebViewHost";
 import { GlassBlurTarget } from "../modules/liquid-glass/src/GlassBlurTarget";
 import { useTheme } from "../theme/useTheme";
 import { registerIfAlreadyAllowed } from "../services/notifications";
@@ -65,4 +64,4 @@ export default function RootLayout() {
     // no empty-library flash, no interaction with unhydrated stores.
     return <View style={{ flex: 1, backgroundColor: systemScheme === "light" ? lightColors.background : darkColors.background }} />;
   }
-  return <QueryClientProvider client={queryClient}><AudioPlayerProvider><><PoTokenWebViewHost /><ThemedNavigator /></></AudioPlayerProvider></QueryClientProvider>; }
+  return <QueryClientProvider client={queryClient}><AudioPlayerProvider><ThemedNavigator /></AudioPlayerProvider></QueryClientProvider>; }

@@ -145,6 +145,10 @@ test("track sanitization rejects unsafe fields", () => {
   assert.equal(clean?.title.length, 300);
   assert.equal(sanitizeTrack(null), null);
   assert.equal(sanitizeTrack({ id: "x", source: "local", localUri: "/etc/passwd" }), null);
+  // Dead legacy sources have no playback route and are dropped, not
+  // relabelled as playable YouTube Music tracks.
+  assert.equal(sanitizeTrack({ id: "x", source: "audius" }), null);
+  assert.equal(sanitizeTrack({ id: "x", source: "mock" }), null);
 });
 
 test("customization sanitization revalidates extension manifests", () => {
@@ -165,8 +169,11 @@ test("customization sanitization revalidates extension manifests", () => {
   });
   assert.deepEqual(clean.installedModules, ["a"]);
   assert.equal(clean.extensions.length, 1);
-  // Approved permissions cannot exceed what the manifest requests.
-  assert.deepEqual(clean.extensions[0].approvedPermissions, ["read_library"]);
+  // Declarative modules can no longer request library/queue/network
+  // permissions: a legacy install survives rehydration with them stripped,
+  // so nothing remains approved either.
+  assert.deepEqual(clean.extensions[0].manifest.permissions, []);
+  assert.deepEqual(clean.extensions[0].approvedPermissions, []);
 });
 
 test("stats sanitization prunes invalid days and recomputes totals", () => {

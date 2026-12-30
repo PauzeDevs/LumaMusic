@@ -50,7 +50,11 @@ export function oneOf<T extends string>(value: unknown, allowed: readonly T[], f
     : fallback;
 }
 
-const TRACK_SOURCES = ["mock", "audius", "youtube_music", "local"] as const;
+const TRACK_SOURCES = ["youtube_music", "local"] as const;
+// Dead sources from older builds: no playback route exists for them, so a
+// persisted entry carrying one is dropped rather than relabelled as a
+// playable YouTube Music track.
+const DEAD_TRACK_SOURCES = new Set(["mock", "audius"]);
 
 function safeArtwork(value: unknown): string {
   if (typeof value !== "string" || value.length > 2048) return "";
@@ -65,6 +69,7 @@ export function sanitizeTrack(value: unknown): MusicTrack | null {
   if (!isRecord(value)) return null;
   const id = boundedString(value.id, 300);
   if (!id) return null;
+  if (typeof value.source === "string" && DEAD_TRACK_SOURCES.has(value.source)) return null;
   const source = oneOf(value.source, TRACK_SOURCES, "youtube_music");
   const track: MusicTrack = {
     id,
@@ -281,7 +286,16 @@ export function sanitizeCustomization(value: unknown) {
       if (extensions.length >= LIMITS.extensions || !isRecord(entry)) continue;
       let manifest: ModuleManifest;
       try {
-        manifest = validateModuleManifest(entry.manifest);
+        // Declarative modules can no longer request library/queue/network
+        // permissions (nothing enforces them). A module installed by an
+        // older build that requested them survives rehydration with those
+        // legacy permissions stripped — and therefore unapproved below —
+        // instead of vanishing; new installs are still rejected outright
+        // by validateModuleManifest at install time.
+        const persisted = isRecord(entry.manifest)
+          ? { ...entry.manifest, permissions: [] }
+          : entry.manifest;
+        manifest = validateModuleManifest(persisted);
       } catch {
         continue; // A tampered manifest loses the extension, not the app.
       }
