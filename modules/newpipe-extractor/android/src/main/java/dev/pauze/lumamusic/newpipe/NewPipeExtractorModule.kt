@@ -159,10 +159,26 @@ class NewPipeExtractorModule : Module() {
 
         require(quality in setOf("standard", "high", "very_high")) { "Invalid audio quality preference." }
         val audioStreams = extractor.audioStreams.filter { it.isUrl && it.content.isNotBlank() }
-        val target = when (quality) { "high" -> 160_000; "very_high" -> 256_000; else -> 0 }
-        val preferred = if (target > 0) audioStreams.filter { it.averageBitrate >= target } else emptyList()
-        val best = if (preferred.isNotEmpty()) preferred.maxByOrNull { it.averageBitrate } else {
-          audioStreams.sortedWith(compareByDescending<org.schabi.newpipe.extractor.stream.AudioStream> { it.format?.mimeType?.contains("audio/mp4") == true }.thenByDescending { it.averageBitrate }).firstOrNull()
+        // Quality values are bitrate caps, mirroring the JS selector:
+        // standard (also used for Data Saver) caps at 128 kbps instead of
+        // returning the best 256 kbps stream, and high caps at 160 kbps
+        // instead of matching Very High.
+        val cap = when (quality) { "high" -> 160_000; "very_high" -> 256_000; else -> 128_000 }
+        val knownBitrate = audioStreams.filter { it.averageBitrate > 0 }
+        val withinCap = knownBitrate.filter { it.averageBitrate <= cap }
+        val mp4First = compareByDescending<org.schabi.newpipe.extractor.stream.AudioStream> {
+          it.format?.mimeType?.contains("audio/mp4") == true
+        }
+        val best = when {
+          withinCap.isNotEmpty() -> withinCap.sortedWith(
+            compareByDescending<org.schabi.newpipe.extractor.stream.AudioStream> { it.averageBitrate }
+              .then(mp4First)
+          ).first()
+          knownBitrate.isNotEmpty() -> knownBitrate.sortedWith(
+            compareBy<org.schabi.newpipe.extractor.stream.AudioStream> { it.averageBitrate }
+              .then(mp4First)
+          ).first()
+          else -> audioStreams.sortedWith(mp4First).firstOrNull()
         } ?: throw IllegalStateException("NewPipe did not return a direct audio stream.")
 
         mapOf(

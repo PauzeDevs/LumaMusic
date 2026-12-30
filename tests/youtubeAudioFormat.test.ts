@@ -6,10 +6,11 @@ const opus256={url:"https://rr1.googlevideo.com/opus256",mimeType:"audio/webm; c
 const aac128={url:"https://rr1.googlevideo.com/aac",mimeType:"audio/mp4; codecs=mp4a.40.2",bitrate:128_000};
 const aac192={url:"https://rr1.googlevideo.com/aac192",mimeType:"audio/mp4; codecs=mp4a.40.2",bitrate:192_000};
 const opus96={url:"https://rr1.googlevideo.com/opus96",mimeType:"audio/webm; codecs=opus",bitrate:96_000};
-test("standard preserves existing MP4-first compatibility",()=>assert.equal(selectBestYouTubeAudioFormat([opus256,aac128],false),aac128));
-test("high prefers highest stream meeting 160 kbps",()=>assert.equal(selectBestYouTubeAudioFormat([aac192,opus160,opus256],false,"high"),opus256));
-test("very high prefers streams meeting 256 kbps",()=>assert.equal(selectBestYouTubeAudioFormat([opus160,opus256],false,"very_high"),opus256));
-test("falls back to legacy compatible ranking below target",()=>assert.equal(selectBestYouTubeAudioFormat([opus96,aac128],false,"very_high"),aac128));
+test("standard caps at 128 kbps instead of picking the best stream",()=>assert.equal(selectBestYouTubeAudioFormat([opus256,aac128],false),aac128));
+test("high caps at 160 kbps instead of matching very high",()=>assert.equal(selectBestYouTubeAudioFormat([aac192,opus160,opus256],false,"high"),opus160));
+test("very high caps at 256 kbps",()=>assert.equal(selectBestYouTubeAudioFormat([opus160,opus256],false,"very_high"),opus256));
+test("picks highest stream at or below the cap",()=>assert.equal(selectBestYouTubeAudioFormat([opus96,aac128],false,"very_high"),aac128));
 test("data saver overrides quality and prefers <=128 kbps",()=>assert.equal(selectBestYouTubeAudioFormat([opus160,opus96,aac128],true,"very_high"),aac128));
-test("data saver preserves legacy ranking when no stream meets budget",()=>assert.equal(selectBestYouTubeAudioFormat([opus256,aac192],true)?.url,aac192.url));
+test("data saver picks closest stream above budget when none fits",()=>assert.equal(selectBestYouTubeAudioFormat([opus256,aac192],true)?.url,aac192.url));
 test("invalid and non-audio formats are ignored",()=>{assert.equal(selectBestYouTubeAudioFormat([{url:"https://rr1.googlevideo.com/video",mimeType:"video/mp4",bitrate:900000},{url:"",mimeType:"audio/mp4",bitrate:200000},{url:"https://rr1.googlevideo.com/audio",mimeType:"audio/mp4",bitrate:128000}],false)?.mimeType,"audio/mp4");assert.equal(selectBestYouTubeAudioFormat([],false),undefined);});
+test("null formats and null entries do not crash",()=>{assert.equal(selectBestYouTubeAudioFormat(null,false),undefined);assert.equal(selectBestYouTubeAudioFormat(undefined,false),undefined);assert.equal(selectBestYouTubeAudioFormat([null as never,opus96],false),opus96);});

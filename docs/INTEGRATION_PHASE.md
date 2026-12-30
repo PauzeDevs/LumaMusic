@@ -22,7 +22,7 @@ The resolver is best-effort and depends on undocumented provider interfaces and 
 
 ## Data model
 
-YouTube Music tracks use namespaced IDs (`youtube:<videoId>`) and retain a canonical YouTube Music URL. The legacy `audius` source literal remains in the type temporarily so previously persisted library entries can be read safely; the Audius service and API requests have been removed from the active app code.
+YouTube Music tracks use namespaced IDs (`youtube:<videoId>`) and retain a canonical YouTube Music URL. The legacy `audius`/`mock` source literals have been removed from the type; previously persisted entries with those sources have no playback route.
 
 ## Not yet integrated
 

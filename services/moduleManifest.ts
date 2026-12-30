@@ -1,5 +1,17 @@
-export const MODULE_PERMISSION_IDS = ["read_library", "manage_queue", "network_access"] as const;
-export type ModulePermission = typeof MODULE_PERMISSION_IDS[number];
+/**
+ * Declarative appearance modules.
+ *
+ * Honesty note: this build executes no third-party code, so there is no
+ * capability a module could exercise with a library/queue/network
+ * permission. Those permissions were previously offered in the UI and
+ * "granted" while nothing enforced or used them. They are no longer
+ * grantable: new manifests must request no permissions. The legacy
+ * permission names remain in the type only so previously persisted
+ * installs still type-check and can be revoked/removed.
+ */
+export const MODULE_PERMISSION_IDS = [] as const;
+export type ModulePermission = "read_library" | "manage_queue" | "network_access";
+
 export type ModuleManifest = {
   id: string;
   name: string;
@@ -9,8 +21,9 @@ export type ModuleManifest = {
   kind: "declarative";
   appearance?: { accent?: "red" | "violet" | "blue" | "green" | "amber" | "rose" | "arctic" | "mono"; surface?: "liquid" | "frosted" | "clear" | "matte" };
 };
+
 const ID_PATTERN = /^[a-z0-9][a-z0-9._-]{2,63}$/;
-const PERMISSIONS = new Set<string>(MODULE_PERMISSION_IDS);
+
 export function validateModuleManifest(input: unknown): ModuleManifest {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("Manifest must be a JSON object.");
   const value = input as Record<string, unknown>;
@@ -19,13 +32,17 @@ export function validateModuleManifest(input: unknown): ModuleManifest {
   if (unknownKeys.length) throw new Error(`Unsupported manifest field: ${unknownKeys[0]}`);
   if (value.kind !== "declarative") throw new Error("Only declarative modules are supported. Executable JavaScript is not allowed.");
   if (typeof value.id !== "string" || !ID_PATTERN.test(value.id)) throw new Error("Module ID must be 3–64 characters and use lowercase letters, numbers, dots, underscores or hyphens.");
-  if (typeof value.name !== "string" || !value.name.trim() || value.name.length > 48) throw new Error("Module name is required and must be at most 48 characters.");
+  if (typeof value.name !== "string" || !value.name.trim() || value.name.trim().length > 48) throw new Error("Module name is required and must be at most 48 characters.");
   if (typeof value.version !== "string" || !/^\d+\.\d+\.\d+$/.test(value.version)) throw new Error("Version must use semantic versioning, for example 1.0.0.");
-  if (typeof value.description !== "string" || value.description.length > 180) throw new Error("Description is required and must be at most 180 characters.");
-  if (!Array.isArray(value.permissions) || value.permissions.length > MODULE_PERMISSION_IDS.length) throw new Error("Permissions must be an array of supported permission IDs.");
-  const permissions = value.permissions as unknown[];
-  if (permissions.some((permission) => typeof permission !== "string" || !PERMISSIONS.has(permission))) throw new Error("Manifest requests an unknown permission.");
-  if (new Set(permissions).size !== permissions.length) throw new Error("Manifest contains duplicate permissions.");
+  if (typeof value.description !== "string" || value.description.trim().length > 180) throw new Error("Description is required and must be at most 180 characters.");
+  if (value.permissions !== undefined) {
+    if (!Array.isArray(value.permissions)) throw new Error("Permissions must be an array.");
+    if (value.permissions.length > 0) {
+      throw new Error(
+        "Declarative modules cannot access your library, queue or network in this build, so they cannot request permissions. Remove the permissions field."
+      );
+    }
+  }
   let appearance: ModuleManifest["appearance"];
   if (value.appearance !== undefined) {
     if (!value.appearance || typeof value.appearance !== "object" || Array.isArray(value.appearance)) throw new Error("Appearance must be an object.");
@@ -36,7 +53,18 @@ export function validateModuleManifest(input: unknown): ModuleManifest {
     const surfaces = ["liquid", "frosted", "clear", "matte"];
     if (raw.accent !== undefined && !accents.includes(String(raw.accent))) throw new Error("Unsupported appearance accent.");
     if (raw.surface !== undefined && !surfaces.includes(String(raw.surface))) throw new Error("Unsupported appearance surface.");
-    appearance = { accent: raw.accent as NonNullable<ModuleManifest["appearance"]>["accent"], surface: raw.surface as NonNullable<ModuleManifest["appearance"]>["surface"] };
+    const parsed: NonNullable<ModuleManifest["appearance"]> = {};
+    if (raw.accent !== undefined) parsed.accent = raw.accent as NonNullable<ModuleManifest["appearance"]>["accent"];
+    if (raw.surface !== undefined) parsed.surface = raw.surface as NonNullable<ModuleManifest["appearance"]>["surface"];
+    if (Object.keys(parsed).length > 0) appearance = parsed;
   }
-  return { id: value.id, name: value.name.trim(), version: value.version, description: value.description.trim(), permissions: permissions as ModulePermission[], kind: "declarative", ...(appearance ? { appearance } : {}) };
+  return {
+    id: value.id,
+    name: value.name.trim(),
+    version: value.version,
+    description: value.description.trim(),
+    permissions: [],
+    kind: "declarative",
+    ...(appearance ? { appearance } : {})
+  };
 }

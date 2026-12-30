@@ -228,7 +228,7 @@ export default function AudioSettingsScreen() {
           <Text style={stylesForScreen.sectionLabel}>Stream quality</Text>
           <Text style={stylesForScreen.cardSub}>Preferred source bitrate; actual quality depends on formats available for each track.</Text>
           <View style={{ flexDirection: "row", gap: 8, marginTop: 10 }}>
-            {([{ value: "standard", label: "Standard", detail: "Best available" }, { value: "high", label: "High", detail: "Target 160 kbps" }, { value: "very_high", label: "Very High", detail: "Target 256 kbps" }] as const).map((option) => (
+            {([{ value: "standard", label: "Standard", detail: "Up to 128 kbps" }, { value: "high", label: "High", detail: "Up to 160 kbps" }, { value: "very_high", label: "Very High", detail: "Up to 256 kbps" }] as const).map((option) => (
               <Pressable key={option.value} accessibilityRole="radio" accessibilityState={{ selected: audioQuality === option.value }} onPress={() => setAudioQuality(option.value)} style={{ flex: 1, padding: 10, borderRadius: 12, borderWidth: 1, borderColor: audioQuality === option.value ? colors.accent : colors.border, backgroundColor: audioQuality === option.value ? colors.surface : "transparent" }}>
                 <Text style={{ color: colors.text, fontSize: 15, fontWeight: "600" }}>{option.label}</Text>
                 <Text style={{ color: colors.muted, fontSize: 13, marginTop: 4 }}>{option.detail}</Text>
@@ -245,7 +245,7 @@ export default function AudioSettingsScreen() {
             <View style={[stylesForScreen.toggleDot, dataSaverEnabled && stylesForScreen.toggleDotOn]} />
           </Pressable>
         </View>
-        <Text style={stylesForScreen.sourceNote}>High targets 160 kbps and Very High targets 256 kbps, falling back to the best available stream if unavailable. These are preferences, not guarantees; local files are not transcoded. Data Saver takes priority.</Text>
+        <Text style={stylesForScreen.sourceNote}>Standard caps at 128 kbps, High at 160 kbps and Very High at 256 kbps, using the closest available stream at or below the cap. These are preferences, not guarantees; local files are not transcoded. Data Saver takes priority.</Text>
         <View style={stylesForScreen.qualityMetaRow}>
           <View style={stylesForScreen.qualityMeta}><Text style={stylesForScreen.smallNote}>Format</Text><Text style={stylesForScreen.qualityMetaValue}>{sourceQuality.format}</Text></View>
           <View style={stylesForScreen.qualityMeta}><Text style={stylesForScreen.smallNote}>MIME type</Text><Text style={stylesForScreen.qualityMetaValue}>{sourceQuality.mimeType}</Text></View>

@@ -1,10 +1,24 @@
 import { Linking } from "react-native";
 import type { MusicArtist, MusicPlaylist, MusicTrack } from "../types/music";
+import { readBoundedText } from "./boundedResponse";
 import { rankTracksForQuery } from "./searchRanking";
+import { collectSearchPages } from "./searchPagination";
+import {
+  artistHandle,
+  continuationTokens,
+  isValidVideoId,
+  readText,
+  safeLimit,
+  selectTracklistSection,
+  shelfRows,
+  youtubeMusicWatchUrl,
+  type Obj
+} from "./youtubeMusicParsing";
 
 const SEARCH_URL = "https://music.youtube.com/youtubei/v1/search?prettyPrint=false";
 const BROWSE_URL = "https://music.youtube.com/youtubei/v1/browse?prettyPrint=false";
 const NEXT_URL = "https://music.youtube.com/youtubei/v1/next?prettyPrint=false";
+const MAX_INNERTUBE_BYTES = 5 * 1024 * 1024;
 
 const CONTEXT = {
   client: {
@@ -21,14 +35,13 @@ const FILTER_PLAYLISTS = "EgWKAQIoAWoKEAkQBRAKEAMQBA==";
 const FILTER_ARTISTS = "EgWKAQIgAWoKEAkQBRAKEAMQBA==";
 const FILTER_ALBUMS = "EgWKAQIYAWoKEAkQBRAKEAMQBA==";
 
-type Obj = Record<string, any>;
-
-function readText(value: any): string {
-  if (!value) return "";
-  if (typeof value === "string") return value;
-  if (typeof value.text === "string") return value.text;
-  if (Array.isArray(value.runs)) return value.runs.map((run: Obj) => run.text ?? "").join("");
-  return value.simpleText ?? "";
+export class InnerTubeError extends Error {
+  readonly status?: number;
+  constructor(message: string, status?: number) {
+    super(message);
+    this.name = "InnerTubeError";
+    this.status = status;
+  }
 }
 
 function titleFor(item: Obj): string {
@@ -42,22 +55,22 @@ function browseIdFor(item: Obj): string {
     item.title?.runs?.find((run: Obj) => run.navigationEndpoint?.browseEndpoint)?.navigationEndpoint?.browseEndpoint,
     item.flexColumns?.[0]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs?.find((run: Obj) => run.navigationEndpoint?.browseEndpoint)?.navigationEndpoint?.browseEndpoint
   ];
-  return endpoints.find((endpoint) => endpoint?.browseId)?.browseId ?? "";
+  const browseId = endpoints.find((endpoint) => typeof endpoint?.browseId === "string")?.browseId ?? "";
+  return /^[A-Za-z0-9_-]+$/.test(browseId) ? browseId : "";
 }
 
 function upgradeThumbnail(rawUrl: string, videoId?: string): string {
   if (!rawUrl) {
-    return videoId ? `https://i.ytimg.com/vi/${videoId}/maxresdefault.jpg` : "";
+    return videoId && isValidVideoId(videoId)
+      ? `https://i.ytimg.com/vi/${videoId}/maxresdefault.jpg`
+      : "";
   }
-
-  // YouTube Music frequently returns several thumbnail sizes for the same
-  // artwork. Select the largest source first, then request a large square
-  // rendition from Google's image CDN instead of stretching a tiny preview.
+  // Only rewrite Google image CDN URLs; never pass through arbitrary
+  // thumbnail hosts from an untrusted payload unchanged in size params.
   return rawUrl
     .replace(/=w\d+-h\d+/g, "=w1000-h1000")
     .replace(/=s\d+/g, "=s1000")
-    .replace(/=w\d+/g, "=w1000")
-    .replace(/-rw/g, "-rw");
+    .replace(/=w\d+/g, "=w1000");
 }
 
 function thumbnailUrl(value: any): string {
@@ -69,7 +82,7 @@ function thumbnailUrl(value: any): string {
   ];
   const thumbnails = candidates.find((items) => Array.isArray(items) && items.length > 0) ?? [];
   const largest = thumbnails.reduce((best: Obj | null, current: Obj) => {
-    if (!current?.url) return best;
+    if (!current?.url || typeof current.url !== "string" || !current.url.startsWith("https://")) return best;
     const score = (Number(current.width) || 0) * (Number(current.height) || 0);
     const bestScore = best ? (Number(best.width) || 0) * (Number(best.height) || 0) : -1;
     return score >= bestScore ? current : best;
@@ -105,57 +118,6 @@ function collectRenderers(root: any, rendererName: string, output: Obj[] = []): 
   return output;
 }
 
-function continuationTokens(root: any, output: string[] = []): string[] {
-  const stack: unknown[] = [root];
-  let visited = 0;
-  while (stack.length > 0 && visited < 50_000 && output.length < 100) {
-    const current = stack.pop();
-    if (!current || typeof current !== "object") continue;
-    visited += 1;
-    if (Array.isArray(current)) {
-      for (let index = current.length - 1; index >= 0; index -= 1) stack.push(current[index]);
-      continue;
-    }
-    const record = current as Obj;
-    const token = record.continuation ?? record.nextContinuationData?.continuation ?? record.continuationEndpoint?.continuationCommand?.token;
-    if (typeof token === "string" && token.length > 0) output.push(token);
-    const values = Object.values(record);
-    for (let index = values.length - 1; index >= 0; index -= 1) {
-      if (values[index] && typeof values[index] === "object") stack.push(values[index]);
-    }
-  }
-  return output;
-}
-
-function releaseTrackSection(root: any): Obj | null {
-  const stack: unknown[] = [root];
-  const shelves: Obj[] = [];
-  let visited = 0;
-  while (stack.length > 0 && visited < 50_000) {
-    const current = stack.pop();
-    if (!current || typeof current !== "object") continue;
-    visited += 1;
-    if (Array.isArray(current)) {
-      for (let index = current.length - 1; index >= 0; index -= 1) stack.push(current[index]);
-      continue;
-    }
-    const record = current as Obj;
-    if (record.musicShelfRenderer || record.musicShelfContinuation) {
-      const shelf = record.musicShelfRenderer ?? record.musicShelfContinuation;
-      if (Array.isArray(shelf.contents)) shelves.push(shelf);
-      continue;
-    }
-    const values = Object.values(record);
-    for (let index = values.length - 1; index >= 0; index -= 1) {
-      if (values[index] && typeof values[index] === "object") stack.push(values[index]);
-    }
-  }
-  if (shelves.length === 0) return null;
-  // Album browse pages may also contain artist recommendations and related
-  // videos. Only consume the dedicated music shelf, never every nested row.
-  return shelves.sort((a, b) => (b.contents?.length ?? 0) - (a.contents?.length ?? 0))[0];
-}
-
 async function browseTracksWithContinuation(
   initialPayload: Obj,
   limit: number,
@@ -165,22 +127,27 @@ async function browseTracksWithContinuation(
   const seenTokens = new Set<string>();
   let payload = initialPayload;
   for (let page = 0; page < 12; page += 1) {
-    const section = releaseTrackSection(payload);
+    // Select the tracklist shelf by title/type. Picking the largest shelf
+    // relabelled recommendation shelves as the album/playlist tracklist.
+    const section = selectTracklistSection(payload);
     if (!section) break;
-    const rows = collectRenderers(section, "musicResponsiveListItemRenderer");
-    const pageTracks = rows.map(mapTrack).filter((item): item is MusicTrack => Boolean(item));
+    const pageTracks = shelfRows(section)
+      .map(mapTrack)
+      .filter((item): item is MusicTrack => Boolean(item));
     collected.push(...pageTracks.map((track) => ({
       ...track,
       artist: releaseMetadata?.artist || track.artist,
       artwork: releaseMetadata?.artwork || track.artwork
     })));
+    if (collected.length >= limit) break;
     const token = continuationTokens(section).find((candidate) => !seenTokens.has(candidate));
-    if (!token || collected.length >= limit) break;
+    if (!token) break;
     seenTokens.add(token);
     payload = await innerTubePost(BROWSE_URL, { continuation: token });
   }
   return uniqueById(collected).slice(0, limit);
 }
+
 function uniqueById<T extends { id: string }>(items: T[]): T[] {
   const seen = new Set<string>();
   return items.filter((item) => {
@@ -211,24 +178,26 @@ async function innerTubePost(url: string, body: Obj): Promise<Obj> {
     });
 
     if (!response.ok) {
-      throw new Error("YouTube Music InnerTube request failed (" + response.status + "). Please try again.");
+      throw new InnerTubeError(
+        "YouTube Music InnerTube request failed (" + response.status + "). Please try again.",
+        response.status
+      );
     }
-    const contentLength = Number(response.headers.get("content-length") || 0);
-    if (contentLength > 5 * 1024 * 1024) {
-      throw new Error("YouTube Music returned an unusually large response. Please try again.");
-    }
-    const bodyText = await response.text();
-    if (bodyText.length > 5 * 1024 * 1024) {
-      throw new Error("YouTube Music returned an unusually large response. Please try again.");
-    }
+    // Stream with a hard byte budget instead of downloading the whole body
+    // and only then discovering it was over 5 MB.
+    const bodyText = await readBoundedText(response, MAX_INNERTUBE_BYTES, "YouTube Music");
     try {
-      return JSON.parse(bodyText) as Obj;
+      const parsed = JSON.parse(bodyText) as Obj;
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        throw new Error("not an object");
+      }
+      return parsed;
     } catch {
-      throw new Error("YouTube Music returned an invalid response. Please try again.");
+      throw new InnerTubeError("YouTube Music returned an invalid response. Please try again.");
     }
   } catch (error) {
     if (controller.signal.aborted) {
-      throw new Error("YouTube Music request timed out. Check your connection and try again.");
+      throw new InnerTubeError("YouTube Music request timed out. Check your connection and try again.");
     }
     throw error;
   } finally {
@@ -240,9 +209,10 @@ async function searchRequest(query: string, params?: string): Promise<Obj> {
   try {
     return await innerTubePost(SEARCH_URL, { query, ...(params ? { params } : {}) });
   } catch (error) {
-    // A stale or rejected category filter must not make the whole search fail.
-    // Retry once without the filter so users still get general catalogue results.
-    if (!params) throw error;
+    // Only a rejected filter (HTTP 400) justifies an unfiltered retry.
+    // Retrying on timeouts/429/5xx doubled load and masked real errors
+    // behind unrelated unfiltered results.
+    if (!params || !(error instanceof InnerTubeError) || error.status !== 400) throw error;
     return innerTubePost(SEARCH_URL, { query });
   }
 }
@@ -250,16 +220,19 @@ async function searchRequest(query: string, params?: string): Promise<Obj> {
 function parseDuration(value: string): number {
   const match = value.match(/(?:^|\D)(\d{1,2}:\d{2}(?::\d{2})?)(?:\D|$)/);
   if (!match) return 0;
-  return match[1].split(":").map(Number).reduce((total, part) => total * 60 + (Number.isFinite(part) ? part : 0), 0);
+  const parts = match[1].split(":").map(Number);
+  if (parts.some((part) => !Number.isFinite(part)) || parts[parts.length - 1] > 59) return 0;
+  if (parts.length === 3 && parts[1] > 59) return 0;
+  return parts.reduce((total, part) => total * 60 + part, 0);
 }
 
 function artistFor(item: Obj): string {
   const byline = item.flexColumns?.[1]?.musicResponsiveListItemFlexColumnRenderer?.text ?? item.shortBylineText;
-  const runs: Obj[] = byline?.runs ?? [];
+  const runs: Obj[] = Array.isArray(byline?.runs) ? byline.runs : [];
   const linkedArtists = runs
     .filter((run) => {
       const id = run.navigationEndpoint?.browseEndpoint?.browseId ?? "";
-      return id.startsWith("UC") && readText(run).trim().length > 0;
+      return typeof id === "string" && id.startsWith("UC") && readText(run).trim().length > 0;
     })
     .map((run) => readText(run).trim());
 
@@ -272,23 +245,26 @@ function artistFor(item: Obj): string {
 }
 
 function mapTrack(item: Obj): MusicTrack | null {
+  if (!item || typeof item !== "object") return null;
   const titleData = item.flexColumns?.[0]?.musicResponsiveListItemFlexColumnRenderer?.text;
   const title = titleFor(item).trim();
-  const videoId =
+  const rawVideoId =
     item.playlistItemData?.videoId ??
     item.videoId ??
     item.navigationEndpoint?.watchEndpoint?.videoId ??
     item.overlay?.musicItemThumbnailOverlayRenderer?.content?.musicPlayButtonRenderer?.playNavigationEndpoint?.watchEndpoint?.videoId ??
     titleData?.runs?.find((run: Obj) => run.navigationEndpoint?.watchEndpoint?.videoId)?.navigationEndpoint?.watchEndpoint?.videoId;
 
-  if (!videoId || !title) return null;
+  // Unvalidated IDs flowed into playback, artwork URLs and external links.
+  if (!isValidVideoId(rawVideoId) || !title) return null;
+  const videoId = rawVideoId;
 
-  const durationText =
-    readText(item.fixedColumns?.[0]?.musicResponsiveListItemFixedColumnRenderer?.text) ||
-    readText(item.lengthText);
-  const durationSeconds = parseDuration(
-    durationText || readText(item.flexColumns?.[1]?.musicResponsiveListItemFlexColumnRenderer?.text)
-  );
+  const durationCandidates = [
+    readText(item.fixedColumns?.[0]?.musicResponsiveListItemFixedColumnRenderer?.text),
+    readText(item.lengthText),
+    readText(item.flexColumns?.[1]?.musicResponsiveListItemFlexColumnRenderer?.text)
+  ];
+  const durationSeconds = durationCandidates.map(parseDuration).find((value) => value > 0) ?? 0;
 
   return {
     id: "youtube:" + videoId,
@@ -308,11 +284,11 @@ function mapTrack(item: Obj): MusicTrack | null {
 function mapPlaylist(item: Obj): MusicPlaylist | null {
   const browseId = browseIdFor(item);
   const endpointId = item.navigationEndpoint?.watchPlaylistEndpoint?.playlistId ?? "";
-  const rawId = endpointId || browseId;
+  const rawId = (typeof endpointId === "string" && endpointId) || browseId;
   const playlistId = rawId.startsWith("VL") ? rawId.slice(2) : rawId;
   const title = titleFor(item).trim();
 
-  if ((!playlistId.startsWith("PL") && !playlistId.startsWith("RDCLAK")) || !title) return null;
+  if (!/^(PL|RDCLAK|OLAK)[A-Za-z0-9_-]+$/.test(playlistId) || !title) return null;
 
   return {
     id: "youtube-playlist:" + playlistId,
@@ -330,13 +306,15 @@ function mapPlaylist(item: Obj): MusicPlaylist | null {
 function mapArtist(item: Obj): MusicArtist | null {
   const browseId = browseIdFor(item);
   const name = titleFor(item).trim();
-  if (!browseId.startsWith("UC") || !name) return null;
+  if (!/^UC[A-Za-z0-9_-]{10,}$/.test(browseId) || !name) return null;
 
   return {
     id: "youtube-artist:" + browseId,
     sourceArtistId: browseId,
     name,
-    handle: "@" + name.toLowerCase().replace(/[^a-z0-9]+/g, ""),
+    // "" when no handle can be derived; the UI shows a generic label
+    // instead of a fabricated "@" for non-Latin names.
+    handle: artistHandle(name),
     bio: readText(item.subtitle ?? item.flexColumns?.[1]?.musicResponsiveListItemFlexColumnRenderer?.text),
     artwork: imageFor(item),
     followerCount: 0,
@@ -351,65 +329,86 @@ function searchItems(payload: Obj): Obj[] {
   ];
 }
 
-export async function searchYouTubeMusicTracks(query: string, limit = 25): Promise<MusicTrack[]> {
-  const normalized = query.trim();
-  if (!normalized) return [];
-  // Query with Songs filter first, then fallback to unfiltered if needed
-  const payload = await searchRequest(normalized, FILTER_SONGS);
-  let tracks = collectRenderers(payload, "musicResponsiveListItemRenderer")
-    .map(mapTrack)
-    .filter((item): item is MusicTrack => Boolean(item));
+/** Search with continuation pagination until `limit` unique items are collected. */
+async function searchPaged<T extends { id: string }>(
+  query: string,
+  params: string | undefined,
+  limit: number,
+  mapItem: (payload: Obj) => T[]
+): Promise<T[]> {
+  const payload = await searchRequest(query, params);
+  return collectSearchPages(
+    { items: mapItem(payload), continuationTokens: continuationTokens(payload) },
+    limit,
+    async (continuation) => {
+      const next = await innerTubePost(SEARCH_URL, { continuation });
+      return { items: mapItem(next), continuationTokens: continuationTokens(next) };
+    }
+  );
+}
 
-  if (tracks.length === 0) {
-    const fallbackPayload = await searchRequest(normalized);
-    tracks = collectRenderers(fallbackPayload, "musicResponsiveListItemRenderer")
+export async function searchYouTubeMusicTracks(query: string, limit = 25): Promise<MusicTrack[]> {
+  const normalized = typeof query === "string" ? query.trim().slice(0, 200) : "";
+  const safe = safeLimit(limit, 25, 100);
+  if (!normalized || safe === 0) return [];
+  const mapTracks = (payload: Obj) =>
+    collectRenderers(payload, "musicResponsiveListItemRenderer")
       .map(mapTrack)
       .filter((item): item is MusicTrack => Boolean(item));
-  }
 
-  return rankTracksForQuery(uniqueById(tracks), normalized).slice(0, limit);
+  let tracks = await searchPaged(normalized, FILTER_SONGS, safe, mapTracks);
+  if (tracks.length === 0) {
+    tracks = await searchPaged(normalized, undefined, safe, mapTracks);
+  }
+  return rankTracksForQuery(uniqueById(tracks), normalized).slice(0, safe);
 }
 
 export async function getDiscoveryTracks(limit = 20): Promise<MusicTrack[]> {
-  return searchYouTubeMusicTracks("top hits songs", limit);
+  return searchYouTubeMusicTracks("top hits songs", safeLimit(limit, 20, 100));
 }
 
 export async function searchYouTubeMusicPlaylists(query: string, limit = 12): Promise<MusicPlaylist[]> {
-  const normalized = query.trim();
-  if (!normalized) return [];
-  const payload = await searchRequest(normalized, FILTER_PLAYLISTS);
-  return uniqueById(searchItems(payload).map(mapPlaylist).filter((item): item is MusicPlaylist => Boolean(item))).slice(0, limit);
+  const normalized = typeof query === "string" ? query.trim().slice(0, 200) : "";
+  const safe = safeLimit(limit, 12, 50);
+  if (!normalized || safe === 0) return [];
+  return searchPaged(normalized, FILTER_PLAYLISTS, safe, (payload) =>
+    searchItems(payload).map(mapPlaylist).filter((item): item is MusicPlaylist => Boolean(item))
+  );
 }
 
 export async function getFeaturedPlaylists(limit = 8): Promise<MusicPlaylist[]> {
-  return searchYouTubeMusicPlaylists("popular music playlists", limit);
+  return searchYouTubeMusicPlaylists("popular music playlists", safeLimit(limit, 8, 50));
 }
 
 export async function searchYouTubeMusicArtists(query: string, limit = 20): Promise<MusicArtist[]> {
-  const normalized = query.trim();
-  if (!normalized) return [];
-  const payload = await searchRequest(normalized, FILTER_ARTISTS);
-  return uniqueById(searchItems(payload).map(mapArtist).filter((item): item is MusicArtist => Boolean(item))).slice(0, limit);
+  const normalized = typeof query === "string" ? query.trim().slice(0, 200) : "";
+  const safe = safeLimit(limit, 20, 50);
+  if (!normalized || safe === 0) return [];
+  return searchPaged(normalized, FILTER_ARTISTS, safe, (payload) =>
+    searchItems(payload).map(mapArtist).filter((item): item is MusicArtist => Boolean(item))
+  );
 }
 
 /** Search YouTube Music album and EP shelves. */
 export async function searchYouTubeMusicAlbums(query: string, limit = 20): Promise<MusicRelease[]> {
-  const normalized = query.trim();
-  if (!normalized) return [];
-  const payload = await searchRequest(normalized, FILTER_ALBUMS);
-  return uniqueById(searchItems(payload)
-    .map(mapRelease)
-    .filter((item): item is MusicRelease => Boolean(item))
-    .filter((item) => /^(MPRE|OLAK|M)/.test(item.browseId)))
-    .slice(0, limit);
+  const normalized = typeof query === "string" ? query.trim().slice(0, 200) : "";
+  const safe = safeLimit(limit, 20, 50);
+  if (!normalized || safe === 0) return [];
+  return searchPaged(normalized, FILTER_ALBUMS, safe, (payload) =>
+    searchItems(payload)
+      .map(mapRelease)
+      .filter((item): item is MusicRelease => Boolean(item))
+      .filter((item) => /^(MPRE|OLAK|M)/.test(item.browseId))
+  );
 }
 
 /**
  * Fetches the "Up Next" / Radio queue for a track directly from InnerTube /next
  */
 export async function getYouTubeMusicUpNextTracks(videoId: string, limit = 20): Promise<MusicTrack[]> {
-  const cleanId = videoId.replace(/^youtube:/i, "").trim();
-  if (!cleanId) return [];
+  const cleanId = typeof videoId === "string" ? videoId.replace(/^youtube:/i, "").trim() : "";
+  const safe = safeLimit(limit, 20, 100);
+  if (!isValidVideoId(cleanId) || safe === 0) return [];
   const payload = await innerTubePost(NEXT_URL, {
     videoId: cleanId,
     enablePersistentPlaylistPanel: true,
@@ -417,23 +416,29 @@ export async function getYouTubeMusicUpNextTracks(videoId: string, limit = 20): 
   });
   const panelItems = collectRenderers(payload, "playlistPanelVideoRenderer");
   const tracks = panelItems.map(mapTrack).filter((item): item is MusicTrack => Boolean(item));
-  return uniqueById(tracks).slice(0, limit);
+  return uniqueById(tracks).slice(0, safe);
 }
 
 /**
  * Fetches tracks inside a YouTube Music playlist via InnerTube /browse
  */
 export async function getYouTubeMusicPlaylistTracks(playlistId: string, limit = 100): Promise<MusicTrack[]> {
-  const cleanId = playlistId.replace(/^youtube-playlist:/i, "").trim();
-  if (!cleanId) return [];
+  const cleanId = typeof playlistId === "string"
+    ? playlistId.replace(/^youtube-playlist:/i, "").trim()
+    : "";
+  const safe = safeLimit(limit, 100, 500);
+  if (!/^[A-Za-z0-9_-]{10,128}$/.test(cleanId) || safe === 0) return [];
   const browseId = cleanId.startsWith("VL") ? cleanId : `VL${cleanId}`;
   const payload = await innerTubePost(BROWSE_URL, { browseId });
-  return browseTracksWithContinuation(payload, Math.max(1, Math.min(limit, 500)));
+  return browseTracksWithContinuation(payload, safe);
 }
 
 export async function openTrackInYouTubeMusic(track: MusicTrack): Promise<void> {
-  if (!track.youtubeUrl) throw new Error("This track does not have a playable link.");
-  await Linking.openURL(track.youtubeUrl);
+  // Allowlist: rebuild the URL from a validated video ID instead of
+  // opening whatever string happened to be stored on the track.
+  const url = youtubeMusicWatchUrl(track);
+  if (!url) throw new Error("This track does not have a playable link.");
+  await Linking.openURL(url);
 }
 
 /**
@@ -441,10 +446,11 @@ export async function openTrackInYouTubeMusic(track: MusicTrack): Promise<void> 
  * The artist browse ID is the UC... channel ID returned by artist search.
  */
 export async function getYouTubeMusicArtistTracks(artistId: string, limit = 30): Promise<MusicTrack[]> {
-  const browseId = artistId.trim();
-  if (!browseId.startsWith("UC")) return [];
+  const browseId = typeof artistId === "string" ? artistId.trim() : "";
+  const safe = safeLimit(limit, 30, 200);
+  if (!/^UC[A-Za-z0-9_-]{10,}$/.test(browseId) || safe === 0) return [];
   const payload = await innerTubePost(BROWSE_URL, { browseId });
-  return browseTracksWithContinuation(payload, limit);
+  return browseTracksWithContinuation(payload, safe);
 }
 
 export type MusicRelease = {
@@ -461,11 +467,7 @@ function mapRelease(item: Obj): MusicRelease | null {
   const browseId = browseIdFor(item);
   const title = titleFor(item).trim();
   if (!browseId || !title) return null;
-  const subtitle = readText(item.subtitle ?? item.subtitleText ?? item.shortBylineText ??
-    item.subtitle?.runs ?? item.subtitle?.simpleText ??
-    item.subtitle?.musicResponsiveListItemRenderer?.text ??
-    item.subtitle?.musicTwoRowItemRenderer?.subtitle);
-  const details = subtitle || readText(item.subtitle);
+  const details = readText(item.subtitle ?? item.subtitleText ?? item.shortBylineText);
   const normalized = details.toLowerCase();
   const kind = /\bep\b/.test(normalized) ? "ep" : /\bsingle\b/.test(normalized) ? "single" : "album";
   const countMatch = details.match(/(\d+)\s*(?:songs?|tracks?)/i);
@@ -482,14 +484,13 @@ function mapRelease(item: Obj): MusicRelease | null {
 
 /** Reads the artist's catalogue shelves, including album, EP and single cards. */
 export async function getYouTubeMusicArtistReleases(artistId: string, limit = 30): Promise<MusicRelease[]> {
-  const browseId = artistId.trim();
-  if (!browseId.startsWith("UC")) return [];
+  const browseId = typeof artistId === "string" ? artistId.trim() : "";
+  const safe = safeLimit(limit, 30, 200);
+  if (!/^UC[A-Za-z0-9_-]{10,}$/.test(browseId) || safe === 0) return [];
   const collected: MusicRelease[] = [];
   const seenTokens = new Set<string>();
   let payload = await innerTubePost(BROWSE_URL, { browseId });
 
-  // Artist pages can split discography shelves across continuation responses.
-  // Follow those pages so older albums, EPs and singles are not silently omitted.
   for (let page = 0; page < 12; page += 1) {
     const cards = [
       ...collectRenderers(payload, "musicTwoRowItemRenderer"),
@@ -500,13 +501,14 @@ export async function getYouTubeMusicArtistReleases(artistId: string, limit = 30
       .filter((item): item is MusicRelease => Boolean(item))
       .filter((item) => /^(MPRE|OLAK|M)/.test(item.browseId)));
 
+    if (uniqueById(collected).length >= safe) break;
     const token = continuationTokens(payload).find((candidate) => !seenTokens.has(candidate));
-    if (!token || uniqueById(collected).length >= limit) break;
+    if (!token) break;
     seenTokens.add(token);
     payload = await innerTubePost(BROWSE_URL, { continuation: token });
   }
 
-  return uniqueById(collected).slice(0, limit);
+  return uniqueById(collected).slice(0, safe);
 }
 
 /** Loads all playable tracks from an album, EP or single browse page. */
@@ -515,8 +517,9 @@ export async function getYouTubeMusicReleaseTracks(
   limit = 100,
   releaseMetadata?: { artist?: string; artwork?: string }
 ): Promise<MusicTrack[]> {
-  const browseId = releaseBrowseId.trim();
-  if (!browseId) return [];
+  const browseId = typeof releaseBrowseId === "string" ? releaseBrowseId.trim() : "";
+  const safe = safeLimit(limit, 100, 500);
+  if (!/^[A-Za-z0-9_-]{4,128}$/.test(browseId) || safe === 0) return [];
   const payload = await innerTubePost(BROWSE_URL, { browseId });
-  return browseTracksWithContinuation(payload, limit, releaseMetadata);
+  return browseTracksWithContinuation(payload, safe, releaseMetadata);
 }

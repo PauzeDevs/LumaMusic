@@ -5,7 +5,6 @@ import { useEffect } from "react";
 import { DotPattern } from "../components/DotPattern";
 import { StatusBar } from "expo-status-bar";
 import { AudioPlayerProvider } from "../providers/AudioPlayerProvider";
-import PoTokenWebViewHost from "../components/PoTokenWebViewHost";
 import { GlassBlurTarget } from "../modules/liquid-glass/src/GlassBlurTarget";
 import { useTheme } from "../theme/useTheme";
 import { registerIfAlreadyAllowed } from "../services/notifications";
@@ -43,4 +42,4 @@ export default function RootLayout() {
     const preferences = useNotificationPreferences.getState();
     void registerIfAlreadyAllowed({ newMusic: preferences.newMusic, artistReleases: preferences.artistReleases, appAnnouncements: preferences.appAnnouncements }).catch(() => undefined);
   }, []);
-  return <QueryClientProvider client={queryClient}><AudioPlayerProvider><><PoTokenWebViewHost /><ThemedNavigator /></></AudioPlayerProvider></QueryClientProvider>; }
+  return <QueryClientProvider client={queryClient}><AudioPlayerProvider><ThemedNavigator /></AudioPlayerProvider></QueryClientProvider>; }

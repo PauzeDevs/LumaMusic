@@ -15,11 +15,11 @@ An extension package must contain a `luma.extension.json` manifest with:
 - `apiVersion`: currently `1`
 - `kind`: `lyrics-provider`, `metadata-provider`, `audio-source`, or `player-visual`
 - `permissions`: explicit capability requests
-- `entrypoint`: safe relative path inside the package
+- `entrypoint`: safe relative `.js`/`.mjs` path inside the package (URLs, schemes, absolute paths and traversal are rejected; only code-owned built-ins may use a `built-in:` entrypoint)
 
 ## Permission model
 
-Permissions are narrow and capability-oriented. v1 defines lyrics metadata/read + provide, metadata read + provide, playback state/control, and library read/write. Unknown permissions, duplicate permissions, unsafe entrypoint paths, unsupported API versions, and malformed identifiers are rejected.
+Permissions are narrow and capability-oriented. v1 defines lyrics metadata/read + provide, metadata read + provide, playback state/control, and library read/write. Unknown permissions, duplicate permissions, permissions outside the extension kind's allowance, unsafe entrypoint paths, unsupported API versions, and malformed identifiers are rejected. Built-in registration runs the same validator. Declarative appearance modules on the Modules screen are separate: they run no code and request no permissions.
 
 ## Runtime lifecycle
 
