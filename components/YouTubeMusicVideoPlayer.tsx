@@ -12,7 +12,9 @@ const YOUTUBE_ORIGIN_WHITELIST = ["https://*"];
 
 type Props = {
   videoId: string;
+  /** Initial position for this video; later seeks use the ref handle. */
   startAt: number;
+  /** Initial autoplay for this video; later play/pause use the ref handle. */
   autoPlay: boolean;
   onReady: () => void;
   onProgress: (position: number, duration: number) => void;
@@ -45,8 +47,18 @@ function buildPlayerHtml(videoId: string, startAt: number, autoPlay: boolean): s
       var readyTimeout = null;
       var playerReady = false;
       var fatalErrorSent = false;
-      var pendingCommand = window.__lumaPendingCommand || null;
+      // Commands that arrive before the player is ready are coalesced:
+      // the latest seek and the latest play/pause win, independently, so
+      // e.g. pausing during load is not lost behind a queued seek.
+      var pendingSeek = null;
+      var pendingPlay = null;
+      var initialCommand = window.__lumaPendingCommand || null;
       window.__lumaPendingCommand = null;
+      if (initialCommand) {
+        if (initialCommand.command === "seekTo") pendingSeek = initialCommand.value;
+        else if (initialCommand.command === "playVideo") pendingPlay = true;
+        else if (initialCommand.command === "pauseVideo") pendingPlay = false;
+      }
       function send(payload) {
         if (window.ReactNativeWebView) {
           window.ReactNativeWebView.postMessage(JSON.stringify(payload));
@@ -81,12 +93,19 @@ function buildPlayerHtml(videoId: string, startAt: number, autoPlay: boolean): s
         player = null;
       };
       window.__lumaPlayerCommand = function (command, value) {
-        if (!player || typeof player[command] !== "function") {
-          pendingCommand = { command: command, value: value };
+        // Play/pause/seek are controlled only through these commands; the
+        // HTML (and its baked-in initial autoplay) is never rebuilt for
+        // them, so toggling playback cannot reload the iframe.
+        if (!playerReady || !player || typeof player[command] !== "function") {
+          if (command === "seekTo") pendingSeek = value;
+          else if (command === "playVideo") pendingPlay = true;
+          else if (command === "pauseVideo") pendingPlay = false;
           return;
         }
-        if (command === "seekTo") player.seekTo(Math.max(0, Number(value) || 0), true);
-        else player[command]();
+        try {
+          if (command === "seekTo") player.seekTo(Math.max(0, Number(value) || 0), true);
+          else player[command]();
+        } catch (e) {}
       };
       window.onYouTubeIframeAPIReady = function () {
         player = new YT.Player("player", {
@@ -111,12 +130,20 @@ function buildPlayerHtml(videoId: string, startAt: number, autoPlay: boolean): s
               // muted visual synced to it, never a second audio source.
               if (typeof event.target.mute === "function") event.target.mute();
               send({ type: "ready" });
-              if (startAt > 0) event.target.seekTo(startAt, true);
-              if (${safeAutoPlay} === 1) event.target.playVideo();
-              if (pendingCommand) {
-                var command = pendingCommand;
-                pendingCommand = null;
-                window.__lumaPlayerCommand(command.command, command.value);
+              if (pendingSeek !== null) {
+                event.target.seekTo(Math.max(0, Number(pendingSeek) || 0), true);
+                pendingSeek = null;
+              } else if (startAt > 0) {
+                event.target.seekTo(startAt, true);
+              }
+              // Initial autoplay only: a play/pause command that arrived
+              // while loading overrides it, so pausing during load cannot
+              // be undone by the autoplay baked into this HTML.
+              var shouldPlay = pendingPlay !== null ? pendingPlay : ${safeAutoPlay} === 1;
+              pendingPlay = null;
+              if (shouldPlay) event.target.playVideo();
+              else if (${safeAutoPlay} === 1 && typeof event.target.pauseVideo === "function") {
+                event.target.pauseVideo();
               }
             },
             onStateChange: function (event) {
@@ -183,7 +210,14 @@ const YouTubeMusicVideoPlayerInner = forwardRef<YouTubeMusicVideoPlayerHandle, P
       fatalErrorReported.current = true;
       onError(code);
     }, [onError]);
-    const html = useMemo(() => buildPlayerHtml(videoId, startAt, autoPlay), [videoId, startAt, autoPlay]);
+    // startAt/autoPlay are initial values for a given video only. They are
+    // deliberately not memo dependencies: rebuilding the HTML changes the
+    // WebView source and reloads the iframe, so a play/pause toggle (which
+    // used to flow in as a new autoPlay) restarted the video from scratch.
+    // Later play/pause/seek go through the imperative handle's commands.
+    // A new videoId still rebuilds, capturing that render's initial values.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const html = useMemo(() => buildPlayerHtml(videoId, startAt, autoPlay), [videoId]);
     const source = useMemo(() => ({ html, baseUrl: "https://lumamusic.devs.surf" }), [html]);
 
     const handleWebViewError = useCallback(() => reportFatalError(-1), [reportFatalError]);

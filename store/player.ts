@@ -22,6 +22,14 @@ type PlayerState = {
   currentTrack: MusicTrack | null;
   currentQueueIndex: number;
   isPlaying: boolean;
+  /**
+   * The user's playback intent, as opposed to the lagging native isPlaying
+   * flag. True from the moment a track is selected / Play is tapped until an
+   * explicit pause, sleep-timer stop or playback error. Transport toggles
+   * key off this so buffering playback can be paused and a double-tap
+   * toggles twice instead of issuing play twice.
+   */
+  playbackIntent: boolean;
   isBuffering: boolean;
   playbackPosition: number;
   playbackDuration: number;
@@ -38,6 +46,7 @@ type PlayerState = {
   addTracksToQueue: (tracks: MusicTrack[]) => number;
   setPlaybackStatus: (status: { isPlaying: boolean; isBuffering: boolean; playbackPosition: number; playbackDuration: number; playbackError: string | null }) => void;
   setPlaybackError: (error: string | null) => void;
+  setPlaybackIntent: (intent: boolean) => void;
   setStreamQuality: (quality: StreamQuality | null) => void;
   setDecodedAudioFormat: (format: DecodedAudioFormat | null) => void;
   setPlaybackRate: (rate: number) => void;
@@ -54,6 +63,7 @@ export const usePlayerStore = create<PlayerState>((set) => ({
   currentTrack: null,
   currentQueueIndex: 0,
   isPlaying: false,
+  playbackIntent: false,
   isBuffering: false,
   playbackPosition: 0,
   playbackDuration: 0,
@@ -82,6 +92,7 @@ export const usePlayerStore = create<PlayerState>((set) => ({
       currentQueueIndex: resolvedIndex,
       queue: nextQueue,
       isPlaying: false,
+      playbackIntent: true,
       isBuffering: true,
       playbackPosition: 0,
       playbackDuration: safeSeconds(track.durationMs / 1000),
@@ -124,6 +135,7 @@ export const usePlayerStore = create<PlayerState>((set) => ({
       streamQuality: null,
       decodedAudioFormat: null,
       isPlaying: true,
+      playbackIntent: true,
       isBuffering: false
     };
   }),
@@ -139,7 +151,8 @@ export const usePlayerStore = create<PlayerState>((set) => ({
       playbackError: typeof status?.playbackError === "string" ? status.playbackError.slice(0, 500) : null
     };
   }),
-  setPlaybackError: (error) => set({ playbackError: typeof error === "string" ? error.slice(0, 500) : null, isBuffering: false, isPlaying: false }),
+  setPlaybackError: (error) => set({ playbackError: typeof error === "string" ? error.slice(0, 500) : null, isBuffering: false, isPlaying: false, playbackIntent: false }),
+  setPlaybackIntent: (playbackIntent) => set({ playbackIntent: playbackIntent === true }),
   setStreamQuality: (streamQuality) => set({ streamQuality }),
   setDecodedAudioFormat: (decodedAudioFormat) => set((state) => {
     const previous = state.decodedAudioFormat;
