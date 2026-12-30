@@ -1,10 +1,12 @@
 import { Ionicons } from "@react-native-vector-icons/ionicons/static";
 import { BackButton } from "../components/BackButton";
 import { router } from "expo-router";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import * as DocumentPicker from "expo-document-picker";
 import * as FileSystem from "expo-file-system/legacy";
-import { Alert, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import { Alert, Linking, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import { deleteMuzoApiKey, hasMuzoApiKey, setMuzoApiKey } from "../services/muzoKeyStore";
+import { isPlausibleMuzoKey } from "../services/muzoLossless";
 import { useAudioEngine } from "../providers/AudioPlayerProvider";
 import { usePlayerStore } from "../store/player";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -75,6 +77,27 @@ export default function ModulesScreen() {
   const dataSaverEnabled = usePreferencesStore((s) => s.dataSaverEnabled);
   const setDataSaverEnabled = usePreferencesStore((s) => s.setDataSaverEnabled);
   const sleepTimerMinutes = usePlayerStore((s) => s.sleepTimerMinutes);
+  const muzoEnabled = usePreferencesStore((s) => s.muzoEnabled);
+  const setMuzoEnabled = usePreferencesStore((s) => s.setMuzoEnabled);
+  const muzoWifiOnly = usePreferencesStore((s) => s.muzoWifiOnly);
+  const setMuzoWifiOnly = usePreferencesStore((s) => s.setMuzoWifiOnly);
+  const audioQuality = usePreferencesStore((s) => s.audioQuality);
+  const setAudioQuality = usePreferencesStore((s) => s.setAudioQuality);
+  const [muzoKeyDraft, setMuzoKeyDraft] = useState("");
+  const [muzoKeySaved, setMuzoKeySaved] = useState<boolean | null>(null);
+  useEffect(() => { let live = true; void hasMuzoApiKey().then((saved) => { if (live) setMuzoKeySaved(saved); }); return () => { live = false; }; }, []);
+  const toggleMuzo = (on: boolean) => {
+    setMuzoEnabled(on);
+    if (on) setAudioQuality("lossless");
+    else if (audioQuality === "lossless") setAudioQuality("very_high");
+  };
+  const saveMuzoKey = async () => {
+    if (!isPlausibleMuzoKey(muzoKeyDraft)) { Alert.alert("That key doesn't look right", "Muzo keys start with muzo_live_ (or muzo_app_). Copy the whole key from data.kouzu.in/console."); return; }
+    const saved = await setMuzoApiKey(muzoKeyDraft);
+    if (!saved) { Alert.alert("Couldn't save key", "Secure storage refused the key on this device."); return; }
+    setMuzoKeyDraft(""); setMuzoKeySaved(true); toggleMuzo(true);
+  };
+  const removeMuzoKey = async () => { await deleteMuzoApiKey(); setMuzoKeySaved(false); toggleMuzo(false); };
   const { setSleepTimer } = useAudioEngine();
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [builderOpen, setBuilderOpen] = useState(false);
@@ -150,6 +173,28 @@ export default function ModulesScreen() {
           <View style={styles.moduleIcon}><Ionicons name="moon-outline" size={21} color={colors.accent} /></View>
           <View style={{ flex: 1 }}><Text style={styles.moduleName}>Sleep Timer</Text><Text style={styles.moduleMeta}>{sleepTimerMinutes === null ? "Off" : sleepTimerMinutes === -1 ? "Stops at end of track" : `Stops in ${sleepTimerMinutes} min`}</Text></View>
           {[15, 30].map((minutes) => <Pressable key={minutes} onPress={() => setSleepTimer(sleepTimerMinutes === minutes ? null : minutes)} style={[styles.action, sleepTimerMinutes === minutes && styles.actionInstalled]} accessibilityRole="button" accessibilityLabel={`Sleep timer ${minutes} minutes`} accessibilityState={{ selected: sleepTimerMinutes === minutes }}><Text style={[styles.actionText, sleepTimerMinutes === minutes && styles.actionTextInstalled]}>{minutes}m</Text></Pressable>)}
+        </View>
+      </View>
+      <Text style={styles.sectionTitle}>Lossless</Text>
+      <View style={styles.featureCard}>
+        <View style={styles.featureRow}>
+          <View style={styles.moduleIcon}><Ionicons name="diamond-outline" size={21} color={colors.accent} /></View>
+          <View style={{ flex: 1 }}><Text style={styles.moduleName}>Muzo Lossless</Text><Text style={styles.moduleMeta}>{muzoEnabled ? "FLAC first, standard stream as honest fallback" : "Off — standard YouTube Music streams"}</Text></View>
+          <Switch value={muzoEnabled} onValueChange={toggleMuzo} trackColor={{ true: colors.accent }} accessibilityLabel="Muzo Lossless" />
+        </View>
+        <View style={[styles.featureRow, styles.featureRowLast]}>
+          <View style={styles.moduleIcon}><Ionicons name="wifi-outline" size={21} color={colors.accent} /></View>
+          <View style={{ flex: 1 }}><Text style={styles.moduleName}>Wi-Fi only</Text><Text style={styles.moduleMeta}>{muzoWifiOnly ? "FLAC is large — mobile data uses the standard stream" : "FLAC can stream on mobile data too"}</Text></View>
+          <Switch value={muzoWifiOnly} onValueChange={setMuzoWifiOnly} trackColor={{ true: colors.accent }} accessibilityLabel="Lossless Wi-Fi only" />
+        </View>
+        <View style={{ paddingHorizontal: 16, paddingBottom: 16 }}>
+          <Text style={styles.moduleMeta}>{muzoKeySaved === null ? "Checking for a saved key…" : muzoKeySaved ? "Your Muzo API key is saved in this device's secure storage." : "No API key saved yet. Lossless needs your own free Muzo Data key (100 lookups/day; the music itself is unmetered)."}</Text>
+          <TextInput value={muzoKeyDraft} onChangeText={setMuzoKeyDraft} placeholder="muzo_live_…" placeholderTextColor={colors.subtle} style={[styles.nameInput, { marginTop: 12 }]} autoCapitalize="none" autoCorrect={false} secureTextEntry accessibilityLabel="Muzo API key" />
+          <View style={{ flexDirection: "row", gap: 10, marginTop: 12 }}>
+            <Pressable onPress={saveMuzoKey} style={[styles.action, styles.actionInstalled]} accessibilityRole="button" accessibilityLabel="Save Muzo API key"><Text style={[styles.actionText, styles.actionTextInstalled]}>Save key</Text></Pressable>
+            {muzoKeySaved ? <Pressable onPress={removeMuzoKey} style={styles.action} accessibilityRole="button" accessibilityLabel="Remove Muzo API key"><Text style={styles.actionText}>Remove key</Text></Pressable> : null}
+            <Pressable onPress={() => void Linking.openURL("https://data.kouzu.in/console")} style={styles.action} accessibilityRole="button" accessibilityLabel="Get a free Muzo API key"><Text style={styles.actionText}>Get free key</Text></Pressable>
+          </View>
         </View>
       </View>
       <Pressable onPress={() => router.navigate("/stats")} style={styles.moreSettings}><Ionicons name="sparkles-outline" size={17} color={colors.accent} /><Text style={styles.moreSettingsText}>Open your Re'cap</Text><Ionicons name="chevron-forward" size={16} color={colors.subtle} /></Pressable>

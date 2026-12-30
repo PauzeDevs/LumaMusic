@@ -174,7 +174,7 @@ export const PREFERENCE_ENUMS = {
   motionStyle: ["full", "subtle", "off"],
   playerStyle: ["standard", "vinyl", "poster", "compact"],
   surfaceStyle: ["liquid", "frosted", "clear", "matte"],
-  audioQuality: ["standard", "high", "very_high"],
+  audioQuality: ["standard", "high", "very_high", "lossless"],
   lyricsProvider: ["auto", "lrclib", "lyrics-ovh"]
 } as const;
 
@@ -206,7 +206,12 @@ export function sanitizePreferences(value: unknown) {
     // Feature modules default on; only an explicit stored false turns one off.
     lyricsEnabled: state.lyricsEnabled !== false,
     musicVideoEnabled: state.musicVideoEnabled !== false,
-    statsEnabled: state.statsEnabled !== false
+    statsEnabled: state.statsEnabled !== false,
+    // Muzo lossless is opt-in (needs the user's own API key): only an
+    // explicit stored true enables it. The key itself is never persisted
+    // here — it lives in the platform keystore (services/muzoKeyStore).
+    muzoEnabled: state.muzoEnabled === true,
+    muzoWifiOnly: state.muzoWifiOnly === true
   };
 }
 

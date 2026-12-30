@@ -59,15 +59,26 @@ type SourceQualityInfo = { title: string; detail: string; format: string; mimeTy
 function getSourceQuality(track: MusicTrack | null, streamQuality: StreamQuality | null): SourceQualityInfo {
   if (!track) return { title: "No active source", detail: "Play a track to inspect its source.", format: "UNKNOWN", mimeType: "Unknown", bitrate: "Unknown", status: "WAITING", note: "Quality information appears when a source is active." };
   if (track.source === "youtube_music") {
+    if (streamQuality?.label === "Lossless") {
+      return {
+        title: "Muzo lossless stream",
+        detail: "FLAC from Muzo Data, passed through untouched.",
+        format: "FLAC",
+        mimeType: "AUDIO/FLAC",
+        bitrate: "Lossless",
+        status: "LOSSLESS",
+        note: "Bit depth and sample rate are the source file's own; Muzo does not transcode or upsample. FLAC uses far more data than the standard stream."
+      };
+    }
     const bitrate = streamQuality?.bitrateKbps ? `${streamQuality.bitrateKbps} kbps` : "Unknown";
     return {
       title: "Provider stream",
-      detail: streamQuality?.bitrateKbps ? `Resolver-reported stream bitrate: ${bitrate}.` : "Lossless delivery is not confirmed.",
+      detail: streamQuality?.note ?? (streamQuality?.bitrateKbps ? `Resolver-reported stream bitrate: ${bitrate}.` : "Lossless delivery is not confirmed."),
       format: "YOUTUBE MUSIC",
       mimeType: streamQuality?.codec?.toUpperCase() ?? "Not exposed",
       bitrate,
       status: streamQuality?.bitrateKbps ? streamQuality.label.toUpperCase() : "NOT VERIFIED",
-      note: "These are the stream details exposed by the resolver, not a decoded-output measurement. The current player does not verify bit depth or sample rate, and LumaMusic will not label this stream lossless."
+      note: "These are the stream details exposed by the resolver, not a decoded-output measurement. LumaMusic labels a stream lossless only when Muzo actually returned FLAC."
     };
   }
   if (track.source === "local" && track.localUri) {
@@ -233,7 +244,7 @@ export default function AudioSettingsScreen() {
           <Text style={stylesForScreen.sectionLabel}>Stream quality</Text>
           <Text style={stylesForScreen.cardSub}>Preferred source bitrate; actual quality depends on formats available for each track.</Text>
           <View style={{ flexDirection: "row", gap: 8, marginTop: 10 }}>
-            {([{ value: "standard", label: "Standard", detail: "Up to 128 kbps" }, { value: "high", label: "High", detail: "Up to 160 kbps" }, { value: "very_high", label: "Very High", detail: "Up to 256 kbps" }] as const).map((option) => (
+            {([{ value: "standard", label: "Standard", detail: "Up to 128 kbps" }, { value: "high", label: "High", detail: "Up to 160 kbps" }, { value: "very_high", label: "Very High", detail: "Up to 256 kbps" }, { value: "lossless", label: "Lossless", detail: "FLAC via Muzo" }] as const).map((option) => (
               <Pressable key={option.value} accessibilityRole="radio" accessibilityState={{ selected: audioQuality === option.value }} onPress={() => setAudioQuality(option.value)} style={{ flex: 1, padding: 10, borderRadius: 12, borderWidth: 1, borderColor: audioQuality === option.value ? colors.accent : colors.border, backgroundColor: audioQuality === option.value ? colors.surface : "transparent" }}>
                 <Text style={{ color: colors.text, fontSize: 15, fontWeight: "600" }}>{option.label}</Text>
                 <Text style={{ color: colors.muted, fontSize: 13, marginTop: 4 }}>{option.detail}</Text>
@@ -250,7 +261,7 @@ export default function AudioSettingsScreen() {
             <View style={[stylesForScreen.toggleDot, dataSaverEnabled && stylesForScreen.toggleDotOn]} />
           </Pressable>
         </View>
-        <Text style={stylesForScreen.sourceNote}>Standard caps at 128 kbps, High at 160 kbps and Very High at 256 kbps, using the closest available stream at or below the cap. These are preferences, not guarantees; local files are not transcoded. Data Saver takes priority.</Text>
+        <Text style={stylesForScreen.sourceNote}>Standard caps at 128 kbps, High at 160 kbps and Very High at 256 kbps. Lossless tries Muzo Data FLAC first (needs the Muzo module + your own API key in Modules) and honestly falls back to Very High when unavailable. Data Saver takes priority over all of these.</Text>
         <View style={stylesForScreen.qualityMetaRow}>
           <View style={stylesForScreen.qualityMeta}><Text style={stylesForScreen.smallNote}>Format</Text><Text style={stylesForScreen.qualityMetaValue}>{sourceQuality.format}</Text></View>
           <View style={stylesForScreen.qualityMeta}><Text style={stylesForScreen.smallNote}>MIME type</Text><Text style={stylesForScreen.qualityMetaValue}>{sourceQuality.mimeType}</Text></View>
