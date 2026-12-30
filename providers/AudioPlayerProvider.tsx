@@ -21,6 +21,7 @@ import {
   setNativeAudioLab,
   setNativeAudioPlaybackRate
 } from "../modules/luma-audio-engine/src";
+import { createCoalescedCall } from "../services/coalescedCall";
 import { getYouTubeMusicUpNextTracks } from "../services/youtubeMusic";
 import { useLibraryStore } from "../store/library";
 import { useListeningStatsStore } from "../store/listeningStats";
@@ -434,23 +435,21 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
 
   useEffect(() => applyEqualizer(equalizerEnabled, equalizerBands), [equalizerEnabled, equalizerBands, applyEqualizer]);
 
+  // Coalesce DSP updates: a slider drag fires 60-120 store changes/sec and
+  // forwarding each across the bridge flooded the Android main thread during
+  // playback (Audio Lab crash reports). Latest value wins, max ~12/sec.
+  const nativeLabCallRef = useRef<ReturnType<typeof createCoalescedCall<ReturnType<typeof nativeLabConfig>>> | null>(null);
+  if (!nativeLabCallRef.current) {
+    nativeLabCallRef.current = createCoalescedCall<ReturnType<typeof nativeLabConfig>>((config) => {
+      if (!nativePlaybackActive.current) return;
+      void setNativeAudioLab(config).catch(() => undefined);
+    }, 80);
+  }
   useEffect(() => {
     if (!nativePlaybackActive.current) return;
-    void setNativeAudioLab({
-      enabled: equalizerEnabled,
-      equalizerDb: [
-        equalizerBands[0] ?? 0,
-        equalizerBands[1] ?? 0,
-        equalizerBands[2] ?? 0,
-        equalizerBands[3] ?? 0,
-        equalizerBands[4] ?? 0
-      ] as [number, number, number, number, number],
-      preampDb,
-      limiterEnabled,
-      reverbPreset,
-      spatialBalance,
-    }).catch(() => undefined);
+    nativeLabCallRef.current?.push(nativeLabConfig());
   }, [equalizerEnabled, equalizerBands, preampDb, limiterEnabled, reverbPreset, spatialBalance]);
+  useEffect(() => () => nativeLabCallRef.current?.cancel(), []);
 
   useEffect(() => () => {
     if (sleepTimerRef.current) clearTimeout(sleepTimerRef.current);

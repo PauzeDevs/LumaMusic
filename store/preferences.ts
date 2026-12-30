@@ -19,7 +19,7 @@ export type PreferencesState = {
   autoCrossfadeEnabled: boolean; crossfadeDurationSeconds: number; dataSaverEnabled: boolean; audioQuality: AudioQualityPreference; lyricsProvider: LyricsProviderPreference; lyricsSyncOffsetMs: number;
   profileName: string; lyricsEnabled: boolean; musicVideoEnabled: boolean; statsEnabled: boolean; muzoEnabled: boolean; muzoWifiOnly: boolean;
   setProgressBarStyle: (style: ProgressBarStyle) => void; setSpatialBalance: (balance: number) => void;
-  setEqualizerEnabled: (enabled: boolean) => void; setEqualizerBand: (index: number, gain: number) => void; resetEqualizer: () => void; setPreampDb: (gain: number) => void; setLimiterEnabled: (enabled: boolean) => void;
+  setEqualizerEnabled: (enabled: boolean) => void; setEqualizerBand: (index: number, gain: number) => void; setEqualizerBands: (bands: number[]) => void; resetEqualizer: () => void; setPreampDb: (gain: number) => void; setLimiterEnabled: (enabled: boolean) => void;
   setReverbPreset: (preset: ReverbPreset) => void; setAccentTheme: (theme: AccentTheme) => void;
   setAppearanceMode: (mode: AppearanceMode) => void; setMotionStyle: (style: MotionStyle) => void; setCompactRows: (compact: boolean) => void;
   setPlayerStyle: (style: PlayerStyle) => void; setSurfaceStyle: (style: SurfaceStyle) => void; setAnimationIntensity: (intensity: number) => void;
@@ -44,6 +44,7 @@ export const usePreferencesStore = create<PreferencesState>()(persist((set) => (
   setReverbPreset: (reverbPreset) => set({ reverbPreset: oneOf(reverbPreset, PREFERENCE_ENUMS.reverbPreset, "off") }),
   setEqualizerEnabled: (equalizerEnabled) => set({ equalizerEnabled: equalizerEnabled === true }),
   setEqualizerBand: (index, gain) => { if (!Number.isInteger(index) || index < 0 || index > 4 || !Number.isFinite(gain)) return; set((state) => ({ equalizerBands: [0,1,2,3,4].map((band) => band === index ? clampedNumber(gain, -12, 12, 0) : clampedNumber(state.equalizerBands[band], -12, 12, 0)) })); },
+  setEqualizerBands: (bands) => set({ equalizerBands: [0,1,2,3,4].map((band) => clampedNumber(bands?.[band], -12, 12, 0)) }),
   resetEqualizer: () => set({ equalizerBands: [0, 0, 0, 0, 0] }),
   setPreampDb: (preampDb) => { if (Number.isFinite(preampDb)) set({ preampDb: Math.max(-12, Math.min(6, preampDb)) }); },
   setLimiterEnabled: (limiterEnabled) => set({ limiterEnabled: limiterEnabled === true }),

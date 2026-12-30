@@ -64,16 +64,26 @@ class LumaPcmAudioProcessor : BaseAudioProcessor() {
 
   @Synchronized
   fun setAudioLab(enabled: Boolean, gainsDb: FloatArray, preamp: Float, limiter: Boolean, reverb: String, balance: Float) {
-    require(gainsDb.size == 5) { "Exactly five EQ band values are required." }
+    // Never throw across the bridge for a malformed slider update: clamp /
+    // pad to a safe config instead (crash reports while dragging DSP).
+    val safeGains = FloatArray(5) { index ->
+      val value = gainsDb.getOrElse(index) { 0f }
+      if (value.isFinite()) value.coerceIn(-12f, 12f) else 0f
+    }
     equalizerEnabled = enabled
-    bandDb = gainsDb.copyOf()
-    preampDb = preamp
+    bandDb = safeGains
+    preampDb = if (preamp.isFinite()) preamp.coerceIn(-12f, 6f) else 0f
     limiterEnabled = limiter
-    reverbPreset = reverb
-    spatialBalance = balance
-    dsp?.configureEqualizer(equalizerEnabled, bandDb, preampDb)
-    dsp?.setLimiterEnabled(limiterEnabled)
-    dsp?.setAudioEffects(reverbPreset, spatialBalance)
+    reverbPreset = if (reverb in setOf("off", "room", "studio", "hall")) reverb else "off"
+    spatialBalance = if (balance.isFinite()) balance.coerceIn(-1f, 1f) else 0f
+    try {
+      dsp?.configureEqualizer(equalizerEnabled, bandDb, preampDb)
+      dsp?.setLimiterEnabled(limiterEnabled)
+      dsp?.setAudioEffects(reverbPreset, spatialBalance)
+    } catch (error: RuntimeException) {
+      dspFaulted = true
+      Log.w(TAG, "DSP configure failed; continuing with unprocessed PCM.", error)
+    }
   }
 
   @Synchronized
@@ -156,7 +166,7 @@ class LumaPcmAudioProcessor : BaseAudioProcessor() {
             output.putShort(pcm.toShort())
           }
         }
-      } catch (error: RuntimeException) {
+      } catch (error: Throwable) {
         // The input buffer is still intact: restore its position and copy the
         // original decoded PCM rather than propagating an exception into ExoPlayer.
         dspFaulted = true
@@ -171,8 +181,8 @@ class LumaPcmAudioProcessor : BaseAudioProcessor() {
   }
 
   override fun onFlush() {
-    dsp?.reset()
-    bpmDetector?.reset()
+    try { dsp?.reset() } catch (error: RuntimeException) { dspFaulted = true }
+    try { bpmDetector?.reset() } catch (error: RuntimeException) { bpmDetector = null }
   }
 
   override fun onReset() {

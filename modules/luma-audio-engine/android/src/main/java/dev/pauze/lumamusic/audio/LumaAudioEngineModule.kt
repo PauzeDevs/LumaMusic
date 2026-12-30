@@ -456,8 +456,10 @@ class LumaAudioEngineModule : Module() {
         audioLabLimiter = limiter
         audioLabReverb = reverb
         audioLabBalance = balance
-        (pcmProcessor ?: throw IllegalStateException("DSP processor is not initialized."))
-          .setAudioLab(enabled, bands, preamp, limiter, reverb, balance)
+        // Config is stored above and applied when a processor is created;
+        // throwing here turned every slider move before/without a deck into
+        // a rejected bridge call storm.
+        pcmProcessor?.setAudioLab(enabled, bands, preamp, limiter, reverb, balance)
         incomingPcmProcessor?.setAudioLab(enabled, bands, preamp, limiter, reverb, balance)
         null
       }

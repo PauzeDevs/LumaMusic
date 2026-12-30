@@ -8,8 +8,10 @@ export type ThemePalette = {
 // secondary-label greys and hairline separators.
 export const darkColors: ThemePalette = {
   background: "#000000", surface: "#1C1C1E", surfaceElevated: "#2C2C2E",
-  surfaceSoft: "#2C2C2E", border: "rgba(84,84,88,0.55)", text: "#FFFFFF",
-  muted: "#98989F", subtle: "#636366", accent: "#FA2D48", accentStrong: "#E0213C", onAccent: "#FFFFFF",
+  surfaceSoft: "#2C2C2E", border: "rgba(255,255,255,0.16)", text: "#FFFFFF",
+  // Dark-mode text is white only: secondary/tertiary are white at reduced
+  // opacity, never grey/blue-tinted.
+  muted: "rgba(255,255,255,0.62)", subtle: "rgba(255,255,255,0.38)", accent: "#FA2D48", accentStrong: "#E0213C", onAccent: "#FFFFFF",
   mint: "#30D158", pink: "#FF6482", orange: "#FF9F0A", danger: "#FF453A"
 };
 
