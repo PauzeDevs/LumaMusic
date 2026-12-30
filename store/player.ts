@@ -1,4 +1,17 @@
 import { create } from "zustand";
+import { LIMITS, sanitizeTrack, sanitizeTrackList } from "./validation";
+
+/** Sleep timer: null = off, -1 = end of track, otherwise 1..1440 minutes. */
+export function sanitizeSleepTimerMinutes(minutes: number | null): number | null | undefined {
+  if (minutes === null || minutes === -1) return minutes;
+  if (typeof minutes !== "number" || !Number.isFinite(minutes)) return undefined;
+  const rounded = Math.round(minutes);
+  // 0 used to show an "active" timer that never fired; huge values overflow
+  // setTimeout's 32-bit delay and fire immediately.
+  return rounded >= 1 && rounded <= 1440 ? rounded : undefined;
+}
+
+const safeSeconds = (value: number) => (Number.isFinite(value) && value > 0 ? value : 0);
 import type { MusicTrack } from "../types/music";
 import type { DecodedAudioFormat } from "../services/audioEngine/types";
 
@@ -53,12 +66,17 @@ export const usePlayerStore = create<PlayerState>((set) => ({
   isShuffled: false,
   repeatMode: "off",
   setTrack: (track, queue, queueIndex) => {
-    const nextQueue = queue && queue.length > 0 ? queue : [track];
+    const cleanTrack = sanitizeTrack(track);
+    if (!cleanTrack) return;
+    track = cleanTrack;
+    const cleanedQueue = sanitizeTrackList(queue, LIMITS.queueTracks);
+    const nextQueue = cleanedQueue.length > 0 ? cleanedQueue : [track];
     const matchingIndex = nextQueue.findIndex((item) => item.id === track.id);
+    if (matchingIndex < 0) nextQueue.unshift(track);
     const resolvedIndex = queueIndex !== undefined && Number.isInteger(queueIndex) &&
       queueIndex >= 0 && queueIndex < nextQueue.length && nextQueue[queueIndex]?.id === track.id
       ? queueIndex
-      : Math.max(0, matchingIndex);
+      : Math.max(0, nextQueue.findIndex((item) => item.id === track.id));
     return set({
       currentTrack: track,
       currentQueueIndex: resolvedIndex,
@@ -66,7 +84,7 @@ export const usePlayerStore = create<PlayerState>((set) => ({
       isPlaying: false,
       isBuffering: true,
       playbackPosition: 0,
-      playbackDuration: track.durationMs / 1000,
+      playbackDuration: safeSeconds(track.durationMs / 1000),
       playbackError: null,
       streamQuality: null,
       decodedAudioFormat: null
@@ -77,8 +95,10 @@ export const usePlayerStore = create<PlayerState>((set) => ({
     set((state) => {
       const queue = [...state.queue];
       const knownIds = new Set(queue.map((track) => track.id));
-      for (const track of tracks) {
-        if (!track || typeof track.id !== "string" || !track.id || knownIds.has(track.id)) continue;
+      for (const rawTrack of tracks ?? []) {
+        if (queue.length >= LIMITS.queueTracks) break;
+        const track = sanitizeTrack(rawTrack);
+        if (!track || knownIds.has(track.id)) continue;
         queue.push(track);
         knownIds.add(track.id);
         added += 1;
@@ -88,6 +108,9 @@ export const usePlayerStore = create<PlayerState>((set) => ({
     return added;
   },
   promoteCrossfadeTrack: (track) => set((state) => {
+    const clean = sanitizeTrack(track);
+    if (!clean) return state;
+    track = clean;
     let index = state.queue.findIndex((item) => item.id === track.id);
     const queue = index >= 0 ? state.queue : [...state.queue, track];
     if (index < 0) index = queue.length - 1;
@@ -96,7 +119,7 @@ export const usePlayerStore = create<PlayerState>((set) => ({
       currentQueueIndex: index,
       queue,
       playbackPosition: 0,
-      playbackDuration: Math.max(0, track.durationMs / 1000),
+      playbackDuration: safeSeconds(track.durationMs / 1000),
       playbackError: null,
       streamQuality: null,
       decodedAudioFormat: null,
@@ -104,8 +127,19 @@ export const usePlayerStore = create<PlayerState>((set) => ({
       isBuffering: false
     };
   }),
-  setPlaybackStatus: (status) => set(status),
-  setPlaybackError: (error) => set({ playbackError: error, isBuffering: false, isPlaying: false }),
+  setPlaybackStatus: (status) => set((state) => {
+    const playbackDuration = safeSeconds(status?.playbackDuration);
+    const rawPosition = safeSeconds(status?.playbackPosition);
+    return {
+      isPlaying: status?.isPlaying === true,
+      isBuffering: status?.isBuffering === true,
+      playbackPosition: playbackDuration > 0 ? Math.min(rawPosition, playbackDuration) : rawPosition,
+      // Keep a known duration when a status tick briefly reports 0/NaN.
+      playbackDuration: playbackDuration > 0 ? playbackDuration : state.playbackDuration,
+      playbackError: typeof status?.playbackError === "string" ? status.playbackError.slice(0, 500) : null
+    };
+  }),
+  setPlaybackError: (error) => set({ playbackError: typeof error === "string" ? error.slice(0, 500) : null, isBuffering: false, isPlaying: false }),
   setStreamQuality: (streamQuality) => set({ streamQuality }),
   setDecodedAudioFormat: (decodedAudioFormat) => set((state) => {
     const previous = state.decodedAudioFormat;
@@ -116,25 +150,28 @@ export const usePlayerStore = create<PlayerState>((set) => ({
     if (!Number.isFinite(playbackRate)) return;
     set({ playbackRate: Math.max(0.5, Math.min(2, playbackRate)) });
   },
-  setSleepTimerMinutes: (sleepTimerMinutes) => set({ sleepTimerMinutes }),
+  setSleepTimerMinutes: (sleepTimerMinutes) => {
+    const clean = sanitizeSleepTimerMinutes(sleepTimerMinutes);
+    if (clean !== undefined) set({ sleepTimerMinutes: clean });
+  },
   removeFromQueue: (trackId) => set((state) => {
     const removedBeforeCurrent = state.queue.slice(0, state.currentQueueIndex)
       .filter((track) => track.id === trackId && track.id !== state.currentTrack?.id).length;
     const queue = state.queue.filter((track) => track.id !== trackId || track.id === state.currentTrack?.id);
     return {
       queue,
-      currentQueueIndex: Math.max(0, Math.min(queue.length - 1, state.currentQueueIndex - removedBeforeCurrent))
+      currentQueueIndex: queue.length === 0 ? 0 : Math.max(0, Math.min(queue.length - 1, state.currentQueueIndex - removedBeforeCurrent))
     };
   }),
   removeQueueItemAt: (index) => set((state) => {
-    if (index < 0 || index >= state.queue.length || index === state.currentQueueIndex) return state;
+    if (!Number.isInteger(index) || index < 0 || index >= state.queue.length || index === state.currentQueueIndex) return state;
     return {
       queue: state.queue.filter((_, itemIndex) => itemIndex !== index),
       currentQueueIndex: index < state.currentQueueIndex ? state.currentQueueIndex - 1 : state.currentQueueIndex
     };
   }),
   moveQueueTrack: (from, to) => set((state) => {
-    if (from < 0 || to < 0 || from >= state.queue.length || to >= state.queue.length || from === to) return state;
+    if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to < 0 || from >= state.queue.length || to >= state.queue.length || from === to) return state;
     const queue = [...state.queue];
     const [moved] = queue.splice(from, 1);
     queue.splice(to, 0, moved);

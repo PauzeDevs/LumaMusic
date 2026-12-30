@@ -1,6 +1,7 @@
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { create } from "zustand";
-import { createJSONStorage, persist } from "zustand/middleware";
+import { persist } from "zustand/middleware";
+import { persistedJSONStorage, STORE_MAX_BYTES } from "./persistedStorage";
+import { sanitizeNotificationPreferences } from "./validation";
 
 type NotificationPreferencesState = {
   newMusic: boolean;
@@ -9,6 +10,8 @@ type NotificationPreferencesState = {
   setNewMusic: (enabled: boolean) => void;
   setArtistReleases: (enabled: boolean) => void;
   setAppAnnouncements: (enabled: boolean) => void;
+  /** Turn every category off (used by "clear local data"; never re-opts-in). */
+  disableAll: () => void;
 };
 
 export const useNotificationPreferences = create<NotificationPreferencesState>()(
@@ -16,12 +19,16 @@ export const useNotificationPreferences = create<NotificationPreferencesState>()
     newMusic: true,
     artistReleases: true,
     appAnnouncements: true,
-    setNewMusic: (newMusic) => set({ newMusic }),
-    setArtistReleases: (artistReleases) => set({ artistReleases }),
-    setAppAnnouncements: (appAnnouncements) => set({ appAnnouncements })
+    setNewMusic: (newMusic) => set({ newMusic: newMusic === true }),
+    setArtistReleases: (artistReleases) => set({ artistReleases: artistReleases === true }),
+    setAppAnnouncements: (appAnnouncements) => set({ appAnnouncements: appAnnouncements === true }),
+    disableAll: () => set({ newMusic: false, artistReleases: false, appAnnouncements: false })
   }), {
     name: "lumamusic-notification-preferences",
-    storage: createJSONStorage(() => AsyncStorage),
+    storage: persistedJSONStorage("lumamusic-notification-preferences", STORE_MAX_BYTES.notificationPreferences),
+    version: 1,
+    migrate: (persisted) => sanitizeNotificationPreferences(persisted),
+    merge: (persisted, current) => ({ ...current, ...sanitizeNotificationPreferences(persisted) }),
     partialize: (state) => ({
       newMusic: state.newMusic,
       artistReleases: state.artistReleases,

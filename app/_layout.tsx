@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Stack } from "expo-router";
-import { View } from "react-native";
+import { AppState, useColorScheme, View } from "react-native";
 import { useEffect } from "react";
 import { DotPattern } from "../components/DotPattern";
 import { StatusBar } from "expo-status-bar";
@@ -10,6 +10,9 @@ import { useTheme } from "../theme/useTheme";
 import { registerIfAlreadyAllowed } from "../services/notifications";
 import { useNotificationPreferences } from "../store/notificationPreferences";
 import { usePreferencesStore } from "../store/preferences";
+import { usePersistedStoresHydrated, whenPersistedStoresHydrated } from "../store/hydration";
+import { flushPersistedStores } from "../store/persistedStorage";
+import { darkColors, lightColors } from "../theme/colors";
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 60_000, gcTime: 2 * 60_000, retry: 1, refetchOnWindowFocus: false } } });
 function ThemedNavigator() {
@@ -38,8 +41,27 @@ function ThemedNavigator() {
   </View></GlassBlurTarget>;
 }
 export default function RootLayout() {
+  const hydrated = usePersistedStoresHydrated();
+  const systemScheme = useColorScheme();
   useEffect(() => {
-    const preferences = useNotificationPreferences.getState();
-    void registerIfAlreadyAllowed({ newMusic: preferences.newMusic, artistReleases: preferences.artistReleases, appAnnouncements: preferences.appAnnouncements }).catch(() => undefined);
+    let cancelled = false;
+    // Read preferences only AFTER hydration. Reading them on mount returned
+    // the all-true defaults and re-registered the device server-side,
+    // reversing categories the user had opted out of.
+    void whenPersistedStoresHydrated().then(() => {
+      if (cancelled) return;
+      const preferences = useNotificationPreferences.getState();
+      void registerIfAlreadyAllowed({ newMusic: preferences.newMusic, artistReleases: preferences.artistReleases, appAnnouncements: preferences.appAnnouncements }).catch(() => undefined);
+    });
+    // Debounced store writes must land before the OS can kill the app.
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "background" || state === "inactive") void flushPersistedStores();
+    });
+    return () => { cancelled = true; subscription.remove(); };
   }, []);
+  if (!hydrated) {
+    // Neutral splash matching the system scheme: no default-theme flash,
+    // no empty-library flash, no interaction with unhydrated stores.
+    return <View style={{ flex: 1, backgroundColor: systemScheme === "light" ? lightColors.background : darkColors.background }} />;
+  }
   return <QueryClientProvider client={queryClient}><AudioPlayerProvider><ThemedNavigator /></AudioPlayerProvider></QueryClientProvider>; }
