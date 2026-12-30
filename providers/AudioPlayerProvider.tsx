@@ -680,18 +680,23 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
           return;
         }
         const bitrateKbps = stream.bitrate && stream.bitrate > 0 ? Math.round(stream.bitrate / 1000) : null;
-        // YouTube Music streams are lossy codecs; only label HD when the actual
-        // selected stream reports a high bitrate. Never infer lossless from bitrate.
+        // Lossless is labelled only when the resolver actually returned Muzo
+        // FLAC. YouTube streams are lossy; HD needs a reported high bitrate.
         usePlayerStore.getState().setStreamQuality({
-          label: bitrateKbps !== null && bitrateKbps >= 256 ? "HD" : bitrateKbps !== null ? "Standard" : "Unknown",
-          bitrateKbps,
-          codec: stream.mimeType.split(";")[0]?.trim() || null
+          label: stream.isLossless ? "Lossless" : bitrateKbps !== null && bitrateKbps >= 256 ? "HD" : bitrateKbps !== null ? "Standard" : "Unknown",
+          bitrateKbps: stream.isLossless ? null : bitrateKbps,
+          codec: stream.mimeType.split(";")[0]?.trim() || null,
+          note: stream.fallbackNote,
+          bitDepth: stream.bitDepth,
+          sampleRateHz: stream.sampleRateHz
         });
-        const streamHeaders = {
-          "User-Agent": stream.userAgent,
-          Origin: "https://www.youtube.com",
-          Referer: "https://www.youtube.com/"
-        };
+        const streamHeaders: Record<string, string> = stream.isLossless
+          ? { "User-Agent": stream.userAgent, ...(stream.headers ?? {}) }
+          : {
+              "User-Agent": stream.userAgent,
+              Origin: "https://www.youtube.com",
+              Referer: "https://www.youtube.com/"
+            };
         let usingNativePlayback = false;
         if (useNativeExternalPlayback) {
           try {

@@ -9,6 +9,7 @@ import { usePlayerStore } from "../store/player";
 import { usePreferencesStore } from "../store/preferences";
 import { useTheme } from "../theme/useTheme";
 import { Artwork } from "./Artwork";
+import { LosslessBadge } from "./LosslessBadge";
 
 const TAB_PATHS = new Set(["/", "/search", "/library", "/profile"]);
 
@@ -96,7 +97,7 @@ export function MiniPlayer() {
         <Artwork uri={track.artwork} size={44} radius={8} />
         <View style={styles.miniCopy}>
           <Text numberOfLines={1} style={[styles.miniTitle, { color: colors.text }]}>{track.title}</Text>
-          <Text numberOfLines={1} style={[styles.miniArtist, { color: colors.muted }]}>{track.artist}</Text>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}><Text numberOfLines={1} style={[styles.miniArtist, { color: colors.muted, flexShrink: 1 }]}>{track.artist}</Text><LosslessBadge compact /></View>
         </View>
       </Pressable>
       <Pressable onPress={togglePlayback} hitSlop={10} style={styles.transportButton} accessibilityRole="button" accessibilityLabel={isPlaying ? "Pause" : "Play"}>

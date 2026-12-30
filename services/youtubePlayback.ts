@@ -6,6 +6,8 @@ import { racePreferredAttempts } from "./streamAttemptRace";
 import { DATA_SAVER_CAP, selectBestYouTubeAudioFormat } from "./youtubeAudioFormat";
 import { extractYouTubeVideoId, isValidVideoId } from "./youtubeMusicParsing";
 import { boundedExpiry, safeBitrate, safeDuration, validateStreamUrl } from "./youtubeStreamValidation";
+import { getMuzoApiKey } from "./muzoKeyStore";
+import { MuzoError, resolveMuzoLossless } from "./muzoLossless";
 
 export { extractYouTubeVideoId };
 
@@ -16,6 +18,14 @@ export type ResolvedYouTubeAudio = {
   bitrate?: number;
   userAgent: string;
   expiresAt: number;
+  /** True only when the stream really is Muzo FLAC. Never inferred. */
+  isLossless?: boolean;
+  /** Extra headers the player must send (Muzo CDN auth). */
+  headers?: Record<string, string>;
+  /** Why lossless fell back, for honest quality labelling. */
+  fallbackNote?: string;
+  bitDepth?: number;
+  sampleRateHz?: number;
 };
 
 const PLAYER_URL = "https://www.youtube.com/youtubei/v1/player?prettyPrint=false";
@@ -312,9 +322,45 @@ export async function resolveYouTubeMusicAudio(track: MusicTrack, forceRefresh =
   const videoId = extractYouTubeVideoId(track);
   if (!isValidVideoId(videoId)) throw new Error("Invalid YouTube video ID for this track.");
   const preferences = usePreferencesStore.getState();
-  const quality = preferences.audioQuality;
   const dataSaverEnabled = preferences.dataSaverEnabled;
-  const cacheKey = `${videoId}:${dataSaverEnabled ? "data-saver" : quality}`;
+  // Lossless is a Muzo FLAC attempt first; the YouTube route underneath is
+  // always the Very High lossy stream, labelled as such on fallback.
+  const wantsLossless = preferences.audioQuality === "lossless" && preferences.muzoEnabled && !dataSaverEnabled;
+  const quality = preferences.audioQuality === "lossless" ? "very_high" : preferences.audioQuality;
+  const cacheKey = `${videoId}:${dataSaverEnabled ? "data-saver" : wantsLossless ? "lossless" : quality}`;
+  if (wantsLossless && !forceRefresh) {
+    const cachedLossless = getCachedStream(cacheKey);
+    if (cachedLossless) return cachedLossless;
+  }
+  let fallbackNote: string | undefined;
+  if (wantsLossless) {
+    try {
+      if (preferences.muzoWifiOnly) {
+        const Network = await import("expo-network");
+        const state = await Network.getNetworkStateAsync().catch(() => null);
+        if (state && state.type !== Network.NetworkStateType.WIFI) {
+          throw new MuzoError("network", "Lossless is Wi-Fi only in Modules. Playing the standard stream.");
+        }
+      }
+      const apiKey = await getMuzoApiKey();
+      const muzo = await resolveMuzoLossless(videoId, apiKey);
+      const stream: ResolvedYouTubeAudio = {
+        url: muzo.url,
+        mimeType: "audio/flac",
+        durationSeconds: safeDuration((track.durationMs || 0) / 1000),
+        userAgent: "Mozilla/5.0",
+        expiresAt: Date.now() + 24 * 60 * 60 * 1000,
+        isLossless: true,
+        bitDepth: muzo.bitDepth,
+        sampleRateHz: muzo.sampleRateHz,
+        headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : undefined
+      };
+      cacheStream(cacheKey, stream);
+      return stream;
+    } catch (error) {
+      fallbackNote = error instanceof MuzoError ? error.message : "Lossless unavailable. Playing the standard stream.";
+    }
+  }
   if (forceRefresh) {
     streamCache.delete(cacheKey);
   } else {
@@ -327,7 +373,8 @@ export async function resolveYouTubeMusicAudio(track: MusicTrack, forceRefresh =
   const version = (resolutionVersions.get(cacheKey) ?? 0) + 1;
   resolutionVersions.set(cacheKey, version);
   const request = resolveYouTubeMusicAudioUncached(track, videoId, quality, dataSaverEnabled)
-    .then((stream) => {
+    .then((resolved) => {
+      const stream = fallbackNote ? { ...resolved, fallbackNote } : resolved;
       if (resolutionVersions.get(cacheKey) === version) {
         cacheStream(cacheKey, stream);
         resolutionVersions.delete(cacheKey);

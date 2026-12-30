@@ -1,5 +1,6 @@
 import { Ionicons } from "@react-native-vector-icons/ionicons/static";
 import { goBackOr } from "../components/navigation";
+import { LosslessBadge } from "../components/LosslessBadge";
 import { BackButton } from "../components/BackButton";
 import { router } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -387,6 +388,7 @@ export default function NowPlayingScreen() {
           <View style={{ flex: 1 }}>
             <Text numberOfLines={1} style={styles.trackTitle}>{track.title}</Text>
             <Text numberOfLines={1} style={styles.artist}>{track.artist}</Text>
+            <LosslessBadge />
           </View>
           <Pressable style={styles.like} onPress={() => toggleLike(track)} accessibilityRole="button" accessibilityLabel={liked ? "Remove from favourites" : "Add to favourites"}>
             <Ionicons name={liked ? "heart" : "heart-outline"} size={25} color={liked ? colors.accent : "rgba(255,255,255,0.9)"} />

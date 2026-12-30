@@ -16,7 +16,7 @@ import type { MusicTrack } from "../types/music";
 import type { DecodedAudioFormat } from "../services/audioEngine/types";
 
 export type RepeatMode = "off" | "all" | "one";
-export type StreamQuality = { label: "Standard" | "HD" | "Unknown"; bitrateKbps: number | null; codec: string | null };
+export type StreamQuality = { label: "Lossless" | "Standard" | "HD" | "Unknown"; bitrateKbps: number | null; codec: string | null; note?: string; bitDepth?: number; sampleRateHz?: number };
 
 type PlayerState = {
   currentTrack: MusicTrack | null;

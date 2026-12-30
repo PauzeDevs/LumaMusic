@@ -48,7 +48,8 @@
       ],
       "./plugins/withLumaNewPipeDesugaring",
       "./plugins/withAndroidBackupExclusion",
-      "./plugins/withLumaReleaseSigning"
+      "./plugins/withLumaReleaseSigning",
+      "expo-secure-store"
     ],
     "ios": {
       "supportsTablet": true,

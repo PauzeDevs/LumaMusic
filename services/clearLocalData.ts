@@ -11,6 +11,7 @@ import {
 } from "../store/persistedStorage";
 import { usePreferencesStore } from "../store/preferences";
 import { unregisterPushNotifications } from "./notifications";
+import { deleteMuzoApiKey } from "./muzoKeyStore";
 
 export type ClearLocalDataReport = {
   /** True when the server registration was removed (or none existed). */
@@ -51,6 +52,8 @@ export async function clearAllLocalData(): Promise<ClearLocalDataReport> {
   useCustomizationStore.getState().resetCustomization();
   useNotificationPreferences.getState().disableAll();
   await flushPersistedStores();
+  // The Muzo key lives in the platform keystore, outside AsyncStorage.
+  await deleteMuzoApiKey();
 
   const keys = PERSISTED_STORE_KEYS.flatMap((key) => [key, key + CORRUPT_BACKUP_SUFFIX]);
   try {
