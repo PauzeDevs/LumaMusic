@@ -254,8 +254,8 @@ export default function LyricsScreen() {
       <Modal visible={sharePreviewOpen && Boolean(track)} animationType="fade" onRequestClose={() => setSharePreviewOpen(false)}>
         <View style={styles.shareRoot}>
           <ViewShot ref={lyricCardRef} options={{ format: "png", quality: 1 }} style={styles.lyricCard}>
-            {track?.artwork ? <Image source={{ uri: track.artwork }} style={StyleSheet.absoluteFill} blurRadius={40} /> : null}
-            <LinearGradient colors={["rgba(0,0,0,0.35)", "rgba(0,0,0,0.82)"]} style={StyleSheet.absoluteFill} />
+            {track?.artwork ? <Image source={{ uri: track.artwork }} style={[StyleSheet.absoluteFill, { transform: [{ scale: 1.35 }] }]} blurRadius={55} /> : null}
+            <LinearGradient colors={["rgba(0,0,0,0.12)", "rgba(0,0,0,0.38)", "rgba(0,0,0,0.62)"]} locations={[0, 0.55, 1]} style={StyleSheet.absoluteFill} />
             <View style={styles.lyricInnerCard}>
               <View style={styles.lyricCardBody}>
                 {selectedTexts.map((text, i) => <Text key={i} style={styles.lyricCardLine}>{text}</Text>)}
@@ -269,6 +269,7 @@ export default function LyricsScreen() {
                 </View>
               </View>
             </View>
+            <Image source={require("../assets/lumamusic-icon.png")} style={styles.lyricCardLogo} accessibilityLabel="LumaMusic logo" />
           </ViewShot>
           <View style={styles.shareActions}>
             <Pressable onPress={() => void shareLyricImage()} style={styles.shareLyricsButton} accessibilityRole="button" accessibilityLabel="Share lyric card image"><Ionicons name="share-outline" size={17} color="#FFFFFF" /><Text style={styles.shareLyricsText}>Share image</Text></Pressable>
@@ -319,7 +320,7 @@ function createStyles(colors: ThemePalette) { return StyleSheet.create({
   shareLyricsText: { color: "#FFFFFF", fontSize: 15, fontWeight: "700" },
   shareRoot: { flex: 1, backgroundColor: "#000000", alignItems: "center", justifyContent: "center", paddingHorizontal: 20 },
   lyricCard: { width: "100%", maxWidth: 400, aspectRatio: 9 / 16, maxHeight: "82%", borderRadius: 28, overflow: "hidden", backgroundColor: "#1C1C1E", padding: 22, justifyContent: "center" },
-  lyricInnerCard: { backgroundColor: "rgba(0,0,0,0.52)", borderRadius: 22, padding: 22, gap: 26 },
+  lyricInnerCard: { backgroundColor: "rgba(0,0,0,0.34)", borderRadius: 22, padding: 22, gap: 26 },
   lyricCardBody: { gap: 12 },
   lyricCardLine: { color: "#FFFFFF", fontSize: 30, lineHeight: 36, fontWeight: "800", letterSpacing: -0.5 },
   lyricCardFooter: { flexDirection: "row", alignItems: "center", gap: 12 },
@@ -327,6 +328,7 @@ function createStyles(colors: ThemePalette) { return StyleSheet.create({
   lyricCardTitle: { color: "#FFFFFF", fontSize: 17, fontWeight: "700" },
   lyricCardArtist: { color: "rgba(255,255,255,0.75)", fontSize: 15, marginTop: 2 },
   lyricCardBrand: { color: "rgba(255,255,255,0.72)", fontSize: 15, fontWeight: "700", marginTop: 4 },
+  lyricCardLogo: { position: "absolute", right: 18, bottom: 18, width: 40, height: 40, borderRadius: 10 },
   shareActions: { flexDirection: "row", alignItems: "center", gap: 14, marginTop: 20 },
   translatedLine: { color: "rgba(255,255,255,0.55)", fontSize: 17, lineHeight: 23, fontWeight: "500", letterSpacing: 0, textAlign: "left" },
   translationNotice: { color: "rgba(255,255,255,0.52)", fontSize: 10, textAlign: "center", paddingVertical: 8 },
