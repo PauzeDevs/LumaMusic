@@ -260,6 +260,12 @@ export default function NowPlayingScreen() {
     setVideoAutoplayBlocked(false);
   }, []);
   const switchToAudio = exitVideoMode;
+  // Audio source error while the muted video is showing: fall back to the
+  // artwork/audio view instead of stranding the user on a buffering video
+  // at 0:00 with "Source error".
+  useEffect(() => {
+    if (playbackError && videoMode) exitVideoMode();
+  }, [playbackError, videoMode, exitVideoMode]);
   const handleVideoReady = useCallback(() => setVideoBuffering(false), []);
   const handleVideoAutoplayBlocked = useCallback(() => {
     setVideoAutoplayBlocked(true);

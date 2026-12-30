@@ -95,7 +95,7 @@ export default function AppearanceScreen() {
       <View style={[styles.panel, styles.motionPanel]}>
         <View style={styles.intensityRow}>
           {([{ value: 20, label: "Quiet" }, { value: 60, label: "Balanced" }, { value: 100, label: "Expressive" }] as const).map((item) => <Pressable key={item.value} onPress={() => setAnimationIntensity(item.value)} style={[styles.intensityOption, animationIntensity === item.value && styles.selected]} accessibilityRole="radio" accessibilityLabel={`${item.label} animation intensity`} accessibilityState={{ selected: animationIntensity === item.value }}>
-            <Text style={[styles.optionText, animationIntensity === item.value && { color: colors.accent }]}>{item.label}</Text>
+            <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={[styles.optionText, animationIntensity === item.value && { color: colors.accent }]}>{item.label}</Text>
           </Pressable>)}
         </View>
       </View>
@@ -111,7 +111,7 @@ export default function AppearanceScreen() {
 
 function makeStyles(c: ReturnType<typeof useTheme>["colors"], isDark: boolean) {
   return StyleSheet.create({
-    safe: { flex: 1, backgroundColor: c.background }, header: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 4 },
+    safe: { flex: 1, backgroundColor: c.background }, header: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 4, backgroundColor: c.background, zIndex: 2, elevation: 2 },
     back: { flexDirection: "row", alignItems: "center", gap: 2, alignSelf: "flex-start", paddingBottom: 6 },
     backText: { color: c.accent, fontSize: 17 },
     title: { color: c.text, fontSize: 34, lineHeight: 41, fontWeight: "700", letterSpacing: -0.5 },
@@ -119,13 +119,13 @@ function makeStyles(c: ReturnType<typeof useTheme>["colors"], isDark: boolean) {
     copy: { color: c.muted, fontSize: 15, lineHeight: 20, marginBottom: 12 }, panel: { borderRadius: 16, backgroundColor: c.surface },
     accentGrid: { padding: 8 }, accentOption: { minHeight: 52, borderRadius: 12, paddingHorizontal: 12, flexDirection: "row", alignItems: "center", gap: 12 },
     selected: { backgroundColor: c.surfaceSoft },
-    swatch: { width: 24, height: 24, borderRadius: 12 }, optionText: { color: c.text, fontSize: 17 },
+    swatch: { width: 24, height: 24, borderRadius: 12 }, optionText: { color: c.text, fontSize: 17, flexShrink: 1, paddingRight: 6 },
     motionPanel: { paddingHorizontal: 16 }, motionOption: { minHeight: 64, flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: c.border },
     last: { borderBottomWidth: 0 }, optionDetail: { color: c.muted, fontSize: 15, lineHeight: 20, marginTop: 2 },
     modeIcon: { width: 30, alignItems: "center", justifyContent: "center" },
     switchRow: { minHeight: 64, paddingHorizontal: 16, paddingVertical: 10, flexDirection: "row", alignItems: "center", gap: 12 },
     intensityRow: { flexDirection: "row", gap: 8, paddingVertical: 12 },
-    intensityOption: { flex: 1, minHeight: 46, paddingHorizontal: 5, borderRadius: 12, alignItems: "center", justifyContent: "center" },
+    intensityOption: { flex: 1, minWidth: 0, minHeight: 46, paddingHorizontal: 2, borderRadius: 12, alignItems: "center", justifyContent: "center" },
     note: { flexDirection: "row", gap: 9, alignItems: "center", marginTop: 24 },
     noteText: { color: c.muted, fontSize: 13, lineHeight: 18, flex: 1 }
   });

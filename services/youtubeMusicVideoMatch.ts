@@ -182,17 +182,19 @@ function scoreCandidate(track: MusicTrack, candidate: VideoCandidate): number {
         tokenCoverage(artistWords, candidateArtistWords),
         tokenCoverage(artistWords, candidateTitleWords) * 0.8
       );
-  if (artistScore < 0.5) return -1;
+  // Single-word titles ("Luxury") match many uploads; require strong
+  // artist agreement so another artist's same-titled video is rejected.
+  if (artistScore < 0.75) return -1;
 
   // The video is muted and synced to the song audio, so its length must be
   // known and close to the song's; an unknown or far-off duration cannot be
   // synced and usually means a different upload entirely.
   const expectedDuration = Math.max(0, (Number(track.durationMs) || 0) / 1000);
   if (!Number.isFinite(candidate.durationSeconds) || candidate.durationSeconds <= 0) return -1;
-  if (expectedDuration > 0 && Math.abs(expectedDuration - candidate.durationSeconds) > 20) return -1;
+  if (expectedDuration > 0 && Math.abs(expectedDuration - candidate.durationSeconds) > 12) return -1;
 
   const durationScore = expectedDuration > 0
-    ? Math.max(0, 1 - Math.abs(expectedDuration - candidate.durationSeconds) / 20)
+    ? Math.max(0, 1 - Math.abs(expectedDuration - candidate.durationSeconds) / 12)
     : 0.5;
   return titleScore * 0.65 + artistScore * 0.3 + durationScore * 0.05;
 }
@@ -203,7 +205,7 @@ export function selectMusicVideoMatch(track: MusicTrack, candidates: VideoCandid
   for (const candidate of candidates ?? []) {
     if (!candidate || typeof candidate.title !== "string" || typeof candidate.artist !== "string") continue;
     const score = scoreCandidate(track, candidate);
-    if (score >= 0.85 && (!best || score > best.score)) {
+    if (score >= 0.9 && (!best || score > best.score)) {
       best = { videoId: candidate.videoId, score };
     }
   }
