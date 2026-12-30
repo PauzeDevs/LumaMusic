@@ -361,7 +361,7 @@ export default function NowPlayingScreen() {
         </Pressable>
       </View>
       <View style={styles.main}>
-        <View style={[styles.hero, { height: heroHeight, marginHorizontal: -28, marginTop: -(insets.top + 54) }]}>
+        <View style={[styles.hero, { minHeight: Math.min(heroHeight, 320), marginHorizontal: -28, marginTop: -(insets.top + 54) }]}>
           <Animated.View {...(!videoMode ? artworkGesture.panHandlers : {})} accessibilityRole={videoMode ? undefined : "image"} accessibilityLabel={videoMode ? `${track.title} music video` : `${track.title} artwork. Swipe left or right to change tracks, swipe down to close, or hold to change player style.`} style={StyleSheet.absoluteFill}>
           {musicVideoEnabled && videoMode && hasMusicVideo(videoId, videoMatchTrackId, track) && videoId ? (
             <YouTubeMusicVideoPlayer ref={videoPlayerRef} videoId={videoId} startAt={videoStartPositionRef.current} autoPlay={videoInitialAutoPlayRef.current} onReady={handleVideoReady} onProgress={handleVideoProgress} onStateChange={handleVideoStateChange} onError={handleVideoError} onAutoplayBlocked={handleVideoAutoplayBlocked} />
@@ -539,7 +539,7 @@ function createStyles(colors: ThemePalette, isDark: boolean, surfaceStyle: Surfa
   overline: { color: colors.accent, fontSize: 8, fontWeight: "800", letterSpacing: 1.7 },
   headerTitle: { color: colors.muted, fontSize: 12, lineHeight: 16, fontWeight: "600", includeFontPadding: false, textAlign: "center" },
   main: { flex: 1, minHeight: 0, alignSelf: "stretch", justifyContent: "flex-start", paddingBottom: 6, zIndex: 1 },
-  hero: { alignSelf: "stretch", flexShrink: 0, overflow: "hidden", backgroundColor: "#000000" },
+  hero: { alignSelf: "stretch", flex: 1, overflow: "hidden", backgroundColor: "#000000" },
   vinylWrap: { alignSelf: "center" },
   grabber: { width: 38, height: 5, borderRadius: 3, backgroundColor: "rgba(255,255,255,0.45)" },
   menuRow: { minHeight: 52, flexDirection: "row", alignItems: "center", gap: 14, paddingHorizontal: 14, borderRadius: 14, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceSoft, marginTop: 7 },
@@ -562,7 +562,7 @@ function createStyles(colors: ThemePalette, isDark: boolean, surfaceStyle: Surfa
   qualityBadge: { alignSelf: "flex-start", marginTop: 7, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 7, backgroundColor: colors.surfaceSoft, borderWidth: 1, borderColor: colors.border },
   qualityText: { color: colors.muted, fontSize: 10, fontWeight: "700", letterSpacing: 0.35 },
   like: { width: 40, height: 44, alignItems: "center", justifyContent: "center" },
-  progressArea: { marginTop: 18 },
+  progressArea: { marginTop: 14 },
   externalPlayback: { marginTop: 24, minHeight: 92, alignItems: "center", justifyContent: "center", gap: 10 },
   externalPlaybackHeader: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7 },
   externalPlaybackText: { color: colors.muted, fontSize: 10 },
@@ -590,7 +590,7 @@ function createStyles(colors: ThemePalette, isDark: boolean, surfaceStyle: Surfa
   timeRight: { textAlign: "right", alignSelf: "flex-end" },
   status: { color: colors.muted, fontSize: 10, textAlign: "center", marginTop: 12 },
   error: { color: colors.danger, fontSize: 10, textAlign: "center", marginTop: 12 },
-  controls: { flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 58, marginTop: 26, paddingHorizontal: 8, minHeight: 76 },
+  controls: { flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 58, marginTop: 16, paddingHorizontal: 8, minHeight: 76 },
   skipButton: { width: 48, height: 56, alignItems: "center", justifyContent: "center" },
   play: { width: 64, height: 64, alignItems: "center", justifyContent: "center" },
   transportOptions: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingHorizontal: 22, marginTop: 4 },
@@ -599,7 +599,7 @@ function createStyles(colors: ThemePalette, isDark: boolean, surfaceStyle: Surfa
   extraText: { color: colors.muted, fontSize: 13, fontWeight: "500" },
   videoSwitchButton: { alignSelf: "flex-start", marginTop: 12, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, minHeight: 32, paddingHorizontal: 13, borderRadius: 16, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceSoft },
   videoSwitchText: { color: colors.text, fontSize: 11, fontWeight: "700" },
-  bottomGlass: { width: "100%", maxWidth: 420, height: 64, flexShrink: 0, alignSelf: "center", flexDirection: "row", alignItems: "center", justifyContent: "space-around", marginBottom: 8, paddingHorizontal: 6, borderRadius: 0, overflow: "visible", borderWidth: 0, borderColor: "transparent", backgroundColor: "transparent", shadowOpacity: 0, shadowRadius: 0, shadowOffset: { width: 0, height: 0 }, elevation: 0 },
+  bottomGlass: { width: "100%", maxWidth: 420, height: 56, marginTop: 10, flexShrink: 0, alignSelf: "center", flexDirection: "row", alignItems: "center", justifyContent: "space-around", marginBottom: 8, paddingHorizontal: 6, borderRadius: 0, overflow: "visible", borderWidth: 0, borderColor: "transparent", backgroundColor: "transparent", shadowOpacity: 0, shadowRadius: 0, shadowOffset: { width: 0, height: 0 }, elevation: 0 },
   bottomPillAction: { flex: 1, height: 50, marginHorizontal: 3, borderRadius: 26, alignItems: "center", justifyContent: "center" },
   bottomPillActionPressed: { backgroundColor: "rgba(255,255,255,0.17)", transform: [{ scale: 0.94 }] },
   bottomSheen: { position: "absolute", top: 0, left: 18, right: 18, height: 1, backgroundColor: surfaceStyle === "liquid" ? (isDark ? "rgba(255,255,255,0.3)" : "rgba(255,255,255,0.95)") : "transparent" },

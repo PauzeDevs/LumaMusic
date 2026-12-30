@@ -10,6 +10,7 @@ import { usePreferencesStore, type ReverbPreset } from "../store/preferences";
 import type { ThemePalette } from "../theme/colors";
 import type { MusicTrack } from "../types/music";
 import { useTheme } from "../theme/useTheme";
+import { createCoalescedCall } from "../services/coalescedCall";
 
 const BANDS = [
   { label: "60", detail: "SUB BASS", frequency: "60 Hz" },
@@ -33,17 +34,34 @@ const REVERB_OPTIONS: { value: ReverbPreset; label: string; detail: string }[] =
 
 function GainSlider({ label, detail, value, onChange, accent, muted, styles, minGain = -12, maxGain = 12 }: { label: string; detail?: string; value: number; onChange: (value: number) => void; accent: string; muted: string; styles: ReturnType<typeof makeStyles>; minGain?: number; maxGain?: number }) {
   const width = useRef(1);
+  // Local drag value: the thumb follows the finger instantly, but the store
+  // (and therefore persistence + the native DSP bridge) only receives
+  // coalesced updates. Forwarding every PanResponder move crashed Audio Lab.
+  const [dragValue, setDragValue] = useState<number | null>(null);
+  const shownValue = dragValue ?? value;
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+  const coalescedRef = useRef<ReturnType<typeof createCoalescedCall<number>> | null>(null);
+  if (!coalescedRef.current) coalescedRef.current = createCoalescedCall<number>((next) => onChangeRef.current(next), 80);
+  useEffect(() => () => coalescedRef.current?.cancel(), []);
   const zeroPercent = (0 - minGain) / (maxGain - minGain) * 100;
-  const valuePercent = (value - minGain) / (maxGain - minGain) * 100;
-  const update = (x: number) => onChange(Math.round((Math.max(0, Math.min(width.current, x)) / width.current * (maxGain - minGain) + minGain) * 10) / 10);
+  const valuePercent = (shownValue - minGain) / (maxGain - minGain) * 100;
+  const update = (x: number) => {
+    const next = Math.round((Math.max(0, Math.min(width.current, x)) / width.current * (maxGain - minGain) + minGain) * 10) / 10;
+    setDragValue(next);
+    coalescedRef.current?.push(next);
+  };
+  const finish = () => { coalescedRef.current?.flush(); setDragValue(null); };
   const responder = useMemo(() => PanResponder.create({
     onStartShouldSetPanResponder: () => true,
     onMoveShouldSetPanResponder: () => true,
     onPanResponderGrant: (event) => update(event.nativeEvent.locationX),
-    onPanResponderMove: (event) => update(event.nativeEvent.locationX)
-  }), [onChange]);
+    onPanResponderMove: (event) => update(event.nativeEvent.locationX),
+    onPanResponderRelease: finish,
+    onPanResponderTerminate: finish
+  }), [minGain, maxGain]);
   return <View style={styles.bandRow}>
-    <View style={styles.bandLabels}><Text style={styles.bandFrequency}>{label}</Text><Text style={styles.bandValue}>{value > 0 ? "+" : ""}{value.toFixed(1)} dB</Text></View>
+    <View style={styles.bandLabels}><Text style={styles.bandFrequency}>{label}</Text><Text style={styles.bandValue}>{shownValue > 0 ? "+" : ""}{shownValue.toFixed(1)} dB</Text></View>
     <View onLayout={(event) => { width.current = event.nativeEvent.layout.width; }} {...responder.panHandlers} style={styles.sliderTouch}>
       <View style={[styles.sliderTrack, { backgroundColor: muted }]} />
       <View style={[styles.sliderZero, { left: `${zeroPercent}%` }]} />
@@ -100,6 +118,7 @@ export default function AudioSettingsScreen() {
   const equalizerBands = usePreferencesStore((state) => state.equalizerBands);
   const setEqualizerEnabled = usePreferencesStore((state) => state.setEqualizerEnabled);
   const setEqualizerBand = usePreferencesStore((state) => state.setEqualizerBand);
+  const setEqualizerBands = usePreferencesStore((state) => state.setEqualizerBands);
   const resetEqualizer = usePreferencesStore((state) => state.resetEqualizer);
   const preampDb = usePreferencesStore((state) => state.preampDb);
   const setPreampDb = usePreferencesStore((state) => state.setPreampDb);
@@ -124,7 +143,13 @@ export default function AudioSettingsScreen() {
   useEffect(() => {
     if (Platform.OS !== "android" || !isNativeAudioEngineAvailable) return;
     const subscription = addNativeAudioStateListener((state) => {
-      setTempoReadout({ outgoing: state.estimatedBpm ?? null, incoming: state.incomingEstimatedBpm ?? null });
+      // Native emits state ~4x/sec during playback; only re-render this
+      // screen when the BPM readout actually changes.
+      setTempoReadout((previous) => {
+        const outgoing = state.estimatedBpm ?? null;
+        const incoming = state.incomingEstimatedBpm ?? null;
+        return previous.outgoing === outgoing && previous.incoming === incoming ? previous : { outgoing, incoming };
+      });
     });
     return () => subscription?.remove();
   }, []);
@@ -141,17 +166,21 @@ export default function AudioSettingsScreen() {
   // controls are disabled, not just dimmed, whenever native DSP is not live.
   const advancedDspUnavailable = !nativeDspActive;
   const [balanceRailWidth, setBalanceRailWidth] = useState(1);
-  const setBalanceFromX = (x: number) => setSpatialBalance(Math.max(-1, Math.min(1, (x / balanceRailWidth) * 2 - 1)));
+  const balanceCallRef = useRef<ReturnType<typeof createCoalescedCall<number>> | null>(null);
+  if (!balanceCallRef.current) balanceCallRef.current = createCoalescedCall<number>((next) => setSpatialBalance(next), 80);
+  const setBalanceFromX = (x: number) => balanceCallRef.current?.push(Math.max(-1, Math.min(1, (x / balanceRailWidth) * 2 - 1)));
   const balanceResponder = useMemo(() => PanResponder.create({
     onStartShouldSetPanResponder: () => true,
     onMoveShouldSetPanResponder: () => true,
     onPanResponderGrant: (event) => setBalanceFromX(event.nativeEvent.locationX),
-    onPanResponderMove: (event) => setBalanceFromX(event.nativeEvent.locationX)
+    onPanResponderMove: (event) => setBalanceFromX(event.nativeEvent.locationX),
+    onPanResponderRelease: () => balanceCallRef.current?.flush(),
+    onPanResponderTerminate: () => balanceCallRef.current?.flush()
   }), [balanceRailWidth]);
   const balancePercent = Math.round(Math.abs(spatialBalance) * 100);
   const balanceLabel = spatialBalance < -0.015 ? "Left " + balancePercent + "%" : spatialBalance > 0.015 ? "Right " + balancePercent + "%" : "Centred";
 
-  const applyPreset = (values: number[]) => values.forEach((value, index) => setEqualizerBand(index, value));
+  const applyPreset = (values: number[]) => setEqualizerBands(values);
 
   return <SafeAreaView style={stylesForScreen.safe} edges={["top", "bottom"]}>
     <View style={stylesForScreen.header}>
@@ -172,7 +201,7 @@ export default function AudioSettingsScreen() {
         <View style={stylesForScreen.eqArtwork}>
           {[18, 35, 24, 46, 30, 52, 38, 25, 43, 34, 49, 28, 40, 20, 33, 46, 26, 39, 18].map((height, index) => <View key={index} style={[stylesForScreen.eqArtBar, { height, backgroundColor: index % 3 === 0 ? colors.accent : colors.subtle }]} />)}
         </View>
-        <View style={[stylesForScreen.presetRow, effectsUnavailableForStream && { opacity: 0.35 }]} pointerEvents={effectsUnavailableForStream ? "none" : "auto"}>{PRESETS.map((preset) => <Pressable key={preset.label} onPress={() => applyPreset(preset.values)} style={stylesForScreen.presetChip}><Text style={stylesForScreen.presetText}>{preset.label}</Text></Pressable>)}</View>
+        <View style={[stylesForScreen.presetRow, effectsUnavailableForStream && { opacity: 0.35 }]} pointerEvents={effectsUnavailableForStream ? "none" : "auto"}>{PRESETS.map((preset) => <Pressable key={preset.label} onPress={() => applyPreset(preset.values)} style={stylesForScreen.presetChip}><Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={stylesForScreen.presetText}>{preset.label}</Text></Pressable>)}</View>
         <View style={[stylesForScreen.bandGrid, (!equalizerEnabled || effectsUnavailableForStream) && { opacity: 0.42 }]} pointerEvents={equalizerEnabled && !effectsUnavailableForStream ? "auto" : "none"}>
           {BANDS.map((band, index) => <GainSlider key={band.label} label={band.label} value={equalizerBands[index] ?? 0} onChange={(value) => setEqualizerBand(index, value)} accent={colors.accent} muted={colors.surfaceSoft} styles={stylesForScreen} />)}
         </View>
@@ -307,8 +336,8 @@ function makeStyles(colors: ThemePalette, isDark: boolean) { return StyleSheet.c
   eqArtwork: { height: 64, flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 12, backgroundColor: colors.surfaceSoft, borderRadius: 12, marginTop: 16, marginBottom: 14 },
   eqArtBar: { width: 5, borderRadius: 4 },
   presetRow: { flexDirection: "row", gap: 7, marginBottom: 15 },
-  presetChip: { flex: 1, alignItems: "center", paddingVertical: 10, borderRadius: 12, backgroundColor: colors.surfaceSoft },
-  presetText: { color: colors.text, fontSize: 15 },
+  presetChip: { flex: 1, minWidth: 0, alignItems: "center", paddingVertical: 10, paddingHorizontal: 4, borderRadius: 12, backgroundColor: colors.surfaceSoft },
+  presetText: { color: colors.text, fontSize: 15, flexShrink: 1 },
   bandGrid: { gap: 14 },
   bandRow: { gap: 7 },
   bandLabels: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
