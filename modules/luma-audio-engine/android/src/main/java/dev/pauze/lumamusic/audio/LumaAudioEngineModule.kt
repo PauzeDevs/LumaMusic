@@ -49,6 +49,7 @@ class LumaAudioEngineModule : Module() {
   private var audioLabLimiter = false
   private var audioLabReverb = "off"
   private var audioLabBalance = 0f
+  private var userVolume = 1f
   private val handler = Handler(Looper.getMainLooper())
   private val released = AtomicBoolean(false)
   private var activeTrackId: String? = null
@@ -175,8 +176,8 @@ class LumaAudioEngineModule : Module() {
           val progress = if (crossfadeDurationMs <= 0L) 1f
             else crossfadeProgressMs.toFloat() / crossfadeDurationMs.toFloat()
           val levels = LumaCrossfadeCurve.levels(progress)
-          outgoing.volume = levels.first
-          incoming.volume = levels.second
+          outgoing.volume = levels.first * userVolume
+          incoming.volume = levels.second * userVolume
           if (crossfadeProgressMs >= crossfadeDurationMs) promoteIncomingPlayer()
           else handler.postDelayed(this, 50L)
         }
@@ -283,7 +284,7 @@ class LumaAudioEngineModule : Module() {
         // and then fail (non-atomic load).
         val source = createMediaSource(track)
         cancelCrossfadeInternal()
-        current.volume = 1f
+        current.volume = userVolume
         catalogDurationSeconds = (track["durationSeconds"] as? Number)?.toDouble()?.takeIf { it.isFinite() && it > 0.0 } ?: 0.0
         activeTrackId = id
         current.setMediaSource(source)
@@ -426,6 +427,16 @@ class LumaAudioEngineModule : Module() {
         requirePlayer().setPlaybackSpeed(rate.toFloat())
         incomingPlayer?.setPlaybackSpeed(rate.toFloat())
         emitState(requirePlayer())
+        null
+      }
+    }
+
+    AsyncFunction("setVolume") { volume: Double, promise: Promise ->
+      runOnMain(promise) {
+        // Real player volume (not system volume). Crossfade levels are
+        // multiplied by this so a fade never overrides the user's slider.
+        userVolume = if (volume.isFinite()) volume.toFloat().coerceIn(0f, 1f) else 1f
+        if (!crossfadeActive) player?.volume = userVolume
         null
       }
     }
@@ -578,7 +589,7 @@ class LumaAudioEngineModule : Module() {
    */
   private fun cancelCrossfadeInternal() {
     handler.removeCallbacks(crossfadeEmitter)
-    if (crossfadeActive || incomingPlayer != null) player?.volume = 1f
+    if (crossfadeActive || incomingPlayer != null) player?.volume = userVolume
     discardIncomingPlayer()
   }
 
@@ -617,7 +628,7 @@ class LumaAudioEngineModule : Module() {
     outgoing.removeListener(sharedPlayerListener)
     incoming.removeListener(sharedPlayerListener)
     incoming.addListener(sharedPlayerListener)
-    incoming.volume = 1f
+    incoming.volume = userVolume
     incoming.playWhenReady = outgoing.playWhenReady
     player = incoming
     pcmProcessor = promotedProcessor

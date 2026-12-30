@@ -74,7 +74,7 @@ export default function NowPlayingScreen() {
   const accentColor = colors.accent;
   const likedTracks = useLibraryStore((s) => s.likedTracks);
   const toggleLike = useLibraryStore((s) => s.toggleLike);
-  const { togglePlayback, playNext, playPrevious, toggleShuffle, cycleRepeat, seekTo, setPlaybackRate, setSleepTimer } = useAudioEngine();
+  const { togglePlayback, playNext, playPrevious, toggleShuffle, cycleRepeat, seekTo, setPlaybackRate, setVolume, setSleepTimer } = useAudioEngine();
   const duration = playbackDuration || (track?.durationMs ?? 0) / 1000;
   const isLocalPlayback = track?.source === "local";
   const [artworkFailed, setArtworkFailed] = useState(false);
@@ -315,6 +315,14 @@ export default function NowPlayingScreen() {
   const { progressRef, progressPanResponder, onProgressLayout, scrubPosition } = useNowPlayingSeeking(displayDuration, handleSeek);
   // Mochy-inspired player gestures: swipe the artwork to change tracks and
   // swipe down to dismiss. Keep taps and the transport controls untouched.
+  const [volume, setVolumeState] = useState(1);
+  const volumeWidth = useRef(1);
+  const volumeResponder = useMemo(() => PanResponder.create({
+    onStartShouldSetPanResponder: () => true,
+    onMoveShouldSetPanResponder: () => true,
+    onPanResponderGrant: (event) => { const v = Math.max(0, Math.min(1, event.nativeEvent.locationX / volumeWidth.current)); setVolumeState(v); setVolume(v); },
+    onPanResponderMove: (event) => { const v = Math.max(0, Math.min(1, event.nativeEvent.locationX / volumeWidth.current)); setVolumeState(v); setVolume(v); }
+  }), [setVolume]);
   const artworkGesture = useMemo(() => PanResponder.create({
     onMoveShouldSetPanResponder: (_event, gesture) =>
       Math.abs(gesture.dx) > 22 || (gesture.dy > 24 && Math.abs(gesture.dy) > Math.abs(gesture.dx)),
@@ -397,7 +405,7 @@ export default function NowPlayingScreen() {
             <LosslessBadge />
           </View>
           <Pressable style={styles.like} onPress={() => toggleLike(track)} accessibilityRole="button" accessibilityLabel={liked ? "Remove from favourites" : "Add to favourites"}>
-            <Ionicons name={liked ? "heart" : "heart-outline"} size={25} color={liked ? colors.accent : "rgba(255,255,255,0.9)"} />
+            <Ionicons name={liked ? "star" : "star-outline"} size={25} color={liked ? colors.accent : "rgba(255,255,255,0.9)"} />
           </Pressable>
           <Pressable style={styles.like} onPress={() => setMenuVisible(true)} accessibilityRole="button" accessibilityLabel="More options">
             <Ionicons name="ellipsis-horizontal" size={24} color="rgba(255,255,255,0.9)" />
@@ -450,16 +458,26 @@ export default function NowPlayingScreen() {
           <Pressable style={styles.play} onPress={handlePlaybackToggle} accessibilityRole="button" accessibilityLabel={displayIsPlaying ? "Pause playback" : "Start playback"}><Ionicons name={displayIsPlaying ? "pause" : "play"} size={52} color={colors.text} /></Pressable>
           <Pressable style={styles.skipButton} onPress={handleNextTrack} accessibilityRole="button" accessibilityLabel="Next track"><Ionicons name="play-forward" size={38} color={colors.text} /></Pressable>
         </View>
+        <View style={styles.volumeRow}>
+          <Ionicons name="volume-low" size={16} color="rgba(255,255,255,0.55)" />
+          <View style={styles.volumeHit} onLayout={(event) => { volumeWidth.current = Math.max(1, event.nativeEvent.layout.width); }} {...volumeResponder.panHandlers} accessibilityRole="adjustable" accessibilityLabel="Volume" accessibilityValue={{ min: 0, max: 100, now: Math.round(volume * 100) }}>
+            <View style={styles.volumeTrack}><View style={[styles.volumeFill, { width: `${volume * 100}%` }]} /></View>
+          </View>
+          <Ionicons name="volume-high" size={18} color="rgba(255,255,255,0.55)" />
+        </View>
       </View>
       <View style={styles.bottomGlass}>
         {lyricsEnabled ? <Pressable onPress={() => router.navigate("/lyrics")} accessibilityRole="button" accessibilityLabel="Lyrics" style={({ pressed }) => [styles.bottomPillAction, pressed && styles.bottomPillActionPressed]}>
-          <Ionicons name="text" size={24} color="rgba(255,255,255,0.75)" />
+          <Text style={styles.quoteIcon}>“”</Text>
         </Pressable> : <View style={styles.bottomPillAction} />}
         <Pressable onPress={() => router.navigate("/audio-settings")} accessibilityRole="button" accessibilityLabel="Audio settings" style={({ pressed }) => [styles.bottomPillAction, pressed && styles.bottomPillActionPressed]}>
-          <Ionicons name="options-outline" size={25} color="rgba(255,255,255,0.75)" />
+          <Ionicons name="radio-outline" size={25} color="rgba(255,255,255,0.75)" />
         </Pressable>
         <Pressable onPress={() => router.navigate("/queue")} accessibilityRole="button" accessibilityLabel="Queue" style={({ pressed }) => [styles.bottomPillAction, pressed && styles.bottomPillActionPressed]}>
-          <Ionicons name="list" size={24} color="rgba(255,255,255,0.75)" />
+          <View>
+            <Ionicons name="list" size={24} color="rgba(255,255,255,0.75)" />
+            {repeatMode !== "off" ? <View style={styles.repeatBadge}><Ionicons name="repeat" size={11} color="#FFFFFF" /></View> : null}
+          </View>
         </Pressable>
       </View>
       </View>
@@ -605,6 +623,12 @@ function createStyles(colors: ThemePalette, isDark: boolean, surfaceStyle: Surfa
   extraText: { color: colors.muted, fontSize: 13, fontWeight: "500" },
   videoSwitchButton: { alignSelf: "flex-start", marginTop: 12, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, minHeight: 32, paddingHorizontal: 13, borderRadius: 16, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceSoft },
   videoSwitchText: { color: colors.text, fontSize: 11, fontWeight: "700" },
+  volumeRow: { flexDirection: "row", alignItems: "center", gap: 12, marginTop: 18, paddingHorizontal: 4 },
+  volumeHit: { flex: 1, height: 28, justifyContent: "center" },
+  volumeTrack: { height: 4, borderRadius: 2, backgroundColor: "rgba(255,255,255,0.28)", overflow: "hidden" },
+  volumeFill: { height: 4, borderRadius: 2, backgroundColor: "rgba(255,255,255,0.85)" },
+  quoteIcon: { color: "rgba(255,255,255,0.75)", fontSize: 22, fontWeight: "700", lineHeight: 24 },
+  repeatBadge: { position: "absolute", top: -7, right: -10, width: 17, height: 17, borderRadius: 9, backgroundColor: "rgba(255,255,255,0.28)", alignItems: "center", justifyContent: "center" },
   bottomGlass: { width: "100%", maxWidth: 420, height: 56, marginTop: 10, flexShrink: 0, alignSelf: "center", flexDirection: "row", alignItems: "center", justifyContent: "space-around", marginBottom: 8, paddingHorizontal: 6, borderRadius: 0, overflow: "visible", borderWidth: 0, borderColor: "transparent", backgroundColor: "transparent", shadowOpacity: 0, shadowRadius: 0, shadowOffset: { width: 0, height: 0 }, elevation: 0 },
   bottomPillAction: { flex: 1, height: 50, marginHorizontal: 3, borderRadius: 26, alignItems: "center", justifyContent: "center" },
   bottomPillActionPressed: { backgroundColor: "rgba(255,255,255,0.17)", transform: [{ scale: 0.94 }] },

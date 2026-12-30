@@ -19,6 +19,7 @@ import {
   playNativeAudio,
   seekNativeAudio,
   setNativeAudioLab,
+  setNativeAudioVolume,
   setNativeAudioPlaybackRate
 } from "../modules/luma-audio-engine/src";
 import { createCoalescedCall } from "../services/coalescedCall";
@@ -54,6 +55,7 @@ type AudioEngineValue = {
   playPrevious: () => Promise<void>;
   seekTo: (seconds: number) => Promise<void>;
   setPlaybackRate: (rate: number) => void;
+  setVolume: (volume: number) => void;
   setSleepTimer: (minutes: number | null) => void;
   toggleShuffle: () => void;
   cycleRepeat: () => void;
@@ -1211,6 +1213,18 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
     if (nativePlaybackActive.current) void setNativeAudioPlaybackRate(safeRate).catch(() => undefined);
   }, [setPlaybackRateState]);
 
+  const volumeCallRef = useRef<ReturnType<typeof createCoalescedCall<number>> | null>(null);
+  const setVolume = useCallback((volume: number) => {
+    if (!Number.isFinite(volume)) return;
+    const safe = Math.max(0, Math.min(1, volume));
+    if (!volumeCallRef.current) {
+      volumeCallRef.current = createCoalescedCall<number>((next) => {
+        if (nativePlaybackActive.current) void setNativeAudioVolume(next).catch(() => undefined);
+      }, 60);
+    }
+    volumeCallRef.current.push(safe);
+  }, []);
+
   const setSleepTimer = useCallback((minutes: number | null) => {
     const clean = sanitizeSleepTimerMinutes(minutes);
     if (clean === undefined) return;
@@ -1591,9 +1605,9 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
   }, [advanceNext, pausePlayback, setSleepTimerMinutesState, status.didJustFinish]);
 
   const value = useMemo<AudioEngineValue>(() => ({
-    playTrack: playTrackFromApp, togglePlayback, playNext, playPrevious, seekTo, setPlaybackRate, setSleepTimer,
+    playTrack: playTrackFromApp, togglePlayback, playNext, playPrevious, seekTo, setPlaybackRate, setVolume, setSleepTimer,
     toggleShuffle: toggleShuffleState, cycleRepeat: cycleRepeatState
-  }), [playTrackFromApp, togglePlayback, playNext, playPrevious, seekTo, setPlaybackRate, setSleepTimer, toggleShuffleState, cycleRepeatState]);
+  }), [playTrackFromApp, togglePlayback, playNext, playPrevious, seekTo, setPlaybackRate, setVolume, setSleepTimer, toggleShuffleState, cycleRepeatState]);
 
   return (
     <AudioEngineContext.Provider value={value}>
