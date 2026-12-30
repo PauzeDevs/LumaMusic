@@ -4,7 +4,9 @@ import { router } from "expo-router";
 import { useMemo, useState } from "react";
 import * as DocumentPicker from "expo-document-picker";
 import * as FileSystem from "expo-file-system/legacy";
-import { Alert, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import { useAudioEngine } from "../providers/AudioPlayerProvider";
+import { usePlayerStore } from "../store/player";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useCustomizationStore } from "../store/customization";
 import { usePreferencesStore, type AccentTheme, type PlayerStyle, type SurfaceStyle } from "../store/preferences";
@@ -34,8 +36,8 @@ const catalog = [
   { id: "frosted-ui", name: "Frosted UI", kind: "Interface", detail: "Blurred panels with a softer finish", icon: "layers-outline", accent: "arctic" as AccentTheme, surface: "frosted" as SurfaceStyle }
 ];
 const sourceNames: Record<string, { name: string; detail: string; icon: string; version: string; status: string }> = {
-  "youtube-music": { name: "YouTube Music", detail: "Songs", icon: "logo-youtube", version: "v1.0", status: "On · Available" },
-  "local-library": { name: "Local Library", detail: "Songs", icon: "albums-outline", version: "v1.0", status: "On · No account needed" }
+  "youtube-music": { name: "YouTube Music", detail: "Songs", icon: "logo-youtube", version: "v1.0", status: "Core · Always on" },
+  "local-library": { name: "Local Library", detail: "Songs", icon: "albums-outline", version: "v1.0", status: "Core · Always on" }
 };
 
 export default function ModulesScreen() {
@@ -61,6 +63,19 @@ export default function ModulesScreen() {
   const activeAccent = usePreferencesStore((s) => s.accentTheme);
   const activeSurface = usePreferencesStore((s) => s.surfaceStyle);
   const activePlayerStyle = usePreferencesStore((s) => s.playerStyle);
+  const lyricsEnabled = usePreferencesStore((s) => s.lyricsEnabled);
+  const setLyricsEnabled = usePreferencesStore((s) => s.setLyricsEnabled);
+  const musicVideoEnabled = usePreferencesStore((s) => s.musicVideoEnabled);
+  const setMusicVideoEnabled = usePreferencesStore((s) => s.setMusicVideoEnabled);
+  const statsEnabled = usePreferencesStore((s) => s.statsEnabled);
+  const setStatsEnabled = usePreferencesStore((s) => s.setStatsEnabled);
+  const crossfadeEnabled = usePreferencesStore((s) => s.autoCrossfadeEnabled);
+  const setCrossfadeEnabled = usePreferencesStore((s) => s.setAutoCrossfadeEnabled);
+  const crossfadeSeconds = usePreferencesStore((s) => s.crossfadeDurationSeconds);
+  const dataSaverEnabled = usePreferencesStore((s) => s.dataSaverEnabled);
+  const setDataSaverEnabled = usePreferencesStore((s) => s.setDataSaverEnabled);
+  const sleepTimerMinutes = usePlayerStore((s) => s.sleepTimerMinutes);
+  const { setSleepTimer } = useAudioEngine();
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [builderOpen, setBuilderOpen] = useState(false);
   const [moduleBuilderOpen, setModuleBuilderOpen] = useState(false);
@@ -113,12 +128,36 @@ export default function ModulesScreen() {
       <Text style={styles.title}>Modules</Text>
     </View>
     <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-      <Text style={styles.intro}>Add features, change the look, and arrange your LumaMusic setup. Your choices stay on this device.</Text>
+      <Text style={styles.intro}>Built-in features you can actually turn on and off. Every switch below changes how LumaMusic behaves right away.</Text>
 
-      <Pressable onPress={() => setCatalogOpen((value) => !value)} style={styles.addPanel}>
+      <Text style={styles.sectionTitle}>Built-in Modules</Text>
+      <View style={styles.featureCard}>
+        {([
+          { icon: "chatbubble-ellipses-outline", name: "Synced Lyrics", detail: lyricsEnabled ? "Lyrics button in the player" : "Lyrics hidden in the player", value: lyricsEnabled, set: setLyricsEnabled },
+          { icon: "videocam-outline", name: "Music Video", detail: musicVideoEnabled ? "Switch to video when one exists" : "Video switch hidden", value: musicVideoEnabled, set: setMusicVideoEnabled },
+          { icon: "git-compare-outline", name: "Crossfade", detail: crossfadeEnabled ? `Songs blend for ${crossfadeSeconds}s` : "Songs start and stop cleanly", value: crossfadeEnabled, set: setCrossfadeEnabled },
+          { icon: "cellular-outline", name: "Data Saver", detail: dataSaverEnabled ? "Lower stream quality on mobile data" : "Best available stream quality", value: dataSaverEnabled, set: setDataSaverEnabled },
+          { icon: "stats-chart-outline", name: "Stats & Re'cap", detail: statsEnabled ? "Listening time is recorded on this device" : "Nothing new is recorded", value: statsEnabled, set: setStatsEnabled },
+          { icon: "water-outline", name: "Liquid Glass", detail: activeSurface === "liquid" ? "Translucent layers and soft reflections" : "Dark matte surfaces", value: activeSurface === "liquid", set: (on: boolean) => setSurface(on ? "liquid" : "matte") }
+        ] as const).map((feature, index, list) => (
+          <View key={feature.name} style={[styles.featureRow, index === list.length - 1 && styles.featureRowLast]}>
+            <View style={styles.moduleIcon}><Ionicons name={feature.icon as never} size={21} color={colors.accent} /></View>
+            <View style={{ flex: 1 }}><Text style={styles.moduleName}>{feature.name}</Text><Text style={styles.moduleMeta}>{feature.detail}</Text></View>
+            <Switch value={feature.value} onValueChange={feature.set} trackColor={{ true: colors.accent }} accessibilityLabel={feature.name} />
+          </View>
+        ))}
+        <View style={[styles.featureRow, styles.featureRowLast]}>
+          <View style={styles.moduleIcon}><Ionicons name="moon-outline" size={21} color={colors.accent} /></View>
+          <View style={{ flex: 1 }}><Text style={styles.moduleName}>Sleep Timer</Text><Text style={styles.moduleMeta}>{sleepTimerMinutes === null ? "Off" : sleepTimerMinutes === -1 ? "Stops at end of track" : `Stops in ${sleepTimerMinutes} min`}</Text></View>
+          {[15, 30].map((minutes) => <Pressable key={minutes} onPress={() => setSleepTimer(sleepTimerMinutes === minutes ? null : minutes)} style={[styles.action, sleepTimerMinutes === minutes && styles.actionInstalled]} accessibilityRole="button" accessibilityLabel={`Sleep timer ${minutes} minutes`} accessibilityState={{ selected: sleepTimerMinutes === minutes }}><Text style={[styles.actionText, sleepTimerMinutes === minutes && styles.actionTextInstalled]}>{minutes}m</Text></Pressable>)}
+        </View>
+      </View>
+      <Pressable onPress={() => router.navigate("/stats")} style={styles.moreSettings}><Ionicons name="sparkles-outline" size={17} color={colors.accent} /><Text style={styles.moreSettingsText}>Open your Re'cap</Text><Ionicons name="chevron-forward" size={16} color={colors.subtle} /></Pressable>
+
+      <Pressable onPress={() => setCatalogOpen((value) => !value)} style={[styles.addPanel, { marginTop: 24 }]}>
         <View style={{ flex: 1 }}>
-          <Text style={styles.addTitle}>{catalogOpen ? "Close module library" : "Nothing here yet, add one"}</Text>
-          <Text style={styles.addSub}>Personal modules and extensions</Text>
+          <Text style={styles.addTitle}>{catalogOpen ? "Close looks library" : "Looks library"}</Text>
+          <Text style={styles.addSub}>Monochrome, Liquid Glass, Frosted UI and your own</Text>
         </View>
         <View style={styles.addIcon}><Ionicons name={catalogOpen ? "close" : "add"} size={30} color={colors.text} /></View>
       </Pressable>
@@ -135,7 +174,7 @@ export default function ModulesScreen() {
             </Pressable>
           </View>;
         })}
-        <Text style={styles.comingSoon}>More source modules will appear here as integrations become available.</Text>
+        
         <Pressable onPress={() => setModuleBuilderOpen(true)} style={styles.createModuleButton}><Ionicons name="add-circle-outline" size={17} color={colors.accent} /><Text style={styles.createModuleText}>Create your own module</Text></Pressable>
       </> : null}
 
@@ -156,7 +195,8 @@ export default function ModulesScreen() {
         <Pressable onPress={() => Alert.alert("Remove module?", `Remove ${extension.manifest.name} and revoke its permissions?`, [{ text: "Cancel", style: "cancel" }, { text: "Remove", style: "destructive", onPress: () => removeExtension(extension.manifest.id) }])} style={styles.removeButton}><Ionicons name="trash-outline" size={16} color={colors.muted} /></Pressable>
       </View>)}
 
-      <Text style={styles.sectionTitle}>JS & Source Modules</Text>
+      <Text style={styles.sectionTitle}>Core Sources</Text>
+      <Text style={styles.comingSoon}>Always on — these power search, playback and your local files.</Text>
       
       {installed.map((id, index) => {
         const item = sourceNames[id] ?? catalog.find((entry) => entry.id === id) ?? userModules.find((entry) => entry.id === id);
@@ -281,6 +321,9 @@ function makeStyles(c: ReturnType<typeof useTheme>["colors"], isDark: boolean) {
   emptyTitle: { color: c.text, fontSize: 20, fontWeight: "600" }, emptyCopy: { color: c.muted, fontSize: 15, lineHeight: 20 },
   primaryButton: { backgroundColor: c.surfaceSoft, borderRadius: 12, paddingHorizontal: 18, minHeight: 46, justifyContent: "center", marginTop: 6 }, primaryText: { color: c.accent, fontSize: 17, fontWeight: "600" },
   lookSwatch: { width: 44, height: 44, borderRadius: 10 }, moreSettings: { minHeight: 56, flexDirection: "row", alignItems: "center", gap: 10, marginTop: 16, paddingHorizontal: 16, borderRadius: 16, backgroundColor: c.surface }, moreSettingsText: { color: c.text, fontSize: 17, flex: 1 },
+  featureCard: { borderRadius: 16, backgroundColor: c.surface, paddingHorizontal: 16 },
+  featureRow: { minHeight: 68, flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: c.border },
+  featureRowLast: { borderBottomWidth: 0 },
   footer: { color: c.muted, fontSize: 13, lineHeight: 18, textAlign: "center", marginTop: 20 },
   modalBackdrop: { flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.64)" },
   sheet: { backgroundColor: c.surfaceElevated, borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingHorizontal: 20, paddingTop: 10, paddingBottom: 30 },

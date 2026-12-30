@@ -44,7 +44,7 @@ export function PlaylistStack({ items, emptyText = "Your playlists will appear h
         >
           {item.artwork
             ? <Artwork uri={item.artwork} size={150} radius={12} />
-            : <View style={styles.fallback}><Ionicons name="musical-notes" size={36} color={colors.accent} /></View>}
+            : <View style={styles.fallback}><View style={styles.fallbackDisc}><Ionicons name="musical-notes" size={30} color={colors.onAccent} /></View><Text style={styles.fallbackTitle} numberOfLines={1}>{item.title}</Text></View>}
           <Text numberOfLines={1} style={styles.title}>{item.title}</Text>
           <Text numberOfLines={1} style={styles.subtitle}>{item.subtitle ?? "Playlist"}</Text>
         </Pressable>
@@ -58,7 +58,9 @@ function createStyles(colors: ThemePalette) { return StyleSheet.create({
   railContent: { paddingHorizontal: 20, gap: 14 },
   card: { width: 150 },
   artwork: { width: 150, height: 150, borderRadius: 12, backgroundColor: colors.surface },
-  fallback: { width: 150, height: 150, borderRadius: 12, backgroundColor: colors.surface, alignItems: "center", justifyContent: "center" },
+  fallback: { width: 150, height: 150, borderRadius: 12, backgroundColor: colors.surface, alignItems: "center", justifyContent: "center", gap: 12, paddingHorizontal: 14 },
+  fallbackDisc: { width: 64, height: 64, borderRadius: 32, backgroundColor: colors.accent, alignItems: "center", justifyContent: "center" },
+  fallbackTitle: { color: colors.muted, fontSize: 13, fontWeight: "600" },
   title: { color: colors.text, fontSize: 15, fontWeight: "400", marginTop: 8 },
   subtitle: { color: colors.muted, fontSize: 13, marginTop: 1 },
   empty: { color: colors.muted, fontSize: 15, lineHeight: 20, paddingVertical: 12 }

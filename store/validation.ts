@@ -201,7 +201,12 @@ export function sanitizePreferences(value: unknown) {
     dataSaverEnabled: state.dataSaverEnabled === true,
     audioQuality: oneOf(state.audioQuality, PREFERENCE_ENUMS.audioQuality, "standard"),
     lyricsProvider: oneOf(state.lyricsProvider, PREFERENCE_ENUMS.lyricsProvider, "auto"),
-    lyricsSyncOffsetMs: Math.round(clampedNumber(state.lyricsSyncOffsetMs, -10_000, 10_000, 0) / 250) * 250
+    lyricsSyncOffsetMs: Math.round(clampedNumber(state.lyricsSyncOffsetMs, -10_000, 10_000, 0) / 250) * 250,
+    profileName: boundedString(state.profileName, 40).trim(),
+    // Feature modules default on; only an explicit stored false turns one off.
+    lyricsEnabled: state.lyricsEnabled !== false,
+    musicVideoEnabled: state.musicVideoEnabled !== false,
+    statsEnabled: state.statsEnabled !== false
   };
 }
 

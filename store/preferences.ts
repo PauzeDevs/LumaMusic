@@ -17,24 +17,28 @@ export type PreferencesState = {
   accentTheme: AccentTheme; appearanceMode: AppearanceMode; motionStyle: MotionStyle; compactRows: boolean;
   playerStyle: PlayerStyle; surfaceStyle: SurfaceStyle; animationIntensity: number;
   autoCrossfadeEnabled: boolean; crossfadeDurationSeconds: number; dataSaverEnabled: boolean; audioQuality: AudioQualityPreference; lyricsProvider: LyricsProviderPreference; lyricsSyncOffsetMs: number;
+  profileName: string; lyricsEnabled: boolean; musicVideoEnabled: boolean; statsEnabled: boolean;
   setProgressBarStyle: (style: ProgressBarStyle) => void; setSpatialBalance: (balance: number) => void;
   setEqualizerEnabled: (enabled: boolean) => void; setEqualizerBand: (index: number, gain: number) => void; resetEqualizer: () => void; setPreampDb: (gain: number) => void; setLimiterEnabled: (enabled: boolean) => void;
   setReverbPreset: (preset: ReverbPreset) => void; setAccentTheme: (theme: AccentTheme) => void;
   setAppearanceMode: (mode: AppearanceMode) => void; setMotionStyle: (style: MotionStyle) => void; setCompactRows: (compact: boolean) => void;
   setPlayerStyle: (style: PlayerStyle) => void; setSurfaceStyle: (style: SurfaceStyle) => void; setAnimationIntensity: (intensity: number) => void;
   setAutoCrossfadeEnabled: (enabled: boolean) => void; resetPreferences: () => void; setCrossfadeDurationSeconds: (seconds: number) => void; setDataSaverEnabled: (enabled: boolean) => void; setAudioQuality: (quality: AudioQualityPreference) => void; setLyricsProvider: (provider: LyricsProviderPreference) => void; setLyricsSyncOffsetMs: (offsetMs: number) => void;
+  setProfileName: (name: string) => void; setLyricsEnabled: (enabled: boolean) => void; setMusicVideoEnabled: (enabled: boolean) => void; setStatsEnabled: (enabled: boolean) => void;
 };
 
 export type PreferencesSnapshot = Pick<PreferencesState,
   | "progressBarStyle" | "spatialBalance" | "reverbPreset" | "equalizerEnabled" | "equalizerBands" | "preampDb" | "limiterEnabled"
   | "accentTheme" | "appearanceMode" | "motionStyle" | "compactRows"
   | "playerStyle" | "surfaceStyle" | "animationIntensity" | "autoCrossfadeEnabled" | "crossfadeDurationSeconds" | "dataSaverEnabled" | "audioQuality" | "lyricsProvider" | "lyricsSyncOffsetMs"
+  | "profileName" | "lyricsEnabled" | "musicVideoEnabled" | "statsEnabled"
 >;
 export const usePreferencesStore = create<PreferencesState>()(persist((set) => ({
   progressBarStyle: "apple", spatialBalance: 0, reverbPreset: "off", equalizerEnabled: false, equalizerBands: [0, 0, 0, 0, 0], preampDb: 0, limiterEnabled: false,
   accentTheme: "red", appearanceMode: "dark", motionStyle: "full", compactRows: false,
   playerStyle: "standard", surfaceStyle: "matte", animationIntensity: 65,
   autoCrossfadeEnabled: false, crossfadeDurationSeconds: 5, dataSaverEnabled: false, audioQuality: "standard", lyricsProvider: "auto", lyricsSyncOffsetMs: 0,
+  profileName: "", lyricsEnabled: true, musicVideoEnabled: true, statsEnabled: true,
   setProgressBarStyle: (progressBarStyle) => set({ progressBarStyle: oneOf(progressBarStyle, PREFERENCE_ENUMS.progressBarStyle, "apple") }),
   setSpatialBalance: (spatialBalance) => { if (Number.isFinite(spatialBalance)) set({ spatialBalance: clampedNumber(spatialBalance, -1, 1, 0) }); },
   setReverbPreset: (reverbPreset) => set({ reverbPreset: oneOf(reverbPreset, PREFERENCE_ENUMS.reverbPreset, "off") }),
@@ -60,6 +64,10 @@ export const usePreferencesStore = create<PreferencesState>()(persist((set) => (
   setLyricsSyncOffsetMs: (lyricsSyncOffsetMs) => {
     if (Number.isFinite(lyricsSyncOffsetMs)) set({ lyricsSyncOffsetMs: Math.max(-10_000, Math.min(10_000, Math.round(lyricsSyncOffsetMs / 250) * 250)) });
   },
+  setProfileName: (profileName) => set({ profileName: typeof profileName === "string" ? profileName.trim().slice(0, 40) : "" }),
+  setLyricsEnabled: (lyricsEnabled) => set({ lyricsEnabled: lyricsEnabled === true }),
+  setMusicVideoEnabled: (musicVideoEnabled) => set({ musicVideoEnabled: musicVideoEnabled === true }),
+  setStatsEnabled: (statsEnabled) => set({ statsEnabled: statsEnabled === true }),
   resetPreferences: () => set(sanitizePreferences(null))
 }), {
   name: "lumamusic-preferences",
@@ -72,6 +80,7 @@ export const usePreferencesStore = create<PreferencesState>()(persist((set) => (
     equalizerEnabled: state.equalizerEnabled, equalizerBands: state.equalizerBands, preampDb: state.preampDb, limiterEnabled: state.limiterEnabled,
     accentTheme: state.accentTheme, appearanceMode: state.appearanceMode, motionStyle: state.motionStyle, compactRows: state.compactRows,
     playerStyle: state.playerStyle, surfaceStyle: state.surfaceStyle, animationIntensity: state.animationIntensity,
-    autoCrossfadeEnabled: state.autoCrossfadeEnabled, crossfadeDurationSeconds: state.crossfadeDurationSeconds, dataSaverEnabled: state.dataSaverEnabled, audioQuality: state.audioQuality, lyricsProvider: state.lyricsProvider, lyricsSyncOffsetMs: state.lyricsSyncOffsetMs
+    autoCrossfadeEnabled: state.autoCrossfadeEnabled, crossfadeDurationSeconds: state.crossfadeDurationSeconds, dataSaverEnabled: state.dataSaverEnabled, audioQuality: state.audioQuality, lyricsProvider: state.lyricsProvider, lyricsSyncOffsetMs: state.lyricsSyncOffsetMs,
+    profileName: state.profileName, lyricsEnabled: state.lyricsEnabled, musicVideoEnabled: state.musicVideoEnabled, statsEnabled: state.statsEnabled
   })
 }));

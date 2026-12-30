@@ -2,7 +2,12 @@ import { Ionicons } from "@react-native-vector-icons/ionicons/static";
 import { goBackOr } from "../components/navigation";
 import { router } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Alert, Animated, Easing, ImageBackground, Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Alert, Animated, Easing, Image, ImageBackground, Linking, Modal, Pressable, ScrollView, Share, StyleSheet, Text, View } from "react-native";
+import { LinearGradient } from "expo-linear-gradient";
+import ViewShot, { captureRef } from "react-native-view-shot";
+import * as Sharing from "expo-sharing";
+import * as Clipboard from "expo-clipboard";
+import { buildLyricShareText, contiguousSelection } from "../services/lyricSelection";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Artwork } from "../components/Artwork";
 import { PageEntrance } from "../components/PageEntrance";
@@ -31,6 +36,10 @@ export default function LyricsScreen() {
   const [translationLanguage, setTranslationLanguage] = useState<string | null>(null);
   const [translatedLines, setTranslatedLines] = useState<string[] | null>(null);
   const [translationError, setTranslationError] = useState(false);
+  const [selectionAnchor, setSelectionAnchor] = useState<number | null>(null);
+  const [selectedLines, setSelectedLines] = useState<number[]>([]);
+  const [sharePreviewOpen, setSharePreviewOpen] = useState(false);
+  const lyricCardRef = useRef<never>(null);
   const scrollRef = useRef<ScrollView>(null);
   const lyricsRequestId = useRef(0);
   const lineOffsets = useRef<number[]>([]);
@@ -151,6 +160,28 @@ export default function LyricsScreen() {
     ]);
   };
 
+  const selectedTexts = lyrics.status === "available" ? selectedLines.map((i) => lyrics.lines[i]?.text ?? "").filter(Boolean) : [];
+  const toggleSelectLine = (index: number) => {
+    if (lyrics.status !== "available") return;
+    if (selectionAnchor === null) { setSelectionAnchor(index); setSelectedLines([index]); return; }
+    setSelectedLines(contiguousSelection(selectionAnchor, index, lyrics.lines.length));
+  };
+  const clearSelection = () => { setSelectionAnchor(null); setSelectedLines([]); };
+  const shareLyricImage = async () => {
+    if (!track || !selectedTexts.length) return;
+    try {
+      const uri = await captureRef(lyricCardRef, { format: "png", quality: 1, result: "tmpfile", width: 1080, height: 1920 });
+      if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(uri, { mimeType: "image/png", dialogTitle: "Share lyrics", UTI: "public.png" });
+      else await Share.share({ url: uri, title: "Share lyrics" });
+    } catch {
+      await Share.share({ message: buildLyricShareText(selectedTexts, track.title, track.artist) });
+    }
+  };
+  const copyLyricText = async () => {
+    if (!track || !selectedTexts.length) return;
+    await Clipboard.setStringAsync(buildLyricShareText(selectedTexts, track.title, track.artist));
+    Alert.alert("Copied", "Selected lyrics copied to clipboard.");
+  };
   const activeLineStyle = { opacity: activeLineProgress, transform: [{ scale: activeLineProgress.interpolate({ inputRange: [0, 1], outputRange: [0.975, 1] }) }] };
 
   return (
@@ -187,11 +218,12 @@ export default function LyricsScreen() {
               return <Animated.Text
                 key={`${line.time ?? "plain"}-${index}`}
                 onLayout={(event) => { lineOffsets.current[index] = event.nativeEvent.layout.y; }}
-                onPress={seekPosition === null ? undefined : () => { void seekTo(seekPosition); }}
+                onPress={selectionAnchor !== null ? () => toggleSelectLine(index) : seekPosition === null ? undefined : () => { void seekTo(seekPosition); }}
+                onLongPress={() => toggleSelectLine(index)}
                 accessibilityRole={seekPosition === null ? undefined : "button"}
                 accessibilityLabel={seekPosition === null ? undefined : `Seek to lyric: ${line.text}`}
                 accessibilityHint={seekPosition === null ? undefined : "Jumps playback to this line"}
-                style={[styles.lyricLine, index === activeIndex ? [styles.activeLine, activeLineStyle] : null, activeIndex >= 0 && index < activeIndex ? styles.pastLine : null]}
+                style={[styles.lyricLine, index === activeIndex ? [styles.activeLine, activeLineStyle] : null, activeIndex >= 0 && index < activeIndex ? styles.pastLine : null, selectedLines.includes(index) ? styles.selectedLine : null]}
               >{line.words?.length ? line.words.map((word, wordIndex) => <Text key={`${word.time}-${wordIndex}`} style={index === activeIndex && wordIndex === activeWordIndex ? styles.activeWord : undefined}>{word.text}</Text>) : line.text}{translatedLines?.[index] ? <Text style={styles.translatedLine}>{translatedLines[index]}</Text> : null}</Animated.Text>;
             })}
             {translationError ? <Text style={styles.translationNotice}>Translation unavailable. Try again later.</Text> : null}
@@ -199,7 +231,7 @@ export default function LyricsScreen() {
             <View style={styles.bottomFadeSpace} />
           </ScrollView>
           <View style={styles.providerFooter}>
-            {isSynced ? <Text style={styles.providerText}>Tap a synced line to jump to that part</Text> : null}
+            <Text style={styles.providerText}>{selectionAnchor !== null ? "Tap more lines to extend your selection (up to 6)" : "Tap a synced line to jump · long-press to share lyrics"}</Text>
             {isSynced ? <View style={styles.syncControlRow}>
               <Text style={styles.syncCaption}>SYNC OFFSET</Text>
               <View style={styles.syncControls}>
@@ -214,7 +246,37 @@ export default function LyricsScreen() {
           </View>
         </> : null}
       </View>
-      <View style={styles.bottomBar}><Pressable onPress={() => goBackOr("/now-playing")} style={styles.backToPlayer}><Ionicons name="chevron-down" size={16} color={colors.text} /><Text style={styles.backText}>Back to player</Text></Pressable><Text style={styles.syncLabel}>{lyrics.status === "available" && lyrics.lines.some((line) => line.time !== null) ? "Synced lyrics" : "Lyrics"}</Text></View>
+      {selectedLines.length ? <View style={styles.bottomBar}>
+        <Pressable onPress={clearSelection} style={styles.backToPlayer} accessibilityRole="button" accessibilityLabel="Cancel lyric selection"><Ionicons name="close" size={16} color={colors.text} /><Text style={styles.backText}>Cancel</Text></Pressable>
+        <Pressable onPress={() => void copyLyricText()} style={styles.backToPlayer} accessibilityRole="button" accessibilityLabel="Copy selected lyrics"><Ionicons name="copy-outline" size={16} color={colors.text} /><Text style={styles.backText}>Copy</Text></Pressable>
+        <Pressable onPress={() => setSharePreviewOpen(true)} style={styles.shareLyricsButton} accessibilityRole="button" accessibilityLabel="Share selected lyrics as image"><Ionicons name="share-outline" size={16} color="#FFFFFF" /><Text style={styles.shareLyricsText}>Share {selectedLines.length} {selectedLines.length === 1 ? "line" : "lines"}</Text></Pressable>
+      </View> : <View style={styles.bottomBar}><Pressable onPress={() => goBackOr("/now-playing")} style={styles.backToPlayer}><Ionicons name="chevron-down" size={16} color={colors.text} /><Text style={styles.backText}>Back to player</Text></Pressable><Text style={styles.syncLabel}>{isSynced ? "Synced lyrics" : "Lyrics"}</Text></View>}
+      <Modal visible={sharePreviewOpen && Boolean(track)} animationType="fade" onRequestClose={() => setSharePreviewOpen(false)}>
+        <View style={styles.shareRoot}>
+          <ViewShot ref={lyricCardRef} options={{ format: "png", quality: 1 }} style={styles.lyricCard}>
+            {track?.artwork ? <Image source={{ uri: track.artwork }} style={StyleSheet.absoluteFill} blurRadius={40} /> : null}
+            <LinearGradient colors={["rgba(0,0,0,0.35)", "rgba(0,0,0,0.82)"]} style={StyleSheet.absoluteFill} />
+            <View style={styles.lyricInnerCard}>
+              <View style={styles.lyricCardBody}>
+                {selectedTexts.map((text, i) => <Text key={i} style={styles.lyricCardLine}>{text}</Text>)}
+              </View>
+              <View style={styles.lyricCardFooter}>
+                {track?.artwork ? <Image source={{ uri: track.artwork }} style={styles.lyricCardArtwork} /> : null}
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.lyricCardTitle} numberOfLines={1}>{track?.title?.toUpperCase()}</Text>
+                  <Text style={styles.lyricCardArtist} numberOfLines={1}>{track?.artist}</Text>
+                  <Text style={styles.lyricCardBrand}>◉ LumaMusic</Text>
+                </View>
+              </View>
+            </View>
+          </ViewShot>
+          <View style={styles.shareActions}>
+            <Pressable onPress={() => void shareLyricImage()} style={styles.shareLyricsButton} accessibilityRole="button" accessibilityLabel="Share lyric card image"><Ionicons name="share-outline" size={17} color="#FFFFFF" /><Text style={styles.shareLyricsText}>Share image</Text></Pressable>
+            <Pressable onPress={() => void copyLyricText()} style={styles.backToPlayer} accessibilityRole="button" accessibilityLabel="Copy lyric text"><Text style={styles.backText}>Copy text</Text></Pressable>
+            <Pressable onPress={() => setSharePreviewOpen(false)} style={styles.backToPlayer} accessibilityRole="button" accessibilityLabel="Close share preview"><Ionicons name="close" size={20} color="#FFFFFF" /></Pressable>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
     </ImageBackground>
     </PageEntrance>
@@ -252,6 +314,20 @@ function createStyles(colors: ThemePalette) { return StyleSheet.create({
   lyricLine: { width: "100%", color: "rgba(255,255,255,0.38)", fontSize: 28, lineHeight: 35, fontWeight: "700", letterSpacing: -0.4, marginBottom: 24, textAlign: "left" },
   activeLine: { color: "#FFFFFF", textShadowColor: "rgba(255,255,255,0.22)", textShadowRadius: 16 },
   activeWord: { color: "#FFFFFF", textShadowColor: "rgba(255,255,255,0.55)", textShadowRadius: 18 },
+  selectedLine: { color: "#FFFFFF", backgroundColor: "rgba(250,45,72,0.28)", borderRadius: 8, overflow: "hidden" },
+  shareLyricsButton: { flexDirection: "row", alignItems: "center", gap: 7, backgroundColor: "#FA2D48", borderRadius: 999, paddingHorizontal: 16, minHeight: 42 },
+  shareLyricsText: { color: "#FFFFFF", fontSize: 15, fontWeight: "700" },
+  shareRoot: { flex: 1, backgroundColor: "#000000", alignItems: "center", justifyContent: "center", paddingHorizontal: 20 },
+  lyricCard: { width: "100%", maxWidth: 400, aspectRatio: 9 / 16, maxHeight: "82%", borderRadius: 28, overflow: "hidden", backgroundColor: "#1C1C1E", padding: 22, justifyContent: "center" },
+  lyricInnerCard: { backgroundColor: "rgba(0,0,0,0.52)", borderRadius: 22, padding: 22, gap: 26 },
+  lyricCardBody: { gap: 12 },
+  lyricCardLine: { color: "#FFFFFF", fontSize: 30, lineHeight: 36, fontWeight: "800", letterSpacing: -0.5 },
+  lyricCardFooter: { flexDirection: "row", alignItems: "center", gap: 12 },
+  lyricCardArtwork: { width: 64, height: 64, borderRadius: 8 },
+  lyricCardTitle: { color: "#FFFFFF", fontSize: 17, fontWeight: "700" },
+  lyricCardArtist: { color: "rgba(255,255,255,0.75)", fontSize: 15, marginTop: 2 },
+  lyricCardBrand: { color: "rgba(255,255,255,0.72)", fontSize: 15, fontWeight: "700", marginTop: 4 },
+  shareActions: { flexDirection: "row", alignItems: "center", gap: 14, marginTop: 20 },
   translatedLine: { color: "rgba(255,255,255,0.55)", fontSize: 17, lineHeight: 23, fontWeight: "500", letterSpacing: 0, textAlign: "left" },
   translationNotice: { color: "rgba(255,255,255,0.52)", fontSize: 10, textAlign: "center", paddingVertical: 8 },
   pastLine: { color: "rgba(255,255,255,0.30)" },

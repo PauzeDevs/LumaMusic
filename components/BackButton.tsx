@@ -26,12 +26,12 @@ export function BackButton({ label = "Back", fallback = "/(tabs)", color, icon =
       hitSlop={8}
     >
       <Ionicons name={icon} size={24} color={tint} />
-      <Text style={[styles.backText, { color: tint }]}>{label}</Text>
+      <Text numberOfLines={1} style={[styles.backText, { color: tint }]}>{label}</Text>
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  back: { flexDirection: "row", alignItems: "center", gap: 2, alignSelf: "flex-start", paddingVertical: 8, minHeight: 44 },
-  backText: { fontSize: 17 }
+  back: { flexDirection: "row", alignItems: "center", gap: 2, alignSelf: "flex-start", flexShrink: 0, paddingVertical: 8, minHeight: 44 },
+  backText: { fontSize: 17, flexShrink: 0 }
 });
