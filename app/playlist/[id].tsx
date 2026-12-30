@@ -1,7 +1,7 @@
 import { Ionicons } from "@react-native-vector-icons/ionicons/static";
 import { PageEntrance } from "../../components/PageEntrance";
 import { router, useLocalSearchParams } from "expo-router";
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import * as DocumentPicker from "expo-document-picker";
 import * as FileSystem from "expo-file-system/legacy";
 import { useQuery } from "@tanstack/react-query";
@@ -18,6 +18,7 @@ import { useLibraryStore } from "../../store/library";
 import { usePlayerStore } from "../../store/player";
 import { useTheme } from "../../theme/useTheme";
 import type { MusicTrack } from "../../types/music";
+import { resolveManagedUri, safeFileExtension, toRelativeManagedPath } from "../../services/localStorage";
 
 export default function PlaylistScreen() {
   const { colors } = useTheme();
@@ -32,10 +33,10 @@ export default function PlaylistScreen() {
   const [draftName, setDraftName] = useState("");
   const [draftDescription, setDraftDescription] = useState("");
   const [draftCoverUri, setDraftCoverUri] = useState("");
-  // A newly picked cover is copied to a unique draft file and only becomes
-  // the playlist cover on Save; cancelling deletes the draft instead of
-  // silently overwriting the saved cover at a fixed path (stale image cache).
-  const draftCoverIsNew = useRef(false);
+  // A newly picked cover is only remembered here and copied into managed
+  // storage on Save (to a unique relative path), so cancelling the edit
+  // neither overwrites the saved cover nor orphans a copied file.
+  const [pendingCover, setPendingCover] = useState<{ sourceUri: string; name: string } | null>(null);
   const { playTrack, toggleShuffle } = useAudioEngine();
   const isShuffled = usePlayerStore((state) => state.isShuffled);
   const createPlaylistWithTracks = useLibraryStore((state) => state.createPlaylistWithTracks);
@@ -88,60 +89,84 @@ export default function PlaylistScreen() {
     setDraftName(localPlaylist.name);
     setDraftDescription(localPlaylist.description ?? "");
     setDraftCoverUri(localPlaylist.coverUri ?? "");
-    draftCoverIsNew.current = false;
+    setPendingCover(null);
     setRenameVisible(true);
   };
 
   const chooseCover = async () => {
     if (!localPlaylist) return;
-    const playlistId = localPlaylist.id;
     try {
       const result = await DocumentPicker.getDocumentAsync({ type: ["image/*"], copyToCacheDirectory: true, multiple: false });
       if (result.canceled || !result.assets[0]) return;
-      const directory = FileSystem.documentDirectory;
-      if (!directory) throw new Error("LumaMusic could not access its permanent storage directory.");
-      const folder = directory + "playlist-covers/";
-      await FileSystem.makeDirectoryAsync(folder, { intermediates: true });
-      const rawExtension = result.assets[0].name.includes(".") ? "." + result.assets[0].name.split(".").pop()!.toLowerCase() : ".jpg";
-      const extension = /^\.[a-z0-9]{1,5}$/.test(rawExtension) ? rawExtension : ".jpg";
-      const destination = folder + encodeURIComponent(playlistId) + "-" + Date.now().toString(36) + extension;
-      await FileSystem.copyAsync({ from: result.assets[0].uri, to: destination });
-      if (draftCoverIsNew.current && draftCoverUri && draftCoverUri !== destination) {
-        await FileSystem.deleteAsync(draftCoverUri, { idempotent: true }).catch(() => undefined);
+      const asset = result.assets[0];
+      if (typeof asset.size === "number" && asset.size > 25 * 1024 * 1024) {
+        throw new Error("Choose an image smaller than 25 MB.");
       }
-      draftCoverIsNew.current = true;
-      setDraftCoverUri(destination);
+      if (!safeFileExtension(asset.name, "image")) throw new Error("That file type isn't a supported cover image.");
+      // Only remember the pick; the file is copied on Save so cancelling the
+      // edit never orphans a copied cover in managed storage.
+      setPendingCover({ sourceUri: asset.uri, name: asset.name });
+      setDraftCoverUri(asset.uri);
     } catch (error) {
       Alert.alert("Couldn't add cover", error instanceof Error ? error.message : "Please try another image.");
     }
   };
 
   const cancelEdit = () => {
-    if (draftCoverIsNew.current && draftCoverUri) {
-      void FileSystem.deleteAsync(draftCoverUri, { idempotent: true }).catch(() => undefined);
-    }
-    draftCoverIsNew.current = false;
+    // Nothing was copied yet, so cancelling just forgets the pick.
+    setPendingCover(null);
     setRenameVisible(false);
   };
 
-  const saveEdit = () => {
+  const deleteManagedCover = async (coverUri: string | undefined) => {
+    if (!coverUri) return;
+    const resolved = resolveManagedUri(coverUri, FileSystem.documentDirectory);
+    if (resolved) await FileSystem.deleteAsync(resolved, { idempotent: true }).catch(() => undefined);
+  };
+
+  const saveEdit = async () => {
     const nextName = draftName.trim();
     if (!nextName || !localPlaylist) return;
-    const previousCover = localPlaylist.coverUri ?? "";
-    renamePlaylist(localPlaylist.id, nextName);
-    updatePlaylistDetails(localPlaylist.id, { description: draftDescription.trim(), coverUri: draftCoverUri });
-    if (previousCover && previousCover !== draftCoverUri) {
-      void FileSystem.deleteAsync(previousCover, { idempotent: true }).catch(() => undefined);
+    const playlistId = localPlaylist.id;
+    const previousCover = localPlaylist.coverUri;
+    try {
+      let nextCover: string | undefined;
+      if (pendingCover) {
+        const directory = FileSystem.documentDirectory;
+        if (!directory) throw new Error("LumaMusic could not access its permanent storage directory.");
+        const folder = directory + "playlist-covers/";
+        await FileSystem.makeDirectoryAsync(folder, { intermediates: true });
+        const extension = safeFileExtension(pendingCover.name, "image") || ".jpg";
+        // Filename is derived from the playlist id + timestamp, never from
+        // the picked file's name (path-traversal safe).
+        const filename = encodeURIComponent(playlistId).replace(/%/g, "_") + "-" + Date.now().toString(36) + extension;
+        await FileSystem.copyAsync({ from: pendingCover.sourceUri, to: folder + filename });
+        nextCover = "playlist-covers/" + filename;
+      } else if (draftCoverUri) {
+        nextCover = toRelativeManagedPath(draftCoverUri) ?? previousCover;
+      } else {
+        nextCover = undefined;
+      }
+      renamePlaylist(playlistId, nextName);
+      updatePlaylistDetails(playlistId, { description: draftDescription.trim(), coverUri: nextCover ?? "" });
+      if (previousCover && previousCover !== nextCover) await deleteManagedCover(previousCover);
+      setPendingCover(null);
+      setRenameVisible(false);
+    } catch (error) {
+      Alert.alert("Couldn't save playlist", error instanceof Error ? error.message : "Please try again.");
     }
-    draftCoverIsNew.current = false;
-    setRenameVisible(false);
   };
 
   const confirmDelete = () => {
     if (!localPlaylist) return;
     Alert.alert("Delete playlist?", "This permanently removes the local playlist from this device.", [
       { text: "Cancel", style: "cancel" },
-      { text: "Delete", style: "destructive", onPress: () => { deletePlaylist(localPlaylist.id); goBackOr("/(tabs)/library"); } }
+      { text: "Delete", style: "destructive", onPress: () => {
+        const cover = localPlaylist.coverUri;
+        deletePlaylist(localPlaylist.id);
+        void deleteManagedCover(cover);
+        goBackOr("/(tabs)/library");
+      } }
     ]);
   };
 
@@ -260,13 +285,13 @@ export default function PlaylistScreen() {
               <View style={{ flex: 1 }}><Text style={styles.coverTitle}>{draftCoverUri ? "Change playlist cover" : "Add playlist cover"}</Text><Text style={styles.coverHint}>Choose an image from your device</Text></View>
               <Ionicons name="chevron-forward" size={17} color={colors.muted} />
             </Pressable>
-            {draftCoverUri ? <Pressable onPress={() => setDraftCoverUri("")} style={styles.removeCover} accessibilityRole="button" accessibilityLabel="Remove custom cover"><Ionicons name="trash-outline" size={14} color={colors.danger} /><Text style={styles.removeCoverText}>Remove custom cover</Text></Pressable> : null}
+            {draftCoverUri ? <Pressable onPress={() => { setDraftCoverUri(""); setPendingCover(null); }} style={styles.removeCover} accessibilityRole="button" accessibilityLabel="Remove custom cover"><Ionicons name="trash-outline" size={14} color={colors.danger} /><Text style={styles.removeCoverText}>Remove custom cover</Text></Pressable> : null}
             <TextInput value={draftName} onChangeText={setDraftName} placeholder="Playlist name" accessibilityLabel="Playlist name" placeholderTextColor={colors.subtle} maxLength={50} autoFocus style={styles.modalInput} />
             <TextInput value={draftDescription} onChangeText={(value) => setDraftDescription(value.slice(0, 100))} placeholder="Add a description (100 characters max)" accessibilityLabel="Playlist description" placeholderTextColor={colors.subtle} maxLength={100} multiline style={[styles.modalInput, styles.descriptionInput]} />
             <Text style={styles.characterCount}>{draftDescription.length}/100</Text>
             <View style={styles.modalActions}>
               <Pressable onPress={cancelEdit} style={styles.modalCancel} accessibilityRole="button" accessibilityLabel="Cancel editing"><Text style={styles.modalCancelText}>Cancel</Text></Pressable>
-              <Pressable disabled={!draftName.trim()} accessibilityState={{ disabled: !draftName.trim() }} onPress={saveEdit} style={[styles.modalSave, !draftName.trim() && styles.disabled]} accessibilityRole="button" accessibilityLabel="Save playlist"><Text style={styles.modalSaveText}>Save</Text></Pressable>
+              <Pressable disabled={!draftName.trim()} accessibilityState={{ disabled: !draftName.trim() }} onPress={() => { void saveEdit(); }} style={[styles.modalSave, !draftName.trim() && styles.disabled]} accessibilityRole="button" accessibilityLabel="Save playlist"><Text style={styles.modalSaveText}>Save</Text></Pressable>
             </View>
           </View>
         </View>

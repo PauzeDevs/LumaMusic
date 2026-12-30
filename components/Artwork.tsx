@@ -3,10 +3,17 @@ import { memo, useEffect, useRef, useState } from "react";
 import { Animated, Easing, StyleSheet, View } from "react-native";
 import { usePreferencesStore } from "../store/preferences";
 import { useTheme } from "../theme/useTheme";
+import * as FileSystem from "expo-file-system/legacy";
+import { resolveManagedUri, toRelativeManagedPath } from "../services/localStorage";
 
 type ArtworkProps = { uri: string; size: number; radius?: number };
 
-export const Artwork = memo(function Artwork({ uri, size, radius = 16 }: ArtworkProps) {
+export const Artwork = memo(function Artwork({ uri: rawUri, size, radius = 16 }: ArtworkProps) {
+  // Playlist covers are stored as relative managed paths so they survive
+  // container-path changes; resolve them against the current directory.
+  const uri = rawUri && toRelativeManagedPath(rawUri)
+    ? resolveManagedUri(rawUri, FileSystem.documentDirectory) ?? ""
+    : rawUri;
   // State is keyed by uri so a late onLoad/onError from a previous image
   // cannot reveal or fail the image that replaced it (list recycling).
   const [state, setState] = useState<{ uri: string; failed: boolean; loaded: boolean }>({ uri, failed: false, loaded: false });

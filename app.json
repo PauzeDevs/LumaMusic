@@ -47,6 +47,7 @@
         }
       ],
       "./plugins/withLumaNewPipeDesugaring",
+      "./plugins/withAndroidBackupExclusion",
       "./plugins/withLumaReleaseSigning"
     ],
     "ios": {

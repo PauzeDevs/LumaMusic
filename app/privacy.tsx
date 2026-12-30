@@ -3,8 +3,13 @@ import { BackButton } from "../components/BackButton";
 import { router } from "expo-router";
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { useEffect, useState } from "react";
 import { useLibraryStore } from "../store/library";
 import { useListeningStatsStore } from "../store/listeningStats";
+import { useCustomizationStore } from "../store/customization";
+import { getPersistErrors, subscribePersistErrors } from "../store/persistedStorage";
+import { getPushRegistrationStatus } from "../services/notifications";
+import { clearAllLocalData } from "../services/clearLocalData";
 import { useTheme } from "../theme/useTheme";
 import { useMemo } from "react";
 
@@ -15,18 +20,42 @@ export default function PrivacyScreen() {
   const historyCount = useLibraryStore((state) => state.recentTracks.length);
   const localCount = useLibraryStore((state) => state.localTracks.length);
   const playlistCount = useLibraryStore((state) => state.playlists.length);
+  const statsDays = useListeningStatsStore((state) => Object.keys(state.days).length);
+  const extensionCount = useCustomizationStore((state) => state.extensions.length + state.userModules.length + state.customLooks.length);
+  const [pushRegistered, setPushRegistered] = useState(false);
+  const [clearing, setClearing] = useState(false);
+  const [persistErrors, setPersistErrors] = useState(getPersistErrors());
+  useEffect(() => {
+    void getPushRegistrationStatus().then((status) => setPushRegistered(status.state === "registered"));
+    return subscribePersistErrors(() => setPersistErrors(getPersistErrors()));
+  }, []);
 
   const confirmClearLibrary = () => Alert.alert(
-    "Clear this device's library?",
-    "This permanently removes LumaMusic data from this device:\n\n• Liked tracks and playlists\n• Recent listening history\n• Listening statistics and play counts\n• Imported local-track entries\n\nThis does not delete audio files from your device. This action cannot be undone.",
+    "Clear all local data?",
+    "This permanently removes from this device:\n\n• Liked tracks, playlists and playlist covers\n• Recent listening history and listening statistics\n• Imported audio copies inside LumaMusic\n• Appearance, audio and notification preferences (notifications turn off)\n• Installed modules, extensions and custom looks\n• Your push token, and its registration on the notification service\n\nIt does not delete your original audio files outside LumaMusic, and it cannot erase logs held by music/lyrics providers you streamed from. This action cannot be undone.",
     [
-      { text: "Keep my library", style: "cancel" },
-      { text: "Clear library and stats", style: "destructive", onPress: () => {
-        useLibraryStore.getState().clearLibrary();
-        useListeningStatsStore.getState().clearStats();
-      } }
+      { text: "Keep my data", style: "cancel" },
+      { text: "Clear everything", style: "destructive", onPress: () => { void runClear(); } }
     ]
   );
+
+  const runClear = async () => {
+    if (clearing) return;
+    setClearing(true);
+    try {
+      const report = await clearAllLocalData();
+      setPushRegistered(false);
+      Alert.alert(
+        "Local data cleared",
+        `Removed your library, history, statistics, preferences and ${report.filesDeleted} managed file${report.filesDeleted === 1 ? "" : "s"}.` +
+          (report.warnings.length ? "\n\n" + report.warnings.join("\n\n") : "")
+      );
+    } catch {
+      Alert.alert("Couldn't clear everything", "Some local data could not be removed. Please try again.");
+    } finally {
+      setClearing(false);
+    }
+  };
 
   return (
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
@@ -36,27 +65,34 @@ export default function PrivacyScreen() {
       </View>
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.heroIcon}><Ionicons name="shield-checkmark-outline" size={30} color={colors.accent} /></View>
-        <Text style={styles.heroTitle}>Your listening data stays yours.</Text>
-        <Text style={styles.copy}>Review what LumaMusic keeps on this device and manage your local library.</Text>
+        <Text style={styles.heroTitle}>What LumaMusic keeps, and where.</Text>
+        <Text style={styles.copy}>Your library, history and statistics are stored on this device. Streaming, search and lyrics contact third-party providers, and remote notifications (when active) store a push token and your notification preferences on LumaMusic's notification service.</Text>
 
         <Text style={styles.sectionTitle}>On This Device</Text>
         <View style={styles.panel}>
           <DataRow icon="heart-outline" title="Liked tracks" count={likedCount} colors={colors} />
           <DataRow icon="time-outline" title="Listening history" count={historyCount} colors={colors} />
           <DataRow icon="folder-outline" title="Imported track entries" count={localCount} colors={colors} />
-          <DataRow icon="musical-notes-outline" title="Playlists" count={playlistCount} colors={colors} last />
+          <DataRow icon="musical-notes-outline" title="Playlists" count={playlistCount} colors={colors} />
+          <DataRow icon="stats-chart-outline" title="Days of listening statistics" count={statsDays} colors={colors} />
+          <DataRow icon="extension-puzzle-outline" title="Modules, extensions & looks" count={extensionCount} colors={colors} />
+          <DataRow icon="notifications-outline" title="Push registration on server" count={pushRegistered ? 1 : 0} colors={colors} last />
         </View>
         <View style={styles.note}>
           <Ionicons name="information-circle-outline" size={17} color={colors.accent} />
-          <Text style={styles.noteText}>Your library is stored locally by LumaMusic. Imported track entries are references to audio files; clearing the library does not erase those files.</Text>
+          <Text style={styles.noteText}>Imported audio is copied into LumaMusic's own folder; clearing local data deletes those copies but never your original files. Search, streaming and lyrics requests go to third-party providers (such as YouTube Music and lyrics services) with your IP address and the track/search details needed to answer them.</Text>
         </View>
 
         <Text style={styles.sectionTitle}>Data Management</Text>
-        <Pressable onPress={confirmClearLibrary} style={styles.dangerRow} accessibilityRole="button" accessibilityLabel="Clear local data">
+        {persistErrors.length > 0 ? <View style={styles.note}>
+          <Ionicons name="warning-outline" size={17} color={colors.danger} />
+          <Text style={styles.noteText}>{persistErrors.map((error) => error.message).join(" ")}</Text>
+        </View> : null}
+        <Pressable onPress={confirmClearLibrary} disabled={clearing} style={[styles.dangerRow, clearing && { opacity: 0.55 }]} accessibilityRole="button" accessibilityLabel="Clear local data">
           <View style={styles.dangerIcon}><Ionicons name="trash-outline" size={19} color={colors.danger ?? "#E05A67"} /></View>
           <View style={{ flex: 1 }}>
-            <Text style={styles.dangerTitle}>Clear local data</Text>
-            <Text style={styles.actionSub}>Remove your library, listening history and listening statistics from this device</Text>
+            <Text style={styles.dangerTitle}>{clearing ? "Clearing…" : "Clear local data"}</Text>
+            <Text style={styles.actionSub}>Remove library, history, statistics, preferences, imported copies and push registration</Text>
           </View>
           <Ionicons name="chevron-forward" size={17} color={colors.subtle} />
         </Pressable>
