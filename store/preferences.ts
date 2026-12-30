@@ -1,6 +1,7 @@
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { create } from "zustand";
-import { createJSONStorage, persist } from "zustand/middleware";
+import { persist } from "zustand/middleware";
+import { persistedJSONStorage, STORE_MAX_BYTES } from "./persistedStorage";
+import { clampedNumber, oneOf, PREFERENCE_ENUMS, sanitizePreferences } from "./validation";
 export type ProgressBarStyle = "apple" | "classic" | "waveform";
 export type ReverbPreset = "off" | "room" | "studio" | "hall";
 export type AccentTheme = "red" | "violet" | "blue" | "green" | "amber" | "rose" | "arctic" | "mono";
@@ -21,7 +22,7 @@ export type PreferencesState = {
   setReverbPreset: (preset: ReverbPreset) => void; setAccentTheme: (theme: AccentTheme) => void;
   setAppearanceMode: (mode: AppearanceMode) => void; setMotionStyle: (style: MotionStyle) => void; setCompactRows: (compact: boolean) => void;
   setPlayerStyle: (style: PlayerStyle) => void; setSurfaceStyle: (style: SurfaceStyle) => void; setAnimationIntensity: (intensity: number) => void;
-  setAutoCrossfadeEnabled: (enabled: boolean) => void; setCrossfadeDurationSeconds: (seconds: number) => void; setDataSaverEnabled: (enabled: boolean) => void; setAudioQuality: (quality: AudioQualityPreference) => void; setLyricsProvider: (provider: LyricsProviderPreference) => void; setLyricsSyncOffsetMs: (offsetMs: number) => void;
+  setAutoCrossfadeEnabled: (enabled: boolean) => void; resetPreferences: () => void; setCrossfadeDurationSeconds: (seconds: number) => void; setDataSaverEnabled: (enabled: boolean) => void; setAudioQuality: (quality: AudioQualityPreference) => void; setLyricsProvider: (provider: LyricsProviderPreference) => void; setLyricsSyncOffsetMs: (offsetMs: number) => void;
 };
 
 export type PreferencesSnapshot = Pick<PreferencesState,
@@ -34,33 +35,38 @@ export const usePreferencesStore = create<PreferencesState>()(persist((set) => (
   accentTheme: "red", appearanceMode: "dark", motionStyle: "full", compactRows: false,
   playerStyle: "standard", surfaceStyle: "matte", animationIntensity: 65,
   autoCrossfadeEnabled: false, crossfadeDurationSeconds: 5, dataSaverEnabled: false, audioQuality: "standard", lyricsProvider: "auto", lyricsSyncOffsetMs: 0,
-  setProgressBarStyle: (progressBarStyle) => set({ progressBarStyle }),
-  setSpatialBalance: (spatialBalance) => set({ spatialBalance: Math.max(-1, Math.min(1, spatialBalance)) }),
-  setReverbPreset: (reverbPreset) => set({ reverbPreset }),
-  setEqualizerEnabled: (equalizerEnabled) => set({ equalizerEnabled }),
-  setEqualizerBand: (index, gain) => set((state) => ({ equalizerBands: state.equalizerBands.map((value, band) => band === index ? Math.max(-12, Math.min(12, gain)) : value) })),
+  setProgressBarStyle: (progressBarStyle) => set({ progressBarStyle: oneOf(progressBarStyle, PREFERENCE_ENUMS.progressBarStyle, "apple") }),
+  setSpatialBalance: (spatialBalance) => { if (Number.isFinite(spatialBalance)) set({ spatialBalance: clampedNumber(spatialBalance, -1, 1, 0) }); },
+  setReverbPreset: (reverbPreset) => set({ reverbPreset: oneOf(reverbPreset, PREFERENCE_ENUMS.reverbPreset, "off") }),
+  setEqualizerEnabled: (equalizerEnabled) => set({ equalizerEnabled: equalizerEnabled === true }),
+  setEqualizerBand: (index, gain) => { if (!Number.isInteger(index) || index < 0 || index > 4 || !Number.isFinite(gain)) return; set((state) => ({ equalizerBands: [0,1,2,3,4].map((band) => band === index ? clampedNumber(gain, -12, 12, 0) : clampedNumber(state.equalizerBands[band], -12, 12, 0)) })); },
   resetEqualizer: () => set({ equalizerBands: [0, 0, 0, 0, 0] }),
   setPreampDb: (preampDb) => { if (Number.isFinite(preampDb)) set({ preampDb: Math.max(-12, Math.min(6, preampDb)) }); },
-  setLimiterEnabled: (limiterEnabled) => set({ limiterEnabled }),
-  setAccentTheme: (accentTheme) => set({ accentTheme }),
-  setAppearanceMode: (appearanceMode) => set({ appearanceMode }),
-  setMotionStyle: (motionStyle) => set({ motionStyle }),
-  setCompactRows: (compactRows) => set({ compactRows }),
-  setPlayerStyle: (playerStyle) => set({ playerStyle }),
-  setSurfaceStyle: (surfaceStyle) => set({ surfaceStyle }),
-  setAnimationIntensity: (animationIntensity) => set({ animationIntensity: Math.max(0, Math.min(100, animationIntensity)) }),
-  setAutoCrossfadeEnabled: (autoCrossfadeEnabled) => set({ autoCrossfadeEnabled }),
+  setLimiterEnabled: (limiterEnabled) => set({ limiterEnabled: limiterEnabled === true }),
+  setAccentTheme: (accentTheme) => set({ accentTheme: oneOf(accentTheme, PREFERENCE_ENUMS.accentTheme, "red") }),
+  setAppearanceMode: (appearanceMode) => set({ appearanceMode: oneOf(appearanceMode, PREFERENCE_ENUMS.appearanceMode, "dark") }),
+  setMotionStyle: (motionStyle) => set({ motionStyle: oneOf(motionStyle, PREFERENCE_ENUMS.motionStyle, "full") }),
+  setCompactRows: (compactRows) => set({ compactRows: compactRows === true }),
+  setPlayerStyle: (playerStyle) => set({ playerStyle: oneOf(playerStyle, PREFERENCE_ENUMS.playerStyle, "standard") }),
+  setSurfaceStyle: (surfaceStyle) => set({ surfaceStyle: oneOf(surfaceStyle, PREFERENCE_ENUMS.surfaceStyle, "matte") }),
+  setAnimationIntensity: (animationIntensity) => { if (Number.isFinite(animationIntensity)) set({ animationIntensity: clampedNumber(animationIntensity, 0, 100, 65) }); },
+  setAutoCrossfadeEnabled: (autoCrossfadeEnabled) => set({ autoCrossfadeEnabled: autoCrossfadeEnabled === true }),
   setCrossfadeDurationSeconds: (crossfadeDurationSeconds) => {
     if (Number.isFinite(crossfadeDurationSeconds)) set({ crossfadeDurationSeconds: Math.max(1, Math.min(12, crossfadeDurationSeconds)) });
   },
-  setDataSaverEnabled: (dataSaverEnabled) => set({ dataSaverEnabled }),
-  setAudioQuality: (audioQuality) => set({ audioQuality }),
-  setLyricsProvider: (lyricsProvider) => set({ lyricsProvider }),
+  setDataSaverEnabled: (dataSaverEnabled) => set({ dataSaverEnabled: dataSaverEnabled === true }),
+  setAudioQuality: (audioQuality) => set({ audioQuality: oneOf(audioQuality, PREFERENCE_ENUMS.audioQuality, "standard") }),
+  setLyricsProvider: (lyricsProvider) => set({ lyricsProvider: oneOf(lyricsProvider, PREFERENCE_ENUMS.lyricsProvider, "auto") }),
   setLyricsSyncOffsetMs: (lyricsSyncOffsetMs) => {
     if (Number.isFinite(lyricsSyncOffsetMs)) set({ lyricsSyncOffsetMs: Math.max(-10_000, Math.min(10_000, Math.round(lyricsSyncOffsetMs / 250) * 250)) });
-  }
+  },
+  resetPreferences: () => set(sanitizePreferences(null))
 }), {
-  name: "lumamusic-preferences", storage: createJSONStorage(() => AsyncStorage),
+  name: "lumamusic-preferences",
+  storage: persistedJSONStorage("lumamusic-preferences", STORE_MAX_BYTES.preferences),
+  version: 1,
+  migrate: (persisted) => sanitizePreferences(persisted),
+  merge: (persisted, current) => ({ ...current, ...sanitizePreferences(persisted) }),
   partialize: (state) => ({
     progressBarStyle: state.progressBarStyle, spatialBalance: state.spatialBalance, reverbPreset: state.reverbPreset,
     equalizerEnabled: state.equalizerEnabled, equalizerBands: state.equalizerBands, preampDb: state.preampDb, limiterEnabled: state.limiterEnabled,

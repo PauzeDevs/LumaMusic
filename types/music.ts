@@ -5,7 +5,7 @@ export type MusicTrack = {
   // playback route and surface as unsupported instead of pretending.
   source: "youtube_music" | "local";
   sourceTrackId?: string; youtubeVideoId?: string; youtubeUrl?: string; localUri?: string;
-  isStreamable?: boolean; permalink?: string; genre?: string; playCount?: number;
+  isStreamable?: boolean; permalink?: string; genre?: string; playCount?: number; album?: string;
 };
 export type MusicPlaylist = {
   id: string; title: string; subtitle: string; artwork: string; trackIds: string[];

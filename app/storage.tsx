@@ -8,7 +8,7 @@ import { Artwork } from "../components/Artwork";
 import { useLibraryStore } from "../store/library";
 import { useTheme } from "../theme/useTheme";
 import type { ThemePalette } from "../theme/colors";
-import { formatBytes, isManagedLocalAudioUri, totalLocalAudioBytes } from "../services/localStorage";
+import { findOrphanedManagedFiles, formatBytes, isManagedLocalAudioUri, resolveManagedUri, totalLocalAudioBytes } from "../services/localStorage";
 import type { MusicTrack } from "../types/music";
 
 type StorageRow = { track: MusicTrack; sizeBytes: number | null; exists: boolean };
@@ -19,6 +19,7 @@ export default function StorageScreen() {
   const tracks = useLibraryStore((state) => state.localTracks);
   const removeLocalTrack = useLibraryStore((state) => state.removeLocalTrack);
   const [rows, setRows] = useState<StorageRow[]>([]);
+  const [orphans, setOrphans] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -26,13 +27,34 @@ export default function StorageScreen() {
     setRefreshing(true);
     try {
       const next = await Promise.all(tracks.map(async (track) => {
-        if (!track.localUri || !isManagedLocalAudioUri(track.localUri, FileSystem.documentDirectory)) return { track, sizeBytes: null, exists: false };
+        const resolved = track.localUri ? resolveManagedUri(track.localUri, FileSystem.documentDirectory) : null;
+        if (!resolved || !isManagedLocalAudioUri(track.localUri ?? "", FileSystem.documentDirectory)) return { track, sizeBytes: null, exists: false };
         try {
-          const info = await FileSystem.getInfoAsync(track.localUri);
+          const info = await FileSystem.getInfoAsync(resolved);
           return { track, sizeBytes: info.exists && "size" in info && typeof info.size === "number" ? info.size : null, exists: info.exists };
         } catch { return { track, sizeBytes: null, exists: false }; }
       }));
       setRows(next);
+      // Files in managed folders that no library entry references (failed
+      // imports, removed playlists, older builds) are orphans: surface them
+      // instead of letting them silently consume storage forever.
+      try {
+        const library = useLibraryStore.getState();
+        const referenced = [
+          ...library.localTracks.map((track) => track.localUri ?? ""),
+          ...library.playlists.map((playlist) => playlist.coverUri ?? "")
+        ];
+        const found: string[] = [];
+        for (const folder of ["music", "playlist-covers"] as const) {
+          const directory = FileSystem.documentDirectory ? FileSystem.documentDirectory + folder + "/" : null;
+          if (!directory) continue;
+          const info = await FileSystem.getInfoAsync(directory);
+          if (!info.exists) continue;
+          const files = await FileSystem.readDirectoryAsync(directory);
+          found.push(...findOrphanedManagedFiles(files, referenced, folder).map((name) => folder + "/" + name));
+        }
+        setOrphans(found);
+      } catch { setOrphans([]); }
     } finally { setLoading(false); setRefreshing(false); }
   }, [tracks]);
 
@@ -45,8 +67,9 @@ export default function StorageScreen() {
     { text: "Remove", style: "destructive", onPress: () => { void (async () => {
       const uri = row.track.localUri;
       const shared = tracks.some((track) => track.id !== row.track.id && track.localUri === uri);
-      if (uri && !shared && isManagedLocalAudioUri(uri, FileSystem.documentDirectory)) {
-        try { await FileSystem.deleteAsync(uri, { idempotent: true }); }
+      const resolved = uri ? resolveManagedUri(uri, FileSystem.documentDirectory) : null;
+      if (resolved && !shared && isManagedLocalAudioUri(uri ?? "", FileSystem.documentDirectory)) {
+        try { await FileSystem.deleteAsync(resolved, { idempotent: true }); }
         catch { Alert.alert("Couldn't remove file", "The audio file could not be deleted. Your library entry was kept."); return; }
       }
       removeLocalTrack(row.track.id);
@@ -70,6 +93,21 @@ export default function StorageScreen() {
         <View style={styles.trackCopy}><Text numberOfLines={1} style={styles.trackTitle}>{row.track.title}</Text><Text numberOfLines={1} style={styles.trackArtist}>{row.track.artist}</Text><Text style={[styles.fileMeta, !row.exists && styles.missing]}>{row.exists ? (row.sizeBytes === null ? "Size unavailable" : formatBytes(row.sizeBytes)) : "File unavailable"}</Text></View>
         <Pressable onPress={() => removeTrack(row)} style={styles.removeButton} accessibilityRole="button" accessibilityLabel={`Remove ${row.track.title} from local storage`}><Ionicons name="trash-outline" size={18} color={colors.danger} /></Pressable>
       </View>)}
+      {orphans.length > 0 ? <View style={styles.orphanCard}>
+        <Text style={styles.orphanTitle}>{orphans.length} unreferenced file{orphans.length === 1 ? "" : "s"}</Text>
+        <Text style={styles.orphanText}>These files are in LumaMusic's managed folders but no library entry uses them (for example from a failed import). Deleting them does not affect your library.</Text>
+        <Pressable style={styles.orphanButton} accessibilityRole="button" onPress={() => Alert.alert("Delete unreferenced files?", `${orphans.length} file${orphans.length === 1 ? "" : "s"} will be permanently deleted from LumaMusic's managed folders.`, [
+          { text: "Cancel", style: "cancel" },
+          { text: "Delete", style: "destructive", onPress: () => { void (async () => {
+            await Promise.all(orphans.map(async (relative) => {
+              const resolved = resolveManagedUri(relative, FileSystem.documentDirectory);
+              if (resolved) await FileSystem.deleteAsync(resolved, { idempotent: true }).catch(() => undefined);
+            }));
+            setOrphans([]);
+            void refresh();
+          })(); } }
+        ])}><Text style={styles.orphanButtonText}>Delete unreferenced files</Text></Pressable>
+      </View> : null}
       <Text style={styles.footnote}>Only audio imported into LumaMusic's managed music folder is counted. Streaming cache and other app data are not included. Removing a track also removes its saved local-library references.</Text>
     </ScrollView>
   </SafeAreaView>;
@@ -95,5 +133,10 @@ function createStyles(colors: ThemePalette) { return StyleSheet.create({
   trackCopy: { flex: 1, minWidth: 0 }, trackTitle: { color: colors.text, fontSize: 16 },
   trackArtist: { color: colors.muted, fontSize: 13, marginTop: 2 }, fileMeta: { color: colors.subtle, fontSize: 13, marginTop: 2 },
   missing: { color: colors.danger }, removeButton: { width: 38, height: 38, alignItems: "center", justifyContent: "center" },
-  footnote: { color: colors.muted, fontSize: 13, lineHeight: 18, marginTop: 22 }
+  footnote: { color: colors.muted, fontSize: 13, lineHeight: 18, marginTop: 22 },
+  orphanCard: { padding: 16, borderRadius: 16, backgroundColor: colors.surface, marginTop: 22 },
+  orphanTitle: { color: colors.text, fontSize: 17, fontWeight: "600" },
+  orphanText: { color: colors.muted, fontSize: 14, lineHeight: 19, marginTop: 4 },
+  orphanButton: { alignSelf: "flex-start", marginTop: 12, paddingHorizontal: 14, paddingVertical: 9, borderRadius: 10, backgroundColor: colors.surfaceSoft },
+  orphanButtonText: { color: colors.danger, fontSize: 15, fontWeight: "600" }
 }); }

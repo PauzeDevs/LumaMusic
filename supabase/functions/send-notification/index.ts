@@ -1,71 +1,214 @@
+// Admin sender for LumaMusic push notifications.
+//
+// Hardening vs. the original version:
+// - constant-time admin-secret comparison, no wildcard CORS (this endpoint
+//   is called by the owner with curl/scripts, never by browsers)
+// - request body + data payload size caps
+// - required Idempotency-Key: a retried request returns the recorded result
+//   instead of notifying every device again
+// - stale registrations pruned before sending; DeviceNotRegistered tokens
+//   deleted from Expo ticket responses
+// - recipients paginated (PostgREST silently caps a plain select at 1000
+//   rows) with an overall recipient cap
+// - "accepted" counts only Expo tickets with status "ok" (previously the
+//   whole batch was counted even when every ticket was an error)
+// - internal error details are not echoed to the caller
+
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-notification-admin-secret",
-  "Access-Control-Allow-Methods": "POST, OPTIONS"
+const MAX_BODY_BYTES = 16 * 1024;
+const MAX_DATA_BYTES = 4 * 1024;
+const MAX_RECIPIENTS = 50_000;
+const PAGE_SIZE = 1000;
+const EXPO_BATCH_SIZE = 100;
+const CATEGORIES = ["new_music", "artist_releases", "app_announcements"] as const;
+type Category = (typeof CATEGORIES)[number];
+
+function timingSafeEqual(a: string, b: string): boolean {
+  const encoder = new TextEncoder();
+  const left = encoder.encode(a);
+  const right = encoder.encode(b);
+  if (left.length !== right.length) return false;
+  let diff = 0;
+  for (let i = 0; i < left.length; i++) diff |= left[i] ^ right[i];
+  return diff === 0;
+}
+
+type ExpoTicket = {
+  status?: string;
+  id?: string;
+  message?: string;
+  details?: { error?: string };
 };
 
 Deno.serve(async (request: Request) => {
-  if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
-  if (request.method !== "POST") return Response.json({ error: "Method not allowed" }, { status: 405, headers: corsHeaders });
+  if (request.method !== "POST") {
+    return Response.json({ error: "Method not allowed" }, { status: 405 });
+  }
 
   const adminSecret = Deno.env.get("NOTIFICATION_ADMIN_SECRET");
   const suppliedSecret = request.headers.get("x-notification-admin-secret");
-  if (!adminSecret || !suppliedSecret || suppliedSecret !== adminSecret) {
-    return Response.json({ error: "Unauthorized" }, { status: 401, headers: corsHeaders });
+  if (!adminSecret || !suppliedSecret || !timingSafeEqual(suppliedSecret, adminSecret)) {
+    return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const payload = await request.json().catch(() => null) as
-    | { title?: string; body?: string; category?: string; data?: Record<string, unknown> }
-    | null;
-  const title = payload?.title?.trim();
-  const body = payload?.body?.trim();
-  const category = payload?.category;
-  if (!title || !body || title.length > 100 || body.length > 500 ||
-      !["new_music", "artist_releases", "app_announcements"].includes(category ?? "")) {
-    return Response.json({ error: "Provide title, body and a valid category." }, { status: 400, headers: corsHeaders });
+  const idempotencyKey = request.headers.get("idempotency-key")?.trim() ?? "";
+  if (idempotencyKey.length < 8 || idempotencyKey.length > 200) {
+    return Response.json(
+      { error: "Provide an Idempotency-Key header (8-200 chars), unique per announcement, so retries cannot double-send." },
+      { status: 400 }
+    );
+  }
+
+  const rawBody = await request.text();
+  if (rawBody.length > MAX_BODY_BYTES) {
+    return Response.json({ error: "Request body too large." }, { status: 413 });
+  }
+  let payload: { title?: unknown; body?: unknown; category?: unknown; data?: unknown } | null = null;
+  try {
+    payload = JSON.parse(rawBody);
+  } catch {
+    payload = null;
+  }
+  const title = typeof payload?.title === "string" ? payload.title.trim() : "";
+  const body = typeof payload?.body === "string" ? payload.body.trim() : "";
+  const category = payload?.category as Category;
+  const data = payload?.data ?? {};
+  if (!title || !body || title.length > 100 || body.length > 500 || !CATEGORIES.includes(category)) {
+    return Response.json({ error: "Provide title, body and a valid category." }, { status: 400 });
+  }
+  if (typeof data !== "object" || data === null || Array.isArray(data) ||
+      JSON.stringify(data).length > MAX_DATA_BYTES) {
+    return Response.json({ error: "data must be a small JSON object." }, { status: 400 });
   }
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   if (!supabaseUrl || !serviceRoleKey) {
-    return Response.json({ error: "Server notification secrets are not configured." }, { status: 500, headers: corsHeaders });
+    return Response.json({ error: "Server notification secrets are not configured." }, { status: 500 });
   }
-
   const supabase = createClient(supabaseUrl, serviceRoleKey, {
     auth: { persistSession: false, autoRefreshToken: false }
   });
-  const preferenceColumn = category as "new_music" | "artist_releases" | "app_announcements";
-  const { data: devices, error } = await supabase
-    .from("device_push_tokens")
-    .select("expo_push_token")
-    .eq(preferenceColumn, true);
 
-  if (error) return Response.json({ error: error.message }, { status: 500, headers: corsHeaders });
-
-  const messages = (devices ?? []).map((device) => ({
-    to: device.expo_push_token,
-    sound: "default",
-    title,
-    body,
-    channelId: "lumamusic-updates",
-    data: payload?.data ?? {}
-  }));
-
-  let accepted = 0;
-  const errors: unknown[] = [];
-  for (let index = 0; index < messages.length; index += 100) {
-    const batch = messages.slice(index, index + 100);
-    const result = await fetch("https://exp.host/--/api/v2/push/send", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify(batch)
-    });
-    const resultBody = await result.json().catch(() => ({}));
-    if (!result.ok) errors.push({ status: result.status, response: resultBody });
-    else accepted += batch.length;
+  // Claim the idempotency key before sending anything.
+  const { error: claimError } = await supabase
+    .from("notification_sends")
+    .insert({ idempotency_key: idempotencyKey, category });
+  if (claimError) {
+    const { data: existing } = await supabase
+      .from("notification_sends")
+      .select("status, targeted, accepted, pruned")
+      .eq("idempotency_key", idempotencyKey)
+      .maybeSingle();
+    if (existing?.status === "completed") {
+      return Response.json({
+        targeted: existing.targeted ?? 0,
+        accepted: existing.accepted ?? 0,
+        pruned: existing.pruned ?? 0,
+        duplicate: true
+      });
+    }
+    if (existing) {
+      return Response.json(
+        { error: "A send with this Idempotency-Key is already in progress or failed; use a new key only if you intend a new announcement." },
+        { status: 409 }
+      );
+    }
+    return Response.json({ error: "Could not record the send request." }, { status: 500 });
   }
 
-  return Response.json({ targeted: messages.length, accepted, errors }, { headers: corsHeaders });
+  const fail = async (message: string, status = 500) => {
+    await supabase.from("notification_sends")
+      .update({ status: "failed", completed_at: new Date().toISOString() })
+      .eq("idempotency_key", idempotencyKey);
+    return Response.json({ error: message }, { status });
+  };
+
+  // Prune registrations that have not been seen in 180 days.
+  let pruned = 0;
+  const { data: pruneResult, error: pruneError } = await supabase.rpc("prune_stale_push_tokens", { p_max_age_days: 180 });
+  if (!pruneError && typeof pruneResult === "number") pruned = pruneResult;
+
+  // Page through recipients; a single select would silently stop at 1000.
+  const tokens: string[] = [];
+  for (let from = 0; from < MAX_RECIPIENTS; from += PAGE_SIZE) {
+    const { data: devices, error } = await supabase
+      .from("device_push_tokens")
+      .select("expo_push_token")
+      .eq(category, true)
+      .order("expo_push_token", { ascending: true })
+      .range(from, from + PAGE_SIZE - 1);
+    if (error) return fail("Could not load registered devices.");
+    const page = (devices ?? []).map((device) => device.expo_push_token as string);
+    tokens.push(...page);
+    if (page.length < PAGE_SIZE) break;
+  }
+
+  let accepted = 0;
+  const errorCounts: Record<string, number> = {};
+  const deadTokens: string[] = [];
+
+  for (let index = 0; index < tokens.length; index += EXPO_BATCH_SIZE) {
+    const batch = tokens.slice(index, index + EXPO_BATCH_SIZE);
+    const messages = batch.map((token) => ({
+      to: token,
+      sound: "default",
+      title,
+      body,
+      channelId: "lumamusic-updates",
+      data
+    }));
+    let tickets: ExpoTicket[] = [];
+    try {
+      const result = await fetch("https://exp.host/--/api/v2/push/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify(messages)
+      });
+      const resultBody = await result.json().catch(() => ({})) as { data?: ExpoTicket[] };
+      if (!result.ok || !Array.isArray(resultBody.data)) {
+        errorCounts[`expo_http_${result.status}`] = (errorCounts[`expo_http_${result.status}`] ?? 0) + batch.length;
+        continue;
+      }
+      tickets = resultBody.data;
+    } catch {
+      errorCounts.network = (errorCounts.network ?? 0) + batch.length;
+      continue;
+    }
+    tickets.forEach((ticket, ticketIndex) => {
+      if (ticket.status === "ok") {
+        accepted += 1;
+      } else {
+        const code = ticket.details?.error ?? "unknown";
+        errorCounts[code] = (errorCounts[code] ?? 0) + 1;
+        if (code === "DeviceNotRegistered" && batch[ticketIndex]) {
+          deadTokens.push(batch[ticketIndex]);
+        }
+      }
+    });
+    // Expo can return fewer tickets than messages; count the gap as errors.
+    if (tickets.length < batch.length) {
+      errorCounts.missing_tickets = (errorCounts.missing_tickets ?? 0) + (batch.length - tickets.length);
+    }
+  }
+
+  if (deadTokens.length > 0) {
+    await supabase.from("device_push_tokens").delete().in("expo_push_token", deadTokens);
+    pruned += deadTokens.length;
+  }
+
+  await supabase.from("notification_sends")
+    .update({
+      status: "completed",
+      targeted: tokens.length,
+      accepted,
+      pruned,
+      completed_at: new Date().toISOString()
+    })
+    .eq("idempotency_key", idempotencyKey);
+
+  // accepted = Expo accepted the ticket for delivery; it is not a guarantee
+  // the device displayed it (that requires checking Expo push receipts).
+  return Response.json({ targeted: tokens.length, accepted, pruned, errors: errorCounts });
 });
