@@ -3,6 +3,7 @@ package dev.pauze.lumamusic.audio
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.content.Intent
 import android.os.Build
 import androidx.media3.exoplayer.source.MediaSource
@@ -34,6 +35,14 @@ class LumaAudioEngineModule : Module() {
   private var crossfadeProgressMs = 0L
   private var crossfadeStartPositionMs = 0L
   private var crossfadeBeatDurationMs = 0L
+  // True from startCrossfade() until promotion/cancellation. Progress alone
+  // cannot represent this: during beat alignment progress is still 0, which
+  // is exactly when a pause used to strand the incoming deck forever.
+  private var crossfadeActive = false
+  // elapsedRealtime deadlines bounding the two waits that used to poll at
+  // 50ms forever: beat alignment and a stalled (buffering) deck. 0 = unset.
+  private var crossfadeBeatDeadlineMs = 0L
+  private var crossfadeStallDeadlineMs = 0L
   private var audioLabEnabled = false
   private var audioLabBands = FloatArray(5)
   private var audioLabPreamp = 0f
@@ -46,40 +55,155 @@ class LumaAudioEngineModule : Module() {
   private var catalogDurationSeconds: Double = 0.0
   private var lastError: String? = null
   private var foregroundPlaybackStarted = false
-  private var sharedPlayerListener: Player.Listener? = null
+  // Signature of the last emitted state, excluding position. Lets the
+  // progress emitter stay silent while paused/idle instead of emitting an
+  // identical state every 250ms forever.
+  private var lastEmittedSignature: String? = null
+
+  // Listener for whichever deck is currently the main player. It reads the
+  // `player` field rather than capturing one ExoPlayer, so promotion can move
+  // it to the incoming deck and it keeps reporting the right player.
+  private val sharedPlayerListener = object : Player.Listener {
+    override fun onPlaybackStateChanged(playbackState: Int) {
+      val current = player ?: return
+      // Recovery: reaching READY means a previous error is stale.
+      if (playbackState == Player.STATE_READY) lastError = null
+      if (playbackState == Player.STATE_ENDED && crossfadeActive) {
+        // Outgoing ended before the fade finished. Post rather than promote
+        // inside the outgoing deck's own callback (promotion releases it).
+        handler.post {
+          if (crossfadeActive && player === current &&
+            current.playbackState == Player.STATE_ENDED
+          ) promoteIncomingPlayer()
+        }
+      }
+      emitState(current)
+    }
+
+    override fun onIsPlayingChanged(isPlaying: Boolean) {
+      val current = player ?: return
+      if (isPlaying) {
+        lastError = null
+        // Playback (re)started on the main deck — user play or audio-focus
+        // regain. Resume the incoming deck and the emitter, which stop
+        // polling while paused instead of spinning at 50ms.
+        if (crossfadeActive) resumeCrossfade()
+      }
+      emitState(current)
+    }
+
+    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+      player?.let { emitState(it) }
+    }
+
+    override fun onPositionDiscontinuity(
+      oldPosition: Player.PositionInfo,
+      newPosition: Player.PositionInfo,
+      reason: Int,
+    ) {
+      // A seek while paused (e.g. from the media session) must still reach
+      // JS even though the progress emitter is in its slow heartbeat mode.
+      player?.let { emitState(it) }
+    }
+
+    // The shared player is the one used for foreground playback. Without
+    // this callback, Media3 failures were never copied into stateMap(),
+    // so the JS recovery path could not see the real decoder/network error.
+    override fun onPlayerError(error: PlaybackException) {
+      lastError = error.message ?: ("Playback failed (Media3 code " + error.errorCode + ").")
+      player?.let { emitState(it) }
+    }
+  }
 
   private val crossfadeEmitter = object : Runnable {
     override fun run() {
+      if (released.get() || !crossfadeActive) return
       val outgoing = player ?: return
       val incoming = incomingPlayer ?: return
-      if (released.get()) return
-      if (!outgoing.isPlaying || !incoming.isPlaying) {
-        handler.postDelayed(this, 50L)
-        return
+      val nowMs = SystemClock.elapsedRealtime()
+      val decision = LumaCrossfadeGuard.decide(
+        outgoingEnded = outgoing.playbackState == Player.STATE_ENDED,
+        incomingEnded = incoming.playbackState == Player.STATE_ENDED,
+        outgoingPlayWhenReady = outgoing.playWhenReady,
+        incomingPlayWhenReady = incoming.playWhenReady,
+        outgoingPlaying = outgoing.isPlaying,
+        incomingPlaying = incoming.isPlaying,
+        outgoingReady = outgoing.playbackState == Player.STATE_READY,
+        stallExpired = crossfadeStallDeadlineMs in 1..nowMs,
+      )
+      when (decision) {
+        LumaCrossfadeGuard.Decision.PROMOTE -> promoteIncomingPlayer()
+        LumaCrossfadeGuard.Decision.CANCEL -> {
+          // Incoming ended or stalled past the timeout: restore the outgoing
+          // deck to full volume rather than leaving it faded forever.
+          cancelCrossfadeInternal()
+          emitState(outgoing)
+        }
+        LumaCrossfadeGuard.Decision.WAIT_PAUSED -> {
+          // Paused (user, media session, or audio focus). The incoming deck
+          // has no audio-focus handling, so pause it explicitly, then stop
+          // polling: play()/onIsPlayingChanged restarts this emitter.
+          if (incoming.playWhenReady) incoming.pause()
+          crossfadeStallDeadlineMs = 0L
+        }
+        LumaCrossfadeGuard.Decision.WAIT_STALL -> {
+          if (crossfadeStallDeadlineMs == 0L) {
+            crossfadeStallDeadlineMs = nowMs + LumaCrossfadeGuard.STALL_TIMEOUT_MS
+          }
+          handler.postDelayed(this, 100L)
+        }
+        LumaCrossfadeGuard.Decision.ADVANCE -> {
+          crossfadeStallDeadlineMs = 0L
+          val currentPositionMs = outgoing.currentPosition.coerceAtLeast(0L)
+          val remainingMs = if (outgoing.duration == C.TIME_UNSET || outgoing.duration <= 0L) {
+            Long.MAX_VALUE
+          } else {
+            (outgoing.duration - currentPositionMs).coerceAtLeast(0L)
+          }
+          if (LumaCrossfadeGuard.shouldWaitForBeat(
+              positionMs = currentPositionMs,
+              beatStartPositionMs = crossfadeStartPositionMs,
+              remainingMs = remainingMs,
+              beatDurationMs = crossfadeBeatDurationMs,
+              deadlineExpired = crossfadeBeatDeadlineMs in 1..nowMs,
+            )
+          ) {
+            handler.postDelayed(this, 50L)
+            return
+          }
+          crossfadeProgressMs = (crossfadeProgressMs + 50L).coerceAtMost(crossfadeDurationMs)
+          val progress = if (crossfadeDurationMs <= 0L) 1f
+            else crossfadeProgressMs.toFloat() / crossfadeDurationMs.toFloat()
+          val levels = LumaCrossfadeCurve.levels(progress)
+          outgoing.volume = levels.first
+          incoming.volume = levels.second
+          if (crossfadeProgressMs >= crossfadeDurationMs) promoteIncomingPlayer()
+          else handler.postDelayed(this, 50L)
+        }
       }
-      val currentPositionMs = outgoing.currentPosition.coerceAtLeast(0L)
-      if (currentPositionMs < crossfadeStartPositionMs &&
-        outgoing.duration - currentPositionMs > crossfadeBeatDurationMs
-      ) {
-        handler.postDelayed(this, 50L)
-        return
-      }
-      crossfadeProgressMs = (crossfadeProgressMs + 50L).coerceAtMost(crossfadeDurationMs)
-      val progress = if (crossfadeDurationMs <= 0L) 1f
-        else crossfadeProgressMs.toFloat() / crossfadeDurationMs.toFloat()
-      val levels = LumaCrossfadeCurve.levels(progress)
-      outgoing.volume = levels.first
-      incoming.volume = levels.second
-      if (crossfadeProgressMs >= crossfadeDurationMs) promoteIncomingPlayer()
-      else handler.postDelayed(this, 50L)
     }
   }
 
   private val progressEmitter = object : Runnable {
     override fun run() {
-      val current = player ?: return
-      emitState(current)
-      if (!released.get()) handler.postDelayed(this, 250L)
+      if (released.get()) return
+      val current = player
+      if (current == null) {
+        handler.postDelayed(this, PAUSED_HEARTBEAT_MS)
+        return
+      }
+      val active = current.isPlaying || current.playbackState == Player.STATE_BUFFERING ||
+        (current.playWhenReady && current.playbackState == Player.STATE_IDLE)
+      if (active) {
+        emitState(current)
+        handler.postDelayed(this, 250L)
+      } else {
+        // Paused/idle/ended: emit only when something actually changed, and
+        // otherwise just heartbeat slowly so state cannot go permanently
+        // stale (e.g. BPM/format arriving late) without spamming JS.
+        if (stateSignature(current) != lastEmittedSignature) emitState(current)
+        handler.postDelayed(this, PAUSED_HEARTBEAT_MS)
+      }
     }
   }
 
@@ -103,20 +227,8 @@ class LumaAudioEngineModule : Module() {
         if (released.get()) return@post
         player = LumaSharedPlayer.attachModule(context).also { sharedPlayer ->
           pcmProcessor = LumaSharedPlayer.processor()
-          sharedPlayerListener?.let(sharedPlayer::removeListener)
-          sharedPlayerListener = object : Player.Listener {
-            override fun onPlaybackStateChanged(playbackState: Int) = emitState(sharedPlayer)
-            override fun onIsPlayingChanged(isPlaying: Boolean) = emitState(sharedPlayer)
-            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = emitState(sharedPlayer)
-            // The shared player is the one used for foreground playback. Without
-            // this callback, Media3 failures were never copied into stateMap(),
-            // so the JS recovery path could not see the real decoder/network error.
-            override fun onPlayerError(error: PlaybackException) {
-              lastError = error.message ?: ("Playback failed (Media3 code " + error.errorCode + ").")
-              emitState(sharedPlayer)
-            }
-          }
-          sharedPlayer.addListener(sharedPlayerListener!!)
+          sharedPlayer.removeListener(sharedPlayerListener)
+          sharedPlayer.addListener(sharedPlayerListener)
         }
         handler.removeCallbacks(progressEmitter)
         handler.post(progressEmitter)
@@ -162,22 +274,29 @@ class LumaAudioEngineModule : Module() {
 
     AsyncFunction("load") { track: Map<String, Any?>, startPositionSeconds: Double?, promise: Promise ->
       runOnMain(promise) {
-        cancelCrossfadeInternal()
         val current = requirePlayer()
-        current.volume = 1f
         val id = track["id"] as? String ?: throw IllegalArgumentException("Track id is required.")
         val uri = track["uri"] as? String ?: throw IllegalArgumentException("Track URI is required.")
         require(uri.isNotBlank()) { "Track URI cannot be empty." }
+        // Build the source before mutating any playback state, so a bad
+        // track cannot cancel a crossfade or relabel the still-playing deck
+        // and then fail (non-atomic load).
+        val source = createMediaSource(track)
+        cancelCrossfadeInternal()
+        current.volume = 1f
         catalogDurationSeconds = (track["durationSeconds"] as? Number)?.toDouble()?.takeIf { it.isFinite() && it > 0.0 } ?: 0.0
         activeTrackId = id
-        lastError = null
-        current.setMediaSource(createMediaSource(track))
+        current.setMediaSource(source)
         val startMs = ((startPositionSeconds ?: 0.0).coerceAtLeast(0.0) * 1000.0).toLong()
         // A track selection is an explicit play intent. Arm playback before
         // prepare() so the decoder starts as soon as the stream becomes ready.
         current.playWhenReady = true
         current.prepare()
         if (startMs > 0L) current.seekTo(startMs)
+        // Only a load that actually reached prepare() clears a previous
+        // error; a failed load must not leave a sticky error cleared while
+        // nothing new is playing, nor keep the old error after recovery.
+        lastError = null
         emitState(current)
         null
       }
@@ -185,22 +304,39 @@ class LumaAudioEngineModule : Module() {
 
     AsyncFunction("prepareNext") { track: Map<String, Any?>, promise: Promise ->
       runOnMain(promise) {
-        discardIncomingPlayer()
         val id = track["id"] as? String ?: throw IllegalArgumentException("Next track id is required.")
         val uri = track["uri"] as? String ?: throw IllegalArgumentException("Next track URI is required.")
         require(uri.isNotBlank()) { "Next track URI cannot be empty." }
+        // Build the source before discarding the existing preload: if this
+        // fails, the current preload/crossfade is left untouched.
+        val source = createMediaSource(track)
+        // Queue edit during a crossfade: cancel (restoring outgoing volume)
+        // rather than silently discarding the incoming deck mid-fade, which
+        // left the outgoing deck stuck at partial volume.
+        cancelCrossfadeInternal()
         val processor = LumaPcmAudioProcessor().apply {
           setAudioLab(audioLabEnabled, audioLabBands, audioLabPreamp, audioLabLimiter, audioLabReverb, audioLabBalance)
         }
-        val next = createPlayer(processor, handleAudioFocus = false)
-        next.volume = 0f
-        next.setMediaSource(createMediaSource(track))
+        var next: ExoPlayer? = null
+        try {
+          val created = createPlayer(processor, handleAudioFocus = false)
+          next = created
+          created.volume = 0f
+          // Match the main deck's rate now; setPlaybackRate() also updates
+          // both decks, and promotion re-copies it as a final guard.
+          player?.let { created.setPlaybackSpeed(it.playbackParameters.speed) }
+          created.setMediaSource(source)
+          created.prepare()
+        } catch (error: Throwable) {
+          // Never leak the half-built deck on source/prepare failure.
+          next?.release()
+          throw error
+        }
         incomingPlayer = next
         incomingPcmProcessor = processor
         incomingTrackId = id
         incomingDurationSeconds = (track["durationSeconds"] as? Number)?.toDouble()
           ?.takeIf { it.isFinite() && it > 0.0 } ?: 0.0
-        next.prepare()
         null
       }
     }
@@ -212,6 +348,7 @@ class LumaAudioEngineModule : Module() {
         }
         val outgoing = requirePlayer()
         val incoming = incomingPlayer ?: throw IllegalStateException("No prepared next track is available.")
+        require(!crossfadeActive) { "A crossfade is already in progress." }
         require(incoming.playbackState == Player.STATE_READY) {
           "The next stream is not ready; normal queue playback will be used."
         }
@@ -221,9 +358,20 @@ class LumaAudioEngineModule : Module() {
         val bpm = pcmProcessor?.getEstimatedBpm()
         val beatMs = if (bpm != null && bpm in 60..180) (60_000.0 / bpm).toLong() else 0L
         crossfadeBeatDurationMs = beatMs
-        crossfadeStartPositionMs = if (beatMs > 0L && outgoing.duration - outgoing.currentPosition > beatMs) {
+        val remainingMs = if (outgoing.duration == C.TIME_UNSET || outgoing.duration <= 0L) {
+          Long.MAX_VALUE
+        } else {
+          outgoing.duration - outgoing.currentPosition
+        }
+        crossfadeStartPositionMs = if (beatMs > 0L && remainingMs > beatMs) {
           LumaBeatAlignment.nextBeatPositionMs(outgoing.currentPosition, bpm)
         } else outgoing.currentPosition
+        crossfadeBeatDeadlineMs = if (beatMs > 0L) {
+          SystemClock.elapsedRealtime() + beatMs + LumaCrossfadeGuard.BEAT_ALIGNMENT_SLACK_MS
+        } else 0L
+        crossfadeStallDeadlineMs = 0L
+        crossfadeActive = true
+        incoming.setPlaybackSpeed(outgoing.playbackParameters.speed)
         incoming.volume = 0f
         incoming.play()
         handler.removeCallbacks(crossfadeEmitter)
@@ -238,10 +386,17 @@ class LumaAudioEngineModule : Module() {
 
     AsyncFunction("play") { promise: Promise ->
       runOnMain(promise) {
-        requirePlayer().play()
-        incomingPlayer?.takeIf { crossfadeProgressMs > 0L }?.play()
+        val current = requirePlayer()
+        current.play()
+        // Resume the incoming deck whenever a crossfade is active, including
+        // at progress 0 during beat alignment (the old progress > 0 check
+        // stranded it paused while the outgoing deck played on alone).
+        if (crossfadeActive) resumeCrossfade()
+        // A play that reaches a live player clears a stale error; an IDLE
+        // player is still in its error state and keeps reporting it.
+        if (current.playbackState != Player.STATE_IDLE) lastError = null
         startMediaLibraryService()
-        emitState(requirePlayer())
+        emitState(current)
         null
       }
     }
@@ -383,11 +538,14 @@ class LumaAudioEngineModule : Module() {
         )
         addListener(object : Player.Listener {
           override fun onPlayerError(error: PlaybackException) {
-            if (this@apply === player) {
-              lastError = error.message ?: "Playback failed."
-              emitState(this@apply)
-            } else if (this@apply === incomingPlayer) {
+            // Once promoted, this deck is the main player and
+            // sharedPlayerListener reports its errors; handling them here
+            // too would emit every error twice.
+            if (this@apply === incomingPlayer) {
+              // Incoming deck failed: cancel the fade/preload and restore
+              // the outgoing deck to full volume.
               cancelCrossfadeInternal()
+              player?.let { emitState(it) }
             }
           }
         })
@@ -401,16 +559,39 @@ class LumaAudioEngineModule : Module() {
     incomingPcmProcessor = null
     incomingTrackId = null
     incomingDurationSeconds = 0.0
+    crossfadeActive = false
     crossfadeProgressMs = 0L
     crossfadeDurationMs = 0L
     crossfadeStartPositionMs = 0L
     crossfadeBeatDurationMs = 0L
+    crossfadeBeatDeadlineMs = 0L
+    crossfadeStallDeadlineMs = 0L
   }
 
+  /**
+   * Cancel any preload/crossfade and restore the main deck to full volume.
+   * Every path that discards the incoming deck (queue edit via prepareNext,
+   * seek, load, incoming error/stall, JS cancelCrossfade) goes through here
+   * so the outgoing deck is never left at partial crossfade volume.
+   */
   private fun cancelCrossfadeInternal() {
     handler.removeCallbacks(crossfadeEmitter)
-    player?.volume = 1f
+    if (crossfadeActive || incomingPlayer != null) player?.volume = 1f
     discardIncomingPlayer()
+  }
+
+  /** Resume a paused crossfade: both decks playing, waits re-armed, emitter running. */
+  private fun resumeCrossfade() {
+    if (!crossfadeActive || released.get()) return
+    incomingPlayer?.play()
+    crossfadeStallDeadlineMs = 0L
+    if (crossfadeProgressMs == 0L && crossfadeBeatDurationMs > 0L) {
+      // Paused time must not count against beat alignment.
+      crossfadeBeatDeadlineMs = SystemClock.elapsedRealtime() +
+        crossfadeBeatDurationMs + LumaCrossfadeGuard.BEAT_ALIGNMENT_SLACK_MS
+    }
+    handler.removeCallbacks(crossfadeEmitter)
+    handler.post(crossfadeEmitter)
   }
 
   private fun promoteIncomingPlayer() {
@@ -418,10 +599,27 @@ class LumaAudioEngineModule : Module() {
     val outgoing = player ?: return cancelCrossfadeInternal()
     val incoming = incomingPlayer ?: return
     val promotedId = incomingTrackId ?: return cancelCrossfadeInternal()
+    val promotedProcessor = incomingPcmProcessor ?: return cancelCrossfadeInternal()
+    // Preserve everything the main deck had that the incoming deck was
+    // created without: playback rate, audio-focus handling (incoming decks
+    // are created with handleAudioFocus = false so they cannot steal focus
+    // mid-fade), the state listener, and play/pause intent.
+    incoming.setPlaybackSpeed(outgoing.playbackParameters.speed)
+    incoming.setAudioAttributes(
+      AudioAttributes.Builder()
+        .setUsage(C.USAGE_MEDIA)
+        .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+        .build(),
+      true
+    )
+    outgoing.removeListener(sharedPlayerListener)
+    incoming.removeListener(sharedPlayerListener)
+    incoming.addListener(sharedPlayerListener)
     incoming.volume = 1f
+    incoming.playWhenReady = outgoing.playWhenReady
     player = incoming
-    pcmProcessor = incomingPcmProcessor
-    LumaSharedPlayer.replace(incoming, incomingPcmProcessor!!)
+    pcmProcessor = promotedProcessor
+    LumaSharedPlayer.replace(incoming, promotedProcessor)
     LumaMediaLibraryService.updatePlayer(incoming)
     activeTrackId = promotedId
     catalogDurationSeconds = incomingDurationSeconds
@@ -430,8 +628,13 @@ class LumaAudioEngineModule : Module() {
     incomingPcmProcessor = null
     incomingTrackId = null
     incomingDurationSeconds = 0.0
+    crossfadeActive = false
     crossfadeProgressMs = 0L
     crossfadeDurationMs = 0L
+    crossfadeStartPositionMs = 0L
+    crossfadeBeatDurationMs = 0L
+    crossfadeBeatDeadlineMs = 0L
+    crossfadeStallDeadlineMs = 0L
     outgoing.pause()
     outgoing.release()
     emitState(incoming)
@@ -483,8 +686,29 @@ class LumaAudioEngineModule : Module() {
     )
   }
 
+  /**
+   * Everything in stateMap() that matters while paused, with position rounded
+   * to whole seconds so a paused seek still counts as a change but a static
+   * paused position does not re-emit forever.
+   */
+  private fun stateSignature(current: ExoPlayer): String = listOf(
+    activeTrackId,
+    current.playbackState,
+    current.currentPosition.coerceAtLeast(0L) / 1_000L,
+    current.playWhenReady,
+    current.isPlaying,
+    current.duration,
+    current.playbackParameters.speed,
+    lastError,
+    pcmProcessor?.getEstimatedBpm(),
+    incomingPcmProcessor?.getEstimatedBpm(),
+    pcmProcessor?.getDecodedAudioFormat(),
+  ).joinToString("|")
+
   private fun emitState(current: ExoPlayer) {
-    if (!released.get()) sendEvent("onStateChange", stateMap(current))
+    if (released.get()) return
+    lastEmittedSignature = stateSignature(current)
+    sendEvent("onStateChange", stateMap(current))
   }
 
   /**
@@ -497,10 +721,14 @@ class LumaAudioEngineModule : Module() {
     LumaMediaLibraryService.setTrackRequestListener(null)
     LumaMediaLibraryService.setTransportControlListener(null)
     cancelCrossfadeInternal()
-    player?.let { current -> sharedPlayerListener?.let(current::removeListener) }
-    sharedPlayerListener = null
+    player?.removeListener(sharedPlayerListener)
     player = null
     pcmProcessor = null
     LumaSharedPlayer.detachModule()
+  }
+
+  private companion object {
+    /** Paused/idle heartbeat: slow enough to not spam JS, fast enough to self-heal state. */
+    const val PAUSED_HEARTBEAT_MS = 2_000L
   }
 }

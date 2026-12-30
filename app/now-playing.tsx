@@ -86,6 +86,10 @@ export default function NowPlayingScreen() {
   const [videoAutoplayBlocked, setVideoAutoplayBlocked] = useState(false);
   const videoPlayerRef = useRef<YouTubeMusicVideoPlayerHandle>(null);
   const videoStartPositionRef = useRef(0);
+  // Captured when entering video mode; play/pause after that is sent to the
+  // video player as commands, never by re-rendering it with a new autoPlay
+  // (which rebuilt its HTML and reloaded the iframe).
+  const videoInitialAutoPlayRef = useRef(false);
   const videoPositionRef = useRef(0);
   const videoDurationRef = useRef(0);
   const lastDriftCorrectionRef = useRef(0);
@@ -238,6 +242,7 @@ export default function NowPlayingScreen() {
   const switchToVideo = useCallback(() => {
     if (!hasMusicVideo(videoId, videoMatchTrackId, track)) return;
     videoStartPositionRef.current = Number.isFinite(playbackPosition) ? Math.max(0, playbackPosition) : 0;
+    videoInitialAutoPlayRef.current = isPlayingRef.current;
     videoPositionRef.current = videoStartPositionRef.current;
     videoDurationRef.current = 0;
     setVideoBuffering(true);
@@ -298,7 +303,7 @@ export default function NowPlayingScreen() {
     setVideoMatchTrackId(null);
     Alert.alert("Music video unavailable", "YouTube could not play this video (error " + code + "). Audio keeps playing.");
   }, [exitVideoMode]);
-  const { progressRef, progressPanResponder, onProgressLayout } = useNowPlayingSeeking(displayDuration, handleSeek);
+  const { progressRef, progressPanResponder, onProgressLayout, scrubPosition } = useNowPlayingSeeking(displayDuration, handleSeek);
   // Mochy-inspired player gestures: swipe the artwork to change tracks and
   // swipe down to dismiss. Keep taps and the transport controls untouched.
   const artworkGesture = useMemo(() => PanResponder.create({
@@ -320,7 +325,10 @@ export default function NowPlayingScreen() {
   }
 
   const liked = likedTracks.some((item) => item.id === track.id);
-  const progress = displayDuration > 0 ? Math.min(100, (displayPosition / displayDuration) * 100) : 0;
+  // While scrubbing, preview the finger's position; the audio position
+  // catches up via the hook's throttled preview seeks and release seek.
+  const effectivePosition = scrubPosition ?? displayPosition;
+  const progress = displayDuration > 0 ? Math.min(100, Math.max(0, (effectivePosition / displayDuration) * 100)) : 0;
   const cycleSpeed = () => {
     const speeds = [0.75, 1, 1.25, 1.5, 2];
     const index = speeds.indexOf(playbackRate);
@@ -353,7 +361,7 @@ export default function NowPlayingScreen() {
         <View style={[styles.hero, { height: heroHeight, marginHorizontal: -28, marginTop: -(insets.top + 54) }]}>
           <Animated.View {...(!videoMode ? artworkGesture.panHandlers : {})} accessibilityRole={videoMode ? undefined : "image"} accessibilityLabel={videoMode ? `${track.title} music video` : `${track.title} artwork. Swipe left or right to change tracks, swipe down to close, or hold to change player style.`} style={StyleSheet.absoluteFill}>
           {videoMode && hasMusicVideo(videoId, videoMatchTrackId, track) && videoId ? (
-            <YouTubeMusicVideoPlayer ref={videoPlayerRef} videoId={videoId} startAt={videoStartPositionRef.current} autoPlay={isPlaying} onReady={handleVideoReady} onProgress={handleVideoProgress} onStateChange={handleVideoStateChange} onError={handleVideoError} onAutoplayBlocked={handleVideoAutoplayBlocked} />
+            <YouTubeMusicVideoPlayer ref={videoPlayerRef} videoId={videoId} startAt={videoStartPositionRef.current} autoPlay={videoInitialAutoPlayRef.current} onReady={handleVideoReady} onProgress={handleVideoProgress} onStateChange={handleVideoStateChange} onError={handleVideoError} onAutoplayBlocked={handleVideoAutoplayBlocked} />
           ) : playerStyle === "vinyl" ? (
             <Pressable onLongPress={() => setStylePickerVisible(true)} delayLongPress={420} style={[styles.vinylWrap, { width: artworkSize, height: artworkSize, marginTop: insets.top + 70 }]}>
               <Animated.View style={[styles.artFrame, { borderRadius: 999, transform: [{ rotate: vinylRotate }] }]}>
@@ -391,11 +399,17 @@ export default function NowPlayingScreen() {
           <Pressable style={styles.videoSwitchButton} onPress={switchToVideo} accessibilityRole="button" accessibilityLabel="Switch to music video"><Ionicons name="videocam-outline" size={14} color={colors.accent} /><Text style={styles.videoSwitchText}>Switch to Music Video</Text></Pressable>
         ) : null}
         <View style={styles.progressArea}>
+            {/* Enlarged hit area around the thin track; negative margins
+                keep the Apple layout footprint exactly where it was. */}
             <View ref={progressRef} style={[
+              styles.progressHitArea,
+              progressBarStyle === "waveform" && styles.progressHitAreaWaveform
+            ]} onLayout={onProgressLayout} {...progressPanResponder.panHandlers}>
+            <View pointerEvents="none" style={[
               styles.progressTrack,
               progressBarStyle === "classic" && styles.progressTrackClassic,
               progressBarStyle === "waveform" && styles.progressTrackWaveform
-            ]} onLayout={onProgressLayout} {...progressPanResponder.panHandlers}>
+            ]}>
               {progressBarStyle === "waveform" ? (
                 <View style={styles.waveformBars}>
                   {Array.from({ length: 42 }, (_, index) => {
@@ -410,9 +424,13 @@ export default function NowPlayingScreen() {
                 </>
               )}
             </View>
+            {scrubPosition !== null && progressBarStyle !== "waveform" ? (
+              <View pointerEvents="none" style={[styles.progressScrubThumb, { left: `${progress}%` }]} />
+            ) : null}
+            </View>
             <View style={styles.timeRow}>
-              <Text style={styles.time}>{formatTime(displayPosition)}</Text>
-              <Text style={[styles.time, styles.timeRight]}>-{formatTime(Math.max(0, displayDuration - displayPosition))}</Text>
+              <Text style={styles.time}>{formatTime(effectivePosition)}</Text>
+              <Text style={[styles.time, styles.timeRight]}>-{formatTime(Math.max(0, displayDuration - effectivePosition))}</Text>
             </View>
         </View>
         {displayIsBuffering ? <Text style={styles.status}>{videoMode ? "Buffering…" : "Buffering audio…"}</Text> : videoMode && videoAutoplayBlocked ? <Text style={styles.status}>Tap play to start the video</Text> : null}
@@ -554,7 +572,11 @@ function createStyles(colors: ThemePalette, isDark: boolean, surfaceStyle: Surfa
   waveformBars: { width: "100%", height: 34, flexDirection: "row", alignItems: "center", justifyContent: "space-between", position: "relative" },
   waveformBar: { width: 3, borderRadius: 3 },
   waveformThumb: { position: "absolute", width: 7, height: 7, borderRadius: 4, top: 13, marginLeft: -3.5, borderWidth: 1, borderColor: "#FFFFFF" },
-  progressHitArea: { position: "absolute", top: -14, bottom: -14, left: 0, right: 0 },
+  // 36pt touch target centred on the 4pt track; -16 margins cancel the
+  // extra height so surrounding layout does not move.
+  progressHitArea: { height: 36, justifyContent: "center", marginVertical: -16, position: "relative", zIndex: 2 },
+  progressHitAreaWaveform: { height: 44, marginVertical: -5 },
+  progressScrubThumb: { position: "absolute", width: 12, height: 12, borderRadius: 6, top: 12, marginLeft: -6, backgroundColor: "#FFFFFF" },
   progressFill: { height: 4, backgroundColor: "rgba(255,255,255,0.92)", borderRadius: 2 },
   progressFillClassic: { height: 4, borderRadius: 4 },
   progressThumb: { position: "absolute", width: 12, height: 12, borderRadius: 6, backgroundColor: colors.text, top: -4, marginLeft: -6, borderWidth: 2, borderColor: colors.accent },

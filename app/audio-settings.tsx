@@ -124,7 +124,11 @@ export default function AudioSettingsScreen() {
   // streaming routes still bypass the Web Audio graph to protect playback.
   const nativeDspActive = streamingPlayback && Platform.OS === "android" && isNativeAudioEngineAvailable;
   const effectsUnavailableForStream = streamingPlayback && !nativeDspActive;
-  const advancedDspUnavailable = Boolean(currentTrack) && !nativeDspActive;
+  // Preamp and limiter exist only in the native Android DSP path. Local
+  // playback (Web Audio graph) has EQ/reverb/balance but no preamp or
+  // limiter, and with no track nothing is being processed at all — so these
+  // controls are disabled, not just dimmed, whenever native DSP is not live.
+  const advancedDspUnavailable = !nativeDspActive;
   const [balanceRailWidth, setBalanceRailWidth] = useState(1);
   const setBalanceFromX = (x: number) => setSpatialBalance(Math.max(-1, Math.min(1, (x / balanceRailWidth) * 2 - 1)));
   const balanceResponder = useMemo(() => PanResponder.create({
@@ -161,24 +165,24 @@ export default function AudioSettingsScreen() {
         <View style={[stylesForScreen.bandGrid, (!equalizerEnabled || effectsUnavailableForStream) && { opacity: 0.42 }]} pointerEvents={equalizerEnabled && !effectsUnavailableForStream ? "auto" : "none"}>
           {BANDS.map((band, index) => <GainSlider key={band.label} label={band.label} value={equalizerBands[index] ?? 0} onChange={(value) => setEqualizerBand(index, value)} accent={colors.accent} muted={colors.surfaceSoft} styles={stylesForScreen} />)}
         </View>
-        <View style={{ marginTop: 18, opacity: advancedDspUnavailable ? 0.4 : 1 }} pointerEvents={advancedDspUnavailable ? "none" : "auto"}><GainSlider label="Preamp" detail="Input gain · −12 to +6 dB" minGain={-12} maxGain={6} value={preampDb} onChange={setPreampDb} accent={colors.accent} muted={colors.surfaceSoft} styles={stylesForScreen} /></View>
+        <View style={{ marginTop: 18, opacity: advancedDspUnavailable ? 0.4 : 1 }} pointerEvents={advancedDspUnavailable ? "none" : "auto"}><GainSlider label="Preamp" detail={advancedDspUnavailable ? "Unavailable on this playback route · Android streaming only" : "Input gain · −12 to +6 dB"} minGain={-12} maxGain={6} value={preampDb} onChange={setPreampDb} accent={colors.accent} muted={colors.surfaceSoft} styles={stylesForScreen} /></View>
         <View style={[stylesForScreen.cardHeader, { marginTop: 14 }]}>
-          <View style={{ flex: 1 }}><Text style={stylesForScreen.sectionLabel}>Peak protection</Text><Text style={stylesForScreen.cardSub}>Prevent digital clipping after tone adjustments.</Text></View>
-          <Pressable disabled={advancedDspUnavailable} onPress={() => setLimiterEnabled(!limiterEnabled)} style={[stylesForScreen.toggle, limiterEnabled && stylesForScreen.toggleOn, advancedDspUnavailable && { opacity: 0.4 }]}><View style={[stylesForScreen.toggleDot, limiterEnabled && stylesForScreen.toggleDotOn]} /></Pressable>
+          <View style={{ flex: 1 }}><Text style={stylesForScreen.sectionLabel}>Peak protection</Text><Text style={stylesForScreen.cardSub}>{advancedDspUnavailable ? "Unavailable on this playback route · Android streaming only." : "Prevent digital clipping after tone adjustments."}</Text></View>
+          <Pressable disabled={advancedDspUnavailable} accessibilityState={{ disabled: advancedDspUnavailable, checked: limiterEnabled }} onPress={() => setLimiterEnabled(!limiterEnabled)} style={[stylesForScreen.toggle, limiterEnabled && stylesForScreen.toggleOn, advancedDspUnavailable && { opacity: 0.4 }]}><View style={[stylesForScreen.toggleDot, limiterEnabled && stylesForScreen.toggleDotOn]} /></Pressable>
         </View>
-        {advancedDspUnavailable ? <Text style={stylesForScreen.sourceNote}>Preamp and peak protection are currently applied on the native Android streaming path. They are saved for your next supported stream.</Text> : null}
+        {advancedDspUnavailable ? <Text style={stylesForScreen.sourceNote}>Preamp and peak protection only run in the native Android streaming engine, so they are disabled here and are not applied to {localPlayback ? "this local track" : currentTrack ? "this playback route" : "anything right now"}. Your saved values ({preampDb > 0 ? "+" : ""}{preampDb.toFixed(1)} dB, limiter {limiterEnabled ? "on" : "off"}) will apply unchanged during Android streaming, where you can adjust them live.</Text> : null}
         <View style={stylesForScreen.cardFooter}>
           <Text style={stylesForScreen.smallNote}>{equalizerEnabled ? "Equalizer on" : "Equalizer off"} · ±12 dB</Text>
           <Pressable onPress={resetEqualizer}><Text style={stylesForScreen.reset}>Reset</Text></Pressable>
         </View>
-        {streamingPlayback && effectsUnavailableForStream ? <Text style={stylesForScreen.sourceNote}>Live EQ is not available on this streaming route. Your saved settings remain available for supported playback.</Text> : streamingPlayback ? <Text style={stylesForScreen.sourceNote}>Live five-band EQ and limiting are processed by LumaMusic’s native Android audio engine.</Text> : localPlayback ? <Text style={stylesForScreen.sourceNote}>Live processing is active for this imported local track.</Text> : <Text style={stylesForScreen.sourceNote}>Your EQ settings are saved and will apply to the next supported track.</Text>}
+        {streamingPlayback && effectsUnavailableForStream ? <Text style={stylesForScreen.sourceNote}>Live EQ is not available on this streaming route. Your saved settings remain available for supported playback.</Text> : streamingPlayback ? <Text style={stylesForScreen.sourceNote}>Live five-band EQ, preamp and limiting are processed by LumaMusic’s native Android audio engine.</Text> : localPlayback ? <Text style={stylesForScreen.sourceNote}>Live EQ is active for this imported local track. Preamp and peak protection are not part of local playback and stay disabled above.</Text> : <Text style={stylesForScreen.sourceNote}>No track is playing, so nothing is being processed right now. Your EQ settings are saved and will apply to the next supported track.</Text>}
       </View>
 
       <View style={stylesForScreen.featureCard}>
         <View style={stylesForScreen.cardHeader}>
           <View style={stylesForScreen.cardIcon}><Ionicons name="water-outline" size={21} color={colors.accent} /></View>
           <View style={{ flex: 1 }}><Text style={stylesForScreen.cardEyebrow}>Space & depth</Text><Text style={stylesForScreen.cardTitle}>Audio effects</Text></View>
-          <View style={stylesForScreen.activePill}><Text style={stylesForScreen.activePillText}>{reverbPreset.toUpperCase()}</Text></View>
+          <View style={stylesForScreen.activePill}><Text style={stylesForScreen.activePillText}>{effectsUnavailableForStream ? "UNAVAILABLE" : currentTrack ? reverbPreset.toUpperCase() : `SAVED · ${reverbPreset.toUpperCase()}`}</Text></View>
         </View>
         <Text style={stylesForScreen.sectionLabel}>Reverb preset</Text>
         <View style={[stylesForScreen.reverbGrid, effectsUnavailableForStream && { opacity: 0.4 }]} pointerEvents={effectsUnavailableForStream ? "none" : "auto"}>{REVERB_OPTIONS.map((option) => <Pressable key={option.value} onPress={() => setReverbPreset(option.value)} style={[stylesForScreen.reverbOption, reverbPreset === option.value && stylesForScreen.reverbActive]}><Text style={[stylesForScreen.reverbTitle, reverbPreset === option.value && stylesForScreen.reverbTitleActive]}>{option.label}</Text><Text style={stylesForScreen.reverbDetail}>{option.detail}</Text></Pressable>)}</View>
@@ -189,7 +193,7 @@ export default function AudioSettingsScreen() {
         </View>
         <View style={stylesForScreen.balanceLabels}><Text style={stylesForScreen.balanceLabel}>Left</Text><Text style={stylesForScreen.balanceLabel}>Center</Text><Text style={stylesForScreen.balanceLabel}>Right</Text></View>
         <Pressable disabled={effectsUnavailableForStream} style={[stylesForScreen.resetBalance, effectsUnavailableForStream && { opacity: 0.35 }]} onPress={() => setSpatialBalance(0)}><Text style={stylesForScreen.reset}>Reset balance</Text></Pressable>
-        <Text style={stylesForScreen.sourceNote}>{streamingPlayback && effectsUnavailableForStream ? "Reverb and stereo balance are not available on this streaming route." : streamingPlayback ? "Reverb and stereo balance are applied by the native Android DSP engine." : localPlayback ? "Reverb and stereo balance are applied live to this local track." : "These effects are saved and apply when a supported track is playing."}</Text>
+        <Text style={stylesForScreen.sourceNote}>{streamingPlayback && effectsUnavailableForStream ? "Reverb and stereo balance are not available on this streaming route, so these controls are disabled. Your saved preset is kept for supported playback." : streamingPlayback ? "Reverb and stereo balance are applied by the native Android DSP engine." : localPlayback ? "Reverb and stereo balance are applied live to this local track." : "No track is playing, so these effects are not audible right now. They are saved and apply to local playback and native Android streaming."}</Text>
       </View>
 
       <View style={stylesForScreen.featureCard}>
