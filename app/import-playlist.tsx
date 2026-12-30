@@ -8,6 +8,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import type { ThemePalette } from "../theme/colors";
 import { useTheme } from "../theme/useTheme";
 import { parsePlaylistExportDetailed, type ImportedPlaylistEntry } from "../services/playlistImport";
+import { fetchPlaylistLinkEntries, parsePlaylistLink } from "../services/playlistLink";
 import { getYouTubeMusicPlaylistTracks, searchYouTubeMusicTracks } from "../services/youtubeMusic";
 import type { MusicTrack } from "../types/music";
 import { useLibraryStore } from "../store/library";
@@ -83,9 +84,12 @@ export default function ImportPlaylistScreen() {
     }
   };
 
-  const previewMatches = async () => {
+  const previewMatches = async (providedEntries?: ImportedPlaylistEntry[]) => {
     let entries: ImportedPlaylistEntry[];
-    try {
+    if (providedEntries) {
+      entries = providedEntries.slice(0, 100);
+      if (providedEntries.length > 100) Alert.alert("Playlist truncated", `${providedEntries.length} tracks found; only the first 100 will be imported.`);
+    } else try {
       const parsed = parsePlaylistExportDetailed(rawText);
       entries = parsed.entries;
       if (parsed.truncated) {
@@ -131,7 +135,7 @@ export default function ImportPlaylistScreen() {
         }));
         results.forEach((result, batchIndex) => {
           if (result) found.push(result);
-          else missing.push(batch[batchIndex].title);
+          else missing.push(batch[batchIndex].artist ? `${batch[batchIndex].title} — ${batch[batchIndex].artist}` : batch[batchIndex].title);
         });
         setProgress(Math.min(entries.length, index + batch.length));
       }
@@ -157,10 +161,24 @@ export default function ImportPlaylistScreen() {
       return;
     }
 
-    const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
-    const isYouTubeMusic = host === "music.youtube.com" || host === "youtube.com" || host === "m.youtube.com";
-    const playlistId = parsed.searchParams.get("list");
-    if (isYouTubeMusic && playlistId) {
+    const link = parsePlaylistLink(value);
+    if (link && link.provider !== "youtube") {
+      setIsImportingLink(true);
+      try {
+        const { name, entries } = await fetchPlaylistLinkEntries(link);
+        if (!entries.length) {
+          Alert.alert("No tracks found", "This playlist may be private, unavailable, or its page didn't list tracks. Try making it public, or load an export file below.");
+          return;
+        }
+        if (name && playlistName.trim() === "Imported playlist") setPlaylistName(name.slice(0, 50));
+        await previewMatches(entries);
+      } catch (error) {
+        Alert.alert("Import failed", error instanceof Error ? error.message : "Couldn't read this playlist link. Please try again.");
+      } finally { setIsImportingLink(false); }
+      return;
+    }
+    const playlistId = link?.provider === "youtube" ? link.id : null;
+    if (playlistId) {
       if (savingRef.current) return;
       savingRef.current = true;
       setIsImportingLink(true);
@@ -187,15 +205,7 @@ export default function ImportPlaylistScreen() {
       return;
     }
 
-    if (/spotify\.com$/.test(host) || /music\.apple\.com$/.test(host)) {
-      Alert.alert(
-        "Account connection needed",
-        "LumaMusic can import Spotify and Apple Music playlist exports without connecting your account. Load a CSV, JSON, or text export below; public YouTube Music playlists can be imported directly."
-      );
-      return;
-    }
-
-    Alert.alert("Unsupported link", "Public YouTube Music playlist links import directly. For Spotify, Apple Music, or Tidal, load a playlist export file below.");
+    Alert.alert("Unsupported link", "Paste a public Spotify, Apple Music, or YouTube Music playlist link — or load a playlist export file below.");
   };
 
   const savePlaylist = () => {
@@ -229,7 +239,7 @@ export default function ImportPlaylistScreen() {
         <TextInput
           value={playlistUrl}
           onChangeText={setPlaylistUrl}
-          placeholder="https://music.youtube.com/playlist?list=..." accessibilityLabel="Playlist link"
+          placeholder="Spotify / Apple Music / YouTube Music playlist link" accessibilityLabel="Playlist link"
           placeholderTextColor={colors.subtle}
           style={styles.nameInput}
           autoCapitalize="none"
@@ -240,7 +250,7 @@ export default function ImportPlaylistScreen() {
           {isImportingLink ? <ActivityIndicator color={colors.accent} /> : <Ionicons name="link" size={17} color={colors.accent} />}
           <Text style={styles.primaryText}>{isImportingLink ? "Importing playlist…" : "Import playlist link"}</Text>
         </Pressable>
-        <Text style={styles.helper}>Public YouTube Music playlist links import directly. For Spotify, Apple Music, or Tidal, load a playlist export file below.</Text>
+        <Text style={styles.helper}>Public Spotify, Apple Music and YouTube Music playlist links work — no account connection. You preview matches (and anything not found) before saving.</Text>
         <View style={styles.sectionDivider}><Text style={styles.sectionDividerText}>Or import a playlist export</Text></View>
         <Text style={styles.label}>Playlist export</Text>
         <TextInput
@@ -273,7 +283,7 @@ export default function ImportPlaylistScreen() {
               </View>
             ))}
             {matches.length > 12 ? <Text style={styles.helper}>And {matches.length - 12} more matched tracks.</Text> : null}
-            {unmatched.length > 0 ? <Text style={styles.unmatched}>Not found: {unmatched.slice(0, 8).join(", ")}{unmatched.length > 8 ? "…" : ""}</Text> : null}
+            {unmatched.length > 0 ? <View><Text style={styles.unmatchedTitle}>Not found in catalogue ({unmatched.length})</Text>{unmatched.map((item, i) => <Text key={i} style={styles.unmatched}>• {item}</Text>)}</View> : null}
             <Pressable style={[styles.primaryButton, (matches.length === 0 || saved) && styles.disabledButton]} disabled={matches.length === 0 || saved} onPress={savePlaylist} accessibilityRole="button" accessibilityLabel={saved ? "Playlist created" : `Create playlist with ${matches.length} tracks`} accessibilityState={{ disabled: matches.length === 0 || saved }}>
               <Ionicons name={saved ? "checkmark-circle-outline" : "add-circle-outline"} size={17} color={colors.accent} />
               <Text style={styles.primaryText}>{saved ? "Playlist created" : `Create playlist with ${matches.length} tracks`}</Text>
@@ -314,6 +324,7 @@ function createStyles(colors: ThemePalette) { return StyleSheet.create({
   resultRow: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
   resultTrack: { color: colors.text, fontSize: 16 },
   resultArtist: { color: colors.muted, fontSize: 13, marginTop: 2 },
+  unmatchedTitle: { color: colors.text, fontSize: 15, fontWeight: "600", marginTop: 14, marginBottom: 4 },
   unmatched: { color: colors.muted, fontSize: 13, lineHeight: 18, marginTop: 12 },
   disclaimer: { color: colors.muted, fontSize: 13, lineHeight: 18, marginTop: 24, textAlign: "center" }
 }); }
