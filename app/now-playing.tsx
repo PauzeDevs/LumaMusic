@@ -447,10 +447,10 @@ export default function NowPlayingScreen() {
       </View>
       <View style={styles.bottomGlass}>
         {lyricsEnabled ? <Pressable onPress={() => router.navigate("/lyrics")} accessibilityRole="button" accessibilityLabel="Lyrics" style={({ pressed }) => [styles.bottomPillAction, pressed && styles.bottomPillActionPressed]}>
-          <Ionicons name="chatbubble-ellipses-outline" size={24} color="rgba(255,255,255,0.75)" />
+          <Ionicons name="text" size={24} color="rgba(255,255,255,0.75)" />
         </Pressable> : <View style={styles.bottomPillAction} />}
         <Pressable onPress={() => router.navigate("/audio-settings")} accessibilityRole="button" accessibilityLabel="Audio settings" style={({ pressed }) => [styles.bottomPillAction, pressed && styles.bottomPillActionPressed]}>
-          <Ionicons name="radio-outline" size={25} color="rgba(255,255,255,0.75)" />
+          <Ionicons name="options-outline" size={25} color="rgba(255,255,255,0.75)" />
         </Pressable>
         <Pressable onPress={() => router.navigate("/queue")} accessibilityRole="button" accessibilityLabel="Queue" style={({ pressed }) => [styles.bottomPillAction, pressed && styles.bottomPillActionPressed]}>
           <Ionicons name="list" size={24} color="rgba(255,255,255,0.75)" />
