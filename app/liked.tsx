@@ -1,7 +1,10 @@
 import { Ionicons } from "@react-native-vector-icons/ionicons/static";
 import { router } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { View, Text, Pressable, StyleSheet, FlatList } from "react-native";
+import { Alert, View, Text, Pressable, StyleSheet, FlatList } from "react-native";
+import { useMemo } from "react";
+import { BackButton } from "../components/BackButton";
+import { usePlayerStore } from "../store/player";
 import { TrackRow } from "../components/TrackRow";
 import { useLibraryStore } from "../store/library";
 import { useTheme } from "../theme/useTheme";
@@ -9,43 +12,54 @@ import { useAudioEngine } from "../providers/AudioPlayerProvider";
 
 export default function LikedSongsScreen() {
   const { colors } = useTheme();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const likedTracks = useLibraryStore((s) => s.likedTracks);
-  const { playTrack } = useAudioEngine();
+  const { playTrack, toggleShuffle } = useAudioEngine();
+  const isShuffled = usePlayerStore((s) => s.isShuffled);
+  const play = (shuffle = false) => {
+    if (!likedTracks.length) return;
+    if (shuffle && !isShuffled) toggleShuffle();
+    const first = shuffle ? likedTracks[Math.floor(Math.random() * likedTracks.length)] : likedTracks[0];
+    playTrack(first, likedTracks).catch((error: unknown) => Alert.alert("Couldn't start playback", error instanceof Error ? error.message : "Please try again."));
+  };
 
   return (
-    <SafeAreaView style={makeStyles(colors).safe} edges={["top"]}>
-      <Pressable onPress={() => router.back()} style={makeStyles(colors).back} accessibilityRole="button" accessibilityLabel="Go back">
-        <Ionicons name="chevron-back" size={24} color={colors.accent} />
-        <Text style={makeStyles(colors).backText}>Library</Text>
-      </Pressable>
-      <Text style={makeStyles(colors).title}>Liked Songs</Text>
-      <Text style={makeStyles(colors).subtitle}>{likedTracks.length} {likedTracks.length === 1 ? "song" : "songs"}</Text>
+    <SafeAreaView style={styles.safe} edges={["top"]}>
+      <BackButton label="Back" fallback="/(tabs)/library" />
+      <Text style={styles.title}>Liked Songs</Text>
+      <Text style={styles.subtitle}>{likedTracks.length} {likedTracks.length === 1 ? "song" : "songs"}</Text>
       {likedTracks.length ? (
-        <View style={makeStyles(colors).heroActions}>
-          <Pressable onPress={() => { void playTrack(likedTracks[0], likedTracks); }} style={makeStyles(colors).playButton} accessibilityRole="button" accessibilityLabel="Play liked songs">
-            <Ionicons name="play" size={20} color={colors.accent} /><Text style={makeStyles(colors).playButtonText}>Play</Text>
+        <View style={styles.heroActions}>
+          <Pressable onPress={() => play(false)} style={styles.playButton} accessibilityRole="button" accessibilityLabel="Play liked songs">
+            <Ionicons name="play" size={20} color={colors.accent} /><Text style={styles.playButtonText}>Play</Text>
           </Pressable>
-          <Pressable onPress={() => { void playTrack(likedTracks[Math.floor(Math.random() * likedTracks.length)], likedTracks); }} style={makeStyles(colors).playButton} accessibilityRole="button" accessibilityLabel="Shuffle liked songs">
-            <Ionicons name="shuffle" size={20} color={colors.accent} /><Text style={makeStyles(colors).playButtonText}>Shuffle</Text>
+          <Pressable onPress={() => play(true)} style={styles.playButton} accessibilityRole="button" accessibilityLabel="Shuffle liked songs">
+            <Ionicons name="shuffle" size={20} color={colors.accent} /><Text style={styles.playButtonText}>Shuffle</Text>
           </Pressable>
         </View>
       ) : null}
       {likedTracks.length ? (
         <FlatList
           data={likedTracks}
+          initialNumToRender={10}
+          maxToRenderPerBatch={10}
+          updateCellsBatchingPeriod={50}
+          windowSize={7}
+          removeClippedSubviews
+          showsVerticalScrollIndicator={false}
           keyExtractor={(item) => item.id}
-          contentContainerStyle={makeStyles(colors).list}
+          contentContainerStyle={styles.list}
           renderItem={({ item, index }) => (
             <TrackRow track={item} index={index} showIndex queue={likedTracks} />
           )}
         />
       ) : (
-        <View style={makeStyles(colors).empty}>
-          <View style={makeStyles(colors).heart}><Ionicons name="heart-outline" size={32} color={colors.accent} /></View>
-          <Text style={makeStyles(colors).emptyTitle}>Nothing liked yet</Text>
-          <Text style={makeStyles(colors).emptyText}>Tap the heart on any song and it’ll be waiting here.</Text>
-          <Pressable onPress={() => router.push("/(tabs)/search")} style={makeStyles(colors).discover}>
-            <Text style={makeStyles(colors).discoverText}>Discover music</Text>
+        <View style={styles.empty}>
+          <View style={styles.heart}><Ionicons name="heart-outline" size={32} color={colors.accent} /></View>
+          <Text style={styles.emptyTitle}>Nothing liked yet</Text>
+          <Text style={styles.emptyText}>Tap the heart on any song and it’ll be waiting here.</Text>
+          <Pressable onPress={() => router.navigate("/(tabs)/search")} style={styles.discover} accessibilityRole="button" accessibilityLabel="Discover music in Search">
+            <Text style={styles.discoverText}>Discover music</Text>
           </Pressable>
         </View>
       )}
@@ -62,7 +76,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>["colors"]) => StyleSheet
   heroActions: { flexDirection: "row", gap: 12, marginTop: 16, marginBottom: 8 },
   playButton: { flex: 1, height: 46, borderRadius: 12, backgroundColor: colors.surface, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7 },
   playButtonText: { color: colors.accent, fontSize: 17, fontWeight: "600" },
-  list: { paddingBottom: 32 },
+  list: { paddingBottom: 110 },
   empty: { flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 28, paddingBottom: 70 },
   heart: { alignItems: "center", justifyContent: "center", marginBottom: 16 },
   emptyTitle: { color: colors.text, fontSize: 20, fontWeight: "600" },

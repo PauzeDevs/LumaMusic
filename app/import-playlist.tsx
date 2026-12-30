@@ -2,7 +2,7 @@ import { Ionicons } from "@react-native-vector-icons/ionicons/static";
 import { router } from "expo-router";
 import * as DocumentPicker from "expo-document-picker";
 import * as FileSystem from "expo-file-system/legacy";
-import { useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import type { ThemePalette } from "../theme/colors";
@@ -11,6 +11,7 @@ import { parsePlaylistExport, type ImportedPlaylistEntry } from "../services/pla
 import { getYouTubeMusicPlaylistTracks, searchYouTubeMusicTracks } from "../services/youtubeMusic";
 import type { MusicTrack } from "../types/music";
 import { useLibraryStore } from "../store/library";
+import { BackButton } from "../components/BackButton";
 
 type Match = { entry: ImportedPlaylistEntry; track: MusicTrack };
 
@@ -32,7 +33,7 @@ function similarity(left: string, right: string): number {
 
 export default function ImportPlaylistScreen() {
   const { colors, blurTint } = useTheme();
-  const styles = createStyles(colors);
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const [playlistName, setPlaylistName] = useState("Imported playlist");
   const [rawText, setRawText] = useState("");
   const [playlistUrl, setPlaylistUrl] = useState("");
@@ -42,8 +43,11 @@ export default function ImportPlaylistScreen() {
   const [matches, setMatches] = useState<Match[]>([]);
   const [unmatched, setUnmatched] = useState<string[]>([]);
   const [previewed, setPreviewed] = useState(false);
-  const createPlaylist = useLibraryStore((state) => state.createPlaylist);
-  const addTracksToPlaylist = useLibraryStore((state) => state.addTracksToPlaylist);
+  const createPlaylistWithTracks = useLibraryStore((state) => state.createPlaylistWithTracks);
+  // Guards against double-taps creating duplicate playlists while async
+  // state updates are still in flight.
+  const savingRef = useRef(false);
+  const [saved, setSaved] = useState(false);
 
   const importExportFile = async () => {
     try {
@@ -66,6 +70,7 @@ export default function ImportPlaylistScreen() {
       }
       setRawText(contents);
       setPreviewed(false);
+      setSaved(false);
       if (playlistName.trim() === "Imported playlist") {
         const suggestedName = asset.name.replace(/\.[^.]+$/, "").trim().slice(0, 50);
         if (suggestedName) setPlaylistName(suggestedName);
@@ -88,7 +93,9 @@ export default function ImportPlaylistScreen() {
       Alert.alert("No tracks found", "Paste a CSV, TSV, JSON, M3U, PLS, or a track list with one song per line. Use the format Song Title - Artist.");
       return;
     }
+    if (isMatching) return;
     setIsMatching(true);
+    setSaved(false);
     setMatches([]);
     setUnmatched([]);
     setPreviewed(false);
@@ -122,7 +129,8 @@ export default function ImportPlaylistScreen() {
         });
         setProgress(Math.min(entries.length, index + batch.length));
       }
-      setMatches(found);
+      const seenIds = new Set<string>();
+      setMatches(found.filter((match) => !seenIds.has(match.track.id) && Boolean(seenIds.add(match.track.id))));
       setUnmatched(missing);
       setPreviewed(true);
     } catch (error) {
@@ -147,6 +155,8 @@ export default function ImportPlaylistScreen() {
     const isYouTubeMusic = host === "music.youtube.com" || host === "youtube.com" || host === "m.youtube.com";
     const playlistId = parsed.searchParams.get("list");
     if (isYouTubeMusic && playlistId) {
+      if (savingRef.current) return;
+      savingRef.current = true;
       setIsImportingLink(true);
       try {
         const tracks = await getYouTubeMusicPlaylistTracks(playlistId);
@@ -157,20 +167,15 @@ export default function ImportPlaylistScreen() {
         const name = playlistName.trim() && playlistName.trim() !== "Imported playlist"
           ? playlistName.trim()
           : "YouTube Music playlist";
-        createPlaylist(name);
-        const created = useLibraryStore.getState().playlists[0];
-        if (!created) {
-          Alert.alert("Couldn't create playlist", "Please try again.");
-          return;
-        }
-        addTracksToPlaylist(created.id, tracks);
+        const createdId = createPlaylistWithTracks(name, tracks);
         Alert.alert("Playlist imported", `${tracks.length} tracks added to your LumaMusic library.`, [
-          { text: "Open playlist", onPress: () => router.replace({ pathname: "/playlist/[id]", params: { id: created.id, title: created.name } }) },
+          { text: "Open playlist", onPress: () => router.replace({ pathname: "/playlist/[id]", params: { id: createdId, title: name } }) },
           { text: "Done", style: "cancel" }
         ]);
       } catch (error) {
         Alert.alert("Import failed", error instanceof Error ? error.message : "Couldn't read this playlist. Please try again.");
       } finally {
+        savingRef.current = false;
         setIsImportingLink(false);
       }
       return;
@@ -188,22 +193,18 @@ export default function ImportPlaylistScreen() {
   };
 
   const savePlaylist = () => {
-    if (matches.length === 0) return;
+    if (matches.length === 0 || saved || savingRef.current) return;
+    savingRef.current = true;
+    setSaved(true);
     const name = playlistName.trim() || "Imported playlist";
-    createPlaylist(name);
-    const created = useLibraryStore.getState().playlists[0];
-    if (!created) {
-      Alert.alert("Couldn't create playlist", "Please try again.");
-      return;
-    }
-    addTracksToPlaylist(created.id, matches.map((match) => match.track));
-    router.replace({ pathname: "/playlist/[id]", params: { id: created.id, title: created.name } });
+    const createdId = createPlaylistWithTracks(name, matches.map((match) => match.track));
+    router.replace({ pathname: "/playlist/[id]", params: { id: createdId, title: name } });
   };
 
   return (
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
       <View style={styles.header}>
-        <Pressable onPress={() => router.back()} style={styles.back} accessibilityRole="button" accessibilityLabel="Go back"><Ionicons name="chevron-back" size={24} color={colors.accent} /><Text style={styles.backText}>Library</Text></Pressable>
+        <BackButton label="Back" fallback="/(tabs)/library" />
         <Text style={styles.title}>Import Playlist</Text>
       </View>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
@@ -211,18 +212,18 @@ export default function ImportPlaylistScreen() {
           <Ionicons name="swap-horizontal" size={24} color={colors.accent} />
           <Text style={styles.introTitle}>Bring your playlists over.</Text>
           <Text style={styles.introCopy}>Paste a CSV export or a plain track list. LumaMusic searches its catalogue and builds a local playlist from the tracks it can match.</Text>
-          <Pressable style={styles.helpLink} onPress={() => void Linking.openURL("https://www.tunemymusic.com/")}>
+          <Pressable style={styles.helpLink} onPress={() => void Linking.openURL("https://www.tunemymusic.com/")} accessibilityRole="link" accessibilityLabel="Open TuneMyMusic to export a playlist">
             <Text style={styles.helpText}>Open TuneMyMusic to export a playlist</Text>
             <Ionicons name="open-outline" size={14} color={colors.accent} />
           </Pressable>
         </View>
         <Text style={styles.label}>Playlist name</Text>
-        <TextInput value={playlistName} onChangeText={setPlaylistName} placeholder="Imported playlist" placeholderTextColor={colors.subtle} style={styles.nameInput} maxLength={50} />
+        <TextInput value={playlistName} onChangeText={setPlaylistName} placeholder="Imported playlist" accessibilityLabel="Playlist name" placeholderTextColor={colors.subtle} style={styles.nameInput} maxLength={50} />
         <Text style={styles.label}>Paste a playlist link</Text>
         <TextInput
           value={playlistUrl}
           onChangeText={setPlaylistUrl}
-          placeholder="https://music.youtube.com/playlist?list=..."
+          placeholder="https://music.youtube.com/playlist?list=..." accessibilityLabel="Playlist link"
           placeholderTextColor={colors.subtle}
           style={styles.nameInput}
           autoCapitalize="none"
@@ -238,10 +239,10 @@ export default function ImportPlaylistScreen() {
         <Text style={styles.label}>Playlist export</Text>
         <TextInput
           value={rawText}
-          onChangeText={(value) => { setRawText(value); setPreviewed(false); }}
+          onChangeText={(value) => { setRawText(value); setPreviewed(false); setSaved(false); }}
           multiline
           textAlignVertical="top"
-          placeholder={'Paste CSV contents or one track per line:\nSong Title - Artist\nAnother Song - Another Artist'}
+          accessibilityLabel="Playlist export contents" placeholder={'Paste CSV contents or one track per line:\nSong Title - Artist\nAnother Song - Another Artist'}
           placeholderTextColor={colors.subtle}
           style={styles.textInput}
           autoCapitalize="sentences"
@@ -267,9 +268,9 @@ export default function ImportPlaylistScreen() {
             ))}
             {matches.length > 12 ? <Text style={styles.helper}>And {matches.length - 12} more matched tracks.</Text> : null}
             {unmatched.length > 0 ? <Text style={styles.unmatched}>Not found: {unmatched.slice(0, 8).join(", ")}{unmatched.length > 8 ? "…" : ""}</Text> : null}
-            <Pressable style={[styles.primaryButton, matches.length === 0 && styles.disabledButton]} disabled={matches.length === 0} onPress={savePlaylist}>
-              <Ionicons name="add-circle-outline" size={17} color={colors.accent} />
-              <Text style={styles.primaryText}>Create playlist with {matches.length} tracks</Text>
+            <Pressable style={[styles.primaryButton, (matches.length === 0 || saved) && styles.disabledButton]} disabled={matches.length === 0 || saved} onPress={savePlaylist} accessibilityRole="button" accessibilityLabel={saved ? "Playlist created" : `Create playlist with ${matches.length} tracks`} accessibilityState={{ disabled: matches.length === 0 || saved }}>
+              <Ionicons name={saved ? "checkmark-circle-outline" : "add-circle-outline"} size={17} color={colors.accent} />
+              <Text style={styles.primaryText}>{saved ? "Playlist created" : `Create playlist with ${matches.length} tracks`}</Text>
             </Pressable>
           </View>
         ) : null}
@@ -285,7 +286,7 @@ function createStyles(colors: ThemePalette) { return StyleSheet.create({
   back: { flexDirection: "row", alignItems: "center", gap: 2, alignSelf: "flex-start", paddingBottom: 6 },
   backText: { color: colors.accent, fontSize: 17 },
   title: { color: colors.text, fontSize: 34, lineHeight: 41, fontWeight: "700", letterSpacing: -0.5 },
-  content: { paddingHorizontal: 20, paddingBottom: 36 },
+  content: { paddingHorizontal: 20, paddingBottom: 110 },
   introCard: { padding: 16, borderRadius: 16, backgroundColor: colors.surface, gap: 8, marginBottom: 8 },
   introTitle: { color: colors.text, fontSize: 20, fontWeight: "600" },
   introCopy: { color: colors.muted, fontSize: 15, lineHeight: 20 },

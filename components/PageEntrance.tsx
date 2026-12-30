@@ -5,8 +5,9 @@ import { usePreferencesStore } from "../store/preferences";
 type Props = PropsWithChildren<{ style?: StyleProp<ViewStyle> }>;
 
 export function PageEntrance({ children, style }: Props) {
-  const progress = useRef(new Animated.Value(0)).current;
   const motionStyle = usePreferencesStore((state) => state.motionStyle);
+  // Start visible when motion is off so the first frame is not blank.
+  const progress = useRef(new Animated.Value(usePreferencesStore.getState().motionStyle === "off" ? 1 : 0)).current;
 
   useEffect(() => {
     progress.stopAnimation();

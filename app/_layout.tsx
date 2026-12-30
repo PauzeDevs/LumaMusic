@@ -3,6 +3,7 @@ import { Stack } from "expo-router";
 import { View } from "react-native";
 import { useEffect } from "react";
 import { DotPattern } from "../components/DotPattern";
+import { MiniPlayer } from "../components/MiniPlayer";
 import { StatusBar } from "expo-status-bar";
 import { AudioPlayerProvider } from "../providers/AudioPlayerProvider";
 import PoTokenWebViewHost from "../components/PoTokenWebViewHost";
@@ -35,7 +36,11 @@ function ThemedNavigator() {
       <Stack.Screen name="artist/[id]" options={{ animation: screenAnimation("slide_from_right"), animationDuration: transitionDuration }} />
       <Stack.Screen name="release/[id]" options={{ animation: screenAnimation("slide_from_right"), animationDuration: transitionDuration }} />
       <Stack.Screen name="playlist/[id]" options={{ animation: screenAnimation("slide_from_right"), animationDuration: transitionDuration }} />
+      <Stack.Screen name="liked" options={{ presentation: "card", animation: screenAnimation("slide_from_right"), animationDuration: transitionDuration }} />
+      <Stack.Screen name="import-playlist" options={{ presentation: "card", animation: screenAnimation("slide_from_right"), animationDuration: transitionDuration }} />
+      <Stack.Screen name="audio-settings" options={{ presentation: "card", animation: screenAnimation("slide_from_right"), animationDuration: transitionDuration }} />
     </Stack>
+    <MiniPlayer />
   </View></GlassBlurTarget>;
 }
 export default function RootLayout() {

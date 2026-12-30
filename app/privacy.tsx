@@ -1,14 +1,16 @@
 import { Ionicons } from "@react-native-vector-icons/ionicons/static";
+import { BackButton } from "../components/BackButton";
 import { router } from "expo-router";
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useLibraryStore } from "../store/library";
 import { useListeningStatsStore } from "../store/listeningStats";
 import { useTheme } from "../theme/useTheme";
+import { useMemo } from "react";
 
 export default function PrivacyScreen() {
   const { colors } = useTheme();
-  const styles = makeStyles(colors);
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const likedCount = useLibraryStore((state) => state.likedTracks.length);
   const historyCount = useLibraryStore((state) => state.recentTracks.length);
   const localCount = useLibraryStore((state) => state.localTracks.length);
@@ -29,10 +31,7 @@ export default function PrivacyScreen() {
   return (
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
       <View style={styles.header}>
-        <Pressable onPress={() => router.back()} style={styles.back} accessibilityRole="button" accessibilityLabel="Go back">
-          <Ionicons name="chevron-back" size={24} color={colors.accent} />
-          <Text style={styles.backText}>Profile</Text>
-        </Pressable>
+        <BackButton label="Back" fallback="/(tabs)/profile" />
         <Text style={styles.title}>Privacy</Text>
       </View>
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
@@ -53,7 +52,7 @@ export default function PrivacyScreen() {
         </View>
 
         <Text style={styles.sectionTitle}>Data Management</Text>
-        <Pressable onPress={confirmClearLibrary} style={styles.dangerRow}>
+        <Pressable onPress={confirmClearLibrary} style={styles.dangerRow} accessibilityRole="button" accessibilityLabel="Clear local data">
           <View style={styles.dangerIcon}><Ionicons name="trash-outline" size={19} color={colors.danger ?? "#E05A67"} /></View>
           <View style={{ flex: 1 }}>
             <Text style={styles.dangerTitle}>Clear local data</Text>
@@ -68,11 +67,12 @@ export default function PrivacyScreen() {
 }
 
 function DataRow({ icon, title, count, colors, last = false }: { icon: string; title: string; count: number; colors: ReturnType<typeof useTheme>["colors"]; last?: boolean }) {
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   return (
-    <View style={[makeStyles(colors).dataRow, last && makeStyles(colors).last]}>
+    <View style={[styles.dataRow, last && styles.last]}>
       <Ionicons name={icon as never} size={18} color={colors.muted} />
-      <Text style={makeStyles(colors).dataTitle}>{title}</Text>
-      <Text style={makeStyles(colors).count}>{count}</Text>
+      <Text style={styles.dataTitle}>{title}</Text>
+      <Text style={styles.count}>{count}</Text>
     </View>
   );
 }
@@ -84,7 +84,7 @@ function makeStyles(c: ReturnType<typeof useTheme>["colors"]) {
     back: { flexDirection: "row", alignItems: "center", gap: 2, alignSelf: "flex-start", paddingBottom: 6 },
     backText: { color: c.accent, fontSize: 17 },
     title: { color: c.text, fontSize: 34, lineHeight: 41, fontWeight: "700", letterSpacing: -0.5 },
-    content: { paddingHorizontal: 20, paddingTop: 18, paddingBottom: 36 },
+    content: { paddingHorizontal: 20, paddingTop: 18, paddingBottom: 110 },
     heroIcon: { alignItems: "flex-start", justifyContent: "center", marginBottom: 14 },
     heroTitle: { color: c.text, fontSize: 22, lineHeight: 28, fontWeight: "700", letterSpacing: -0.3 },
     copy: { color: c.muted, fontSize: 15, lineHeight: 20, marginTop: 6, marginBottom: 24 },
