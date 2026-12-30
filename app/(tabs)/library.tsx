@@ -1,6 +1,6 @@
 import { Ionicons } from "@react-native-vector-icons/ionicons/static";
 import { Alert, Animated, FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View, RefreshControl, ScrollView } from "react-native";
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import * as DocumentPicker from "expo-document-picker";
 import * as FileSystem from "expo-file-system/legacy";
@@ -8,6 +8,7 @@ import { useQuery } from "@tanstack/react-query";
 import { router } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { PlaylistStack } from "../../components/PlaylistStack";
+import { pushOnce } from "../../components/navigation";
 import { SectionHeading } from "../../components/SectionHeading";
 import { ScreenHeader } from "../../components/ScreenHeader";
 import { TrackRow } from "../../components/TrackRow";
@@ -22,7 +23,6 @@ import { safeFileExtension } from "../../services/localStorage";
 export default function LibraryScreen() {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
-  const { refreshing, onRefresh, assistantVisible } = useSiriRefresh();
   const scrollY = useRef(new Animated.Value(0)).current;
   const likedTracks = useLibraryStore((s) => s.likedTracks);
   const recentTracks = useLibraryStore((s) => s.recentTracks);
@@ -102,24 +102,25 @@ export default function LibraryScreen() {
       Alert.alert("Import failed", error instanceof Error ? error.message : "Could not import those audio files.");
     }
   };
-  const { data: playlists = [], isLoading: playlistsLoading, error: playlistsError } = useQuery({
+  const { data: playlists = [], isLoading: playlistsLoading, error: playlistsError, refetch: refetchPlaylists } = useQuery({
     queryKey: ["youtubeMusic", "library-discovery-playlists", 6],
     queryFn: () => getFeaturedPlaylists(6)
   });
+  const refreshLibrary = useCallback(async () => { await refetchPlaylists(); }, [refetchPlaylists]);
+  const { refreshing, onRefresh, assistantVisible } = useSiriRefresh(refreshLibrary);
   type LibraryItem = { kind: "content"; id: string; content: ReactNode } | { kind: "track"; id: string; track: (typeof likedTracks)[number]; index: number; queue: typeof likedTracks };
   const listItems = useMemo<LibraryItem[]>(() => {
     const items: LibraryItem[] = [];
     const categories = [
-      { icon: "list", label: "Playlists", count: localPlaylists.length, onPress: () => setCreateVisible(true) },
-      { icon: "heart", label: "Liked Songs", count: likedTracks.length, onPress: () => router.push("/liked") },
-      { icon: "download-outline", label: "Local Music", count: localTracks.length, onPress: () => void importLocalAudio() },
-      { icon: "time-outline", label: "Recently Played", count: recentTracks.length, onPress: undefined },
-      { icon: "swap-horizontal", label: "Import Playlist", count: undefined, onPress: () => router.push("/import-playlist") },
-      { icon: "folder-outline", label: "Manage Storage", count: undefined, onPress: () => router.push("/storage") }
+      { icon: "add-circle-outline", label: "New Playlist", count: localPlaylists.length, onPress: () => setCreateVisible(true) },
+      { icon: "heart", label: "Liked Songs", count: likedTracks.length, onPress: () => router.navigate("/liked") },
+      { icon: "download-outline", label: "Import Local Music", count: localTracks.length, onPress: () => void importLocalAudio() },
+      { icon: "swap-horizontal", label: "Import Playlist", count: undefined, onPress: () => router.navigate("/import-playlist") },
+      { icon: "folder-outline", label: "Manage Storage", count: undefined, onPress: () => router.navigate("/storage") }
     ] as const;
     items.push({ kind: "content", id: "categories", content: <View style={styles.categories}>
       {categories.map((category, index) => (
-        <Pressable key={category.label} onPress={category.onPress} disabled={!category.onPress} style={[styles.categoryRow, index === categories.length - 1 && styles.categoryLast]} accessibilityRole="button" accessibilityLabel={category.label}>
+        <Pressable key={category.label} onPress={category.onPress} style={[styles.categoryRow, index === categories.length - 1 && styles.categoryLast]} accessibilityRole="button" accessibilityLabel={category.count !== undefined ? `${category.label}, ${category.count}` : category.label}>
           <Ionicons name={category.icon as never} size={24} color={colors.accent} style={styles.categoryIcon} />
           <Text style={styles.categoryLabel}>{category.label}</Text>
           {category.count !== undefined ? <Text style={styles.categoryCount}>{category.count}</Text> : null}
@@ -131,8 +132,8 @@ export default function LibraryScreen() {
       items.push({ kind: "content", id: "local-heading", content: <View style={styles.section}><SectionHeading title="Local audio" action="Add files" onPress={() => void importLocalAudio()} /></View> });
       localTracks.forEach((track, index) => items.push({ kind: "track", id: "local:" + track.id, track, index, queue: localTracks as typeof likedTracks }));
     }
-    items.push({ kind: "content", id: "playlists", content: <View style={styles.section}><SectionHeading title="Your playlists" action="Create" onPress={() => setCreateVisible(true)} /><PlaylistStack items={localPlaylists.map((playlist) => ({ id: playlist.id, title: playlist.name, subtitle: playlist.tracks.length + " tracks · On this device", artwork: playlist.tracks[0]?.artwork, onPress: () => router.push({ pathname: "/playlist/[id]", params: { id: playlist.id, title: playlist.name } }) }))} emptyText="Build your own collections. They stay on this device." /></View> });
-    items.push({ kind: "content", id: "discovery", content: <View style={styles.section}><SectionHeading title="Discover playlists" action="Search" onPress={() => router.push("/(tabs)/search")} />{playlistsLoading ? <Text style={styles.note}>Finding playlists…</Text> : null}{playlistsError ? <Text style={styles.note}>Could not load playlists right now.</Text> : null}{!playlistsLoading && !playlistsError && playlists.length === 0 ? <Text style={styles.note}>No public playlists are available right now.</Text> : null}<PlaylistStack items={playlists.map((playlist) => ({ id: playlist.id, title: playlist.title, subtitle: playlist.subtitle, artwork: playlist.artwork, onPress: () => playlist.sourcePlaylistId ? router.push({ pathname: "/playlist/[id]", params: { id: playlist.sourcePlaylistId, title: playlist.title, artwork: playlist.artwork } }) : undefined }))} emptyText="No public playlists are available right now." /></View> });
+    items.push({ kind: "content", id: "playlists", content: <View style={styles.section}><SectionHeading title="Your playlists" action="Create" onPress={() => setCreateVisible(true)} /><PlaylistStack items={localPlaylists.map((playlist) => ({ id: playlist.id, title: playlist.name, subtitle: playlist.tracks.length + " tracks · On this device", artwork: playlist.tracks[0]?.artwork, onPress: () => pushOnce({ pathname: "/playlist/[id]", params: { id: playlist.id, title: playlist.name } }) }))} emptyText="Build your own collections. They stay on this device." /></View> });
+    items.push({ kind: "content", id: "discovery", content: <View style={styles.section}><SectionHeading title="Discover playlists" action="Search" onPress={() => router.navigate("/(tabs)/search")} />{playlistsLoading ? <Text style={styles.note}>Finding playlists…</Text> : null}{playlistsError ? <Text style={styles.note}>Could not load playlists right now.</Text> : null}{!playlistsLoading && !playlistsError && playlists.length === 0 ? <Text style={styles.note}>No public playlists are available right now.</Text> : null}<PlaylistStack items={playlists.map((playlist) => ({ id: playlist.id, title: playlist.title, subtitle: playlist.subtitle, artwork: playlist.artwork, onPress: () => playlist.sourcePlaylistId ? pushOnce({ pathname: "/playlist/[id]", params: { id: playlist.sourcePlaylistId, title: playlist.title, artwork: playlist.artwork } }) : undefined }))} emptyText="No public playlists are available right now." /></View> });
     items.push({ kind: "content", id: "liked-heading", content: <View style={styles.section}><SectionHeading title="Liked songs" /></View> });
     likedTracks.forEach((track, index) => items.push({ kind: "track", id: "liked:" + track.id, track, index, queue: likedTracks }));
     items.push({ kind: "content", id: "recent-heading", content: <View style={styles.section}><SectionHeading title="Recently played" /></View> });
@@ -153,7 +154,7 @@ export default function LibraryScreen() {
         initialNumToRender={8} maxToRenderPerBatch={8} updateCellsBatchingPeriod={50} windowSize={7} removeClippedSubviews
         ListHeaderComponent={<>
           <ScrollReveal scrollY={scrollY}><ScreenHeader title="Library" horizontalPadding={0} trailing={
-            <View style={styles.topActions}><Pressable style={styles.importButton} onPress={() => router.push("/import-playlist")} accessibilityRole="button" accessibilityLabel="Import playlist"><Ionicons name="swap-horizontal" size={15} color={colors.accent} /><Text style={styles.importText}>Import</Text></Pressable><Pressable style={styles.add} onPress={() => setCreateVisible(true)} accessibilityRole="button" accessibilityLabel="New playlist"><Ionicons name="add" size={24} color={colors.accent} /></Pressable></View>
+            <View style={styles.topActions}><Pressable style={styles.importButton} onPress={() => router.navigate("/import-playlist")} accessibilityRole="button" accessibilityLabel="Import playlist"><Ionicons name="swap-horizontal" size={15} color={colors.accent} /><Text style={styles.importText}>Import</Text></Pressable><Pressable style={styles.add} onPress={() => setCreateVisible(true)} accessibilityRole="button" accessibilityLabel="New playlist"><Ionicons name="add" size={24} color={colors.accent} /></Pressable></View>
           } /></ScrollReveal>
         </>}
         renderItem={({ item }) => item.kind === "content" ? <>{item.content}</> : <TrackRow track={item.track} index={item.index} showIndex queue={item.queue} />}
@@ -161,14 +162,15 @@ export default function LibraryScreen() {
       />
       <Modal visible={createVisible} transparent animationType="fade" onRequestClose={() => setCreateVisible(false)}>
         <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => { setCreateVisible(false); setPlaylistName(""); }} accessibilityRole="button" accessibilityLabel="Close new playlist" />
+          <View style={styles.modalCard} accessibilityViewIsModal accessibilityLabel="New playlist">
             <Text style={styles.modalEyebrow}>YOUR COLLECTION</Text>
             <Text style={styles.modalTitle}>New playlist</Text>
-            <TextInput value={playlistName} onChangeText={setPlaylistName} placeholder="Give it a name" placeholderTextColor={colors.subtle} style={styles.modalInput} maxLength={40} autoFocus />
+            <TextInput value={playlistName} onChangeText={setPlaylistName} placeholder="Give it a name" placeholderTextColor={colors.subtle} style={styles.modalInput} maxLength={40} autoFocus accessibilityLabel="Playlist name" returnKeyType="done" />
             <Text style={styles.modalHint}>Your playlist is stored locally on this device.</Text>
             <View style={styles.modalActions}>
-              <Pressable onPress={() => { setCreateVisible(false); setPlaylistName(""); }} style={styles.modalCancel}><Text style={styles.modalCancelText}>Cancel</Text></Pressable>
-              <Pressable onPress={() => { const name = playlistName.trim(); if (!name) return; createPlaylist(name); setPlaylistName(""); setCreateVisible(false); }} style={styles.modalCreate}><Text style={styles.modalCreateText}>Create playlist</Text></Pressable>
+              <Pressable onPress={() => { setCreateVisible(false); setPlaylistName(""); }} style={styles.modalCancel} accessibilityRole="button" accessibilityLabel="Cancel"><Text style={styles.modalCancelText}>Cancel</Text></Pressable>
+              <Pressable disabled={!playlistName.trim()} accessibilityState={{ disabled: !playlistName.trim() }} onPress={() => { const name = playlistName.trim(); if (!name) return; createPlaylist(name); setPlaylistName(""); setCreateVisible(false); }} style={[styles.modalCreate, !playlistName.trim() && { opacity: 0.45 }]} accessibilityRole="button" accessibilityLabel="Create playlist"><Text style={styles.modalCreateText}>Create playlist</Text></Pressable>
             </View>
           </View>
         </View>
@@ -180,7 +182,7 @@ export default function LibraryScreen() {
 
 function createStyles(colors: ThemePalette) { return StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
-  content: { paddingHorizontal: 20, paddingBottom: 30 },
+  content: { paddingHorizontal: 20, paddingBottom: 120 },
   top: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 12, marginBottom: 22 },
   eyebrow: { color: colors.accent, fontSize: 9, fontWeight: "800", letterSpacing: 1.8 },
   title: { color: colors.text, fontSize: 32, fontWeight: "800", letterSpacing: -1, marginTop: 6 },
@@ -213,7 +215,7 @@ function createStyles(colors: ThemePalette) { return StyleSheet.create({
   modalCancel: { paddingHorizontal: 14, paddingVertical: 11 },
   modalCancelText: { color: colors.muted, fontSize: 11, fontWeight: "700" },
   modalCreate: { paddingHorizontal: 15, paddingVertical: 11, borderRadius: 12, backgroundColor: colors.accent },
-  modalCreateText: { color: "#17111F", fontSize: 11, fontWeight: "800" },
+  modalCreateText: { color: colors.onAccent, fontSize: 11, fontWeight: "800" },
   section: { marginBottom: 28 },
   note: { color: colors.muted, fontSize: 13, lineHeight: 18 }
 }); }

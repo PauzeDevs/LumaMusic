@@ -1,13 +1,15 @@
 import { Ionicons } from "@react-native-vector-icons/ionicons/static";
 import { PageEntrance } from "../../components/PageEntrance";
 import { router, useLocalSearchParams } from "expo-router";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import * as DocumentPicker from "expo-document-picker";
 import * as FileSystem from "expo-file-system/legacy";
 import { useQuery } from "@tanstack/react-query";
 import { Alert, FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { TrackRow } from "../../components/TrackRow";
+import { BackButton } from "../../components/BackButton";
+import { goBackOr } from "../../components/navigation";
 import { PlaylistRecommendations } from "../../components/PlaylistRecommendations";
 import { Artwork } from "../../components/Artwork";
 import { getYouTubeMusicPlaylistTracks } from "../../services/youtubeMusic";
@@ -20,6 +22,7 @@ import { resolveManagedUri, safeFileExtension, toRelativeManagedPath } from "../
 
 export default function PlaylistScreen() {
   const { colors } = useTheme();
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const params = useLocalSearchParams<{ id: string; title?: string; artwork?: string }>();
   const id = String(params.id ?? "");
   const localPlaylist = useLibraryStore((state) => state.playlists.find((playlist) => playlist.id === id));
@@ -30,6 +33,9 @@ export default function PlaylistScreen() {
   const [draftName, setDraftName] = useState("");
   const [draftDescription, setDraftDescription] = useState("");
   const [draftCoverUri, setDraftCoverUri] = useState("");
+  // A newly picked cover is only remembered here and copied into managed
+  // storage on Save (to a unique relative path), so cancelling the edit
+  // neither overwrites the saved cover nor orphans a copied file.
   const [pendingCover, setPendingCover] = useState<{ sourceUri: string; name: string } | null>(null);
   const { playTrack, toggleShuffle } = useAudioEngine();
   const isShuffled = usePlayerStore((state) => state.isShuffled);
@@ -65,8 +71,14 @@ export default function PlaylistScreen() {
     startPlayback(tracks, tracks[Math.floor(Math.random() * tracks.length)]);
   };
 
+  const savedCopy = useLibraryStore((state) => state.playlists.find((playlist) =>
+    playlist.name === remoteTitle &&
+    playlist.tracks.length === remoteTracks.length &&
+    remoteTracks.length > 0 &&
+    playlist.tracks.every((track, index) => track.id === remoteTracks[index]?.id)
+  ));
   const saveToLibrary = () => {
-    if (localPlaylist || remoteTracks.length === 0) return;
+    if (localPlaylist || remoteTracks.length === 0 || savedCopy) return;
     createPlaylistWithTracks(remoteTitle, remoteTracks, remoteArtwork || undefined);
     Alert.alert("Saved to Library", `"${remoteTitle}" is now in your playlists.`);
   };
@@ -98,6 +110,12 @@ export default function PlaylistScreen() {
     } catch (error) {
       Alert.alert("Couldn't add cover", error instanceof Error ? error.message : "Please try another image.");
     }
+  };
+
+  const cancelEdit = () => {
+    // Nothing was copied yet, so cancelling just forgets the pick.
+    setPendingCover(null);
+    setRenameVisible(false);
   };
 
   const deleteManagedCover = async (coverUri: string | undefined) => {
@@ -147,7 +165,7 @@ export default function PlaylistScreen() {
         const cover = localPlaylist.coverUri;
         deletePlaylist(localPlaylist.id);
         void deleteManagedCover(cover);
-        router.back();
+        goBackOr("/(tabs)/library");
       } }
     ]);
   };
@@ -163,80 +181,88 @@ export default function PlaylistScreen() {
   const loading = remotePlaylist && remoteTracksQuery.isLoading;
   const failed = remotePlaylist && remoteTracksQuery.isError;
 
-  const emptyContent = localPlaylist ? (
-    <View style={makeStyles(colors).empty}>
+  const filtering = filter.trim().length > 0;
+  const emptyContent = filtering && tracks.length > 0 ? (
+    <View style={styles.empty}>
+      <Ionicons name="search-outline" size={30} color={colors.subtle} />
+      <Text style={styles.emptyTitle}>No matches in this playlist</Text>
+      <Text style={styles.emptyCopy}>Nothing here matches “{filter.trim()}”.</Text>
+      <Pressable style={styles.secondaryButton} onPress={() => setFilter("")} accessibilityRole="button" accessibilityLabel="Clear playlist search"><Text style={styles.secondaryText}>Clear search</Text></Pressable>
+    </View>
+  ) : localPlaylist ? (
+    <View style={styles.empty}>
       <Ionicons name="add-circle-outline" size={30} color={colors.subtle} />
-      <Text style={makeStyles(colors).emptyTitle}>Your playlist is empty</Text>
-      <Text style={makeStyles(colors).emptyCopy}>Search for tracks, then tap the add icon beside a song to save it here.</Text>
-      <Pressable style={makeStyles(colors).secondaryButton} onPress={() => router.push("/(tabs)/search")}><Text style={makeStyles(colors).secondaryText}>Find tracks</Text></Pressable>
+      <Text style={styles.emptyTitle}>Your playlist is empty</Text>
+      <Text style={styles.emptyCopy}>Search for tracks, then tap the add icon beside a song to save it here.</Text>
+      <Pressable style={styles.secondaryButton} onPress={() => router.navigate("/(tabs)/search")} accessibilityRole="button" accessibilityLabel="Find tracks in Search"><Text style={styles.secondaryText}>Find tracks</Text></Pressable>
     </View>
   ) : loading ? (
-    <Text style={makeStyles(colors).emptyCopy}>Fetching playlist tracks…</Text>
+    <Text style={styles.emptyCopy}>Fetching playlist tracks…</Text>
   ) : failed ? (
-    <View style={makeStyles(colors).empty}>
+    <View style={styles.empty}>
       <Ionicons name="cloud-offline-outline" size={30} color={colors.subtle} />
-      <Text style={makeStyles(colors).emptyTitle}>Playlist unavailable</Text>
-      <Text style={makeStyles(colors).emptyCopy}>The catalogue didn't return this playlist. Check your connection and try opening it again later.</Text>
+      <Text style={styles.emptyTitle}>Playlist unavailable</Text>
+      <Text style={styles.emptyCopy}>The catalogue didn't return this playlist. Check your connection and try opening it again later.</Text>
     </View>
   ) : (
-    <View style={makeStyles(colors).empty}>
+    <View style={styles.empty}>
       <Ionicons name="musical-notes-outline" size={30} color={colors.subtle} />
-      <Text style={makeStyles(colors).emptyTitle}>No tracks found</Text>
-      <Text style={makeStyles(colors).emptyCopy}>This playlist may be private, unavailable, or unsupported by the catalogue.</Text>
+      <Text style={styles.emptyTitle}>No tracks found</Text>
+      <Text style={styles.emptyCopy}>This playlist may be private, unavailable, or unsupported by the catalogue.</Text>
     </View>
   );
 
   return (
-    <PageEntrance><SafeAreaView style={makeStyles(colors).safe} edges={["top", "bottom"]}>
-      <View style={makeStyles(colors).header}>
-        <Pressable onPress={() => router.back()} style={makeStyles(colors).back}><Ionicons name="chevron-back" size={24} color={colors.accent} /><Text style={makeStyles(colors).backText}>Library</Text></Pressable>
-        {localPlaylist ? <View style={makeStyles(colors).headerActions}>
-          <Pressable onPress={openEdit} style={makeStyles(colors).headerAction}><Ionicons name="pencil-outline" size={18} color={colors.muted} /></Pressable>
-          <Pressable onPress={confirmDelete} style={makeStyles(colors).headerAction}><Ionicons name="trash-outline" size={18} color={colors.muted} /></Pressable>
+    <PageEntrance><SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
+      <View style={styles.header}>
+        <BackButton label="Back" fallback="/(tabs)/library" />
+        {localPlaylist ? <View style={styles.headerActions}>
+          <Pressable onPress={openEdit} style={styles.headerAction} accessibilityRole="button" accessibilityLabel="Edit playlist"><Ionicons name="pencil-outline" size={18} color={colors.muted} /></Pressable>
+          <Pressable onPress={confirmDelete} style={styles.headerAction} accessibilityRole="button" accessibilityLabel="Delete playlist"><Ionicons name="trash-outline" size={18} color={colors.muted} /></Pressable>
         </View> : null}
       </View>
       <FlatList<MusicTrack>
         data={visibleTracks}
         keyExtractor={(track) => track.id}
-        renderItem={({ item, index }) => <TrackRow track={item} index={index} showIndex queue={visibleTracks} playlistId={localPlaylist?.id} />}
-        contentContainerStyle={makeStyles(colors).content}
+        renderItem={({ item }) => <TrackRow track={item} index={tracks.indexOf(item)} showIndex queue={tracks} playlistId={localPlaylist?.id} />}
+        contentContainerStyle={styles.content}
         ListHeaderComponent={
           <View>
-            <View style={makeStyles(colors).hero}>
-              {localPlaylist ? (localPlaylist.coverUri || localPlaylist.tracks[0]?.artwork ? <Artwork uri={localPlaylist.coverUri || localPlaylist.tracks[0]?.artwork} size={240} radius={12} /> : <View style={makeStyles(colors).artwork}><Ionicons name="musical-notes" size={72} color={colors.accent} /></View>)
+            <View style={styles.hero}>
+              {localPlaylist ? (localPlaylist.coverUri || localPlaylist.tracks[0]?.artwork ? <Artwork uri={localPlaylist.coverUri || localPlaylist.tracks[0]?.artwork} size={240} radius={12} /> : <View style={styles.artwork}><Ionicons name="musical-notes" size={72} color={colors.accent} /></View>)
                 : remoteArtwork ? <Artwork uri={remoteArtwork} size={240} radius={12} />
-                : <View style={makeStyles(colors).artwork}><Ionicons name="musical-notes" size={72} color={colors.accent} /></View>}
-              <Text style={makeStyles(colors).title}>{localPlaylist?.name ?? remoteTitle}</Text>
-              {localPlaylist?.description ? <Text style={makeStyles(colors).description}>{localPlaylist.description}</Text> : null}
-              <Text style={makeStyles(colors).copy}>
+                : <View style={styles.artwork}><Ionicons name="musical-notes" size={72} color={colors.accent} /></View>}
+              <Text style={styles.title}>{localPlaylist?.name ?? remoteTitle}</Text>
+              {localPlaylist?.description ? <Text style={styles.description}>{localPlaylist.description}</Text> : null}
+              <Text style={styles.copy}>
                 {loading ? "Loading tracks…"
                   : failed ? "Couldn't load this playlist right now."
                   : tracks.length + (tracks.length === 1 ? " song" : " songs") + (durationLabel ? " · " + durationLabel : "")}
               </Text>
-              <View style={makeStyles(colors).heroActions}>
-                <Pressable onPress={playAll} disabled={tracks.length === 0} style={[makeStyles(colors).playButton, tracks.length === 0 && makeStyles(colors).disabled]} accessibilityRole="button" accessibilityLabel="Play playlist">
-                  <Ionicons name="play" size={20} color={colors.accent} /><Text style={makeStyles(colors).playButtonText}>Play</Text>
+              <View style={styles.heroActions}>
+                <Pressable onPress={playAll} disabled={tracks.length === 0} style={[styles.playButton, tracks.length === 0 && styles.disabled]} accessibilityRole="button" accessibilityLabel="Play playlist">
+                  <Ionicons name="play" size={20} color={colors.accent} /><Text style={styles.playButtonText}>Play</Text>
                 </Pressable>
-                <Pressable onPress={shufflePlay} disabled={tracks.length === 0} style={[makeStyles(colors).playButton, tracks.length === 0 && makeStyles(colors).disabled]} accessibilityRole="button" accessibilityLabel="Shuffle playlist">
-                  <Ionicons name="shuffle" size={20} color={colors.accent} /><Text style={makeStyles(colors).playButtonText}>Shuffle</Text>
+                <Pressable onPress={shufflePlay} disabled={tracks.length === 0} style={[styles.playButton, tracks.length === 0 && styles.disabled]} accessibilityRole="button" accessibilityLabel="Shuffle playlist">
+                  <Ionicons name="shuffle" size={20} color={colors.accent} /><Text style={styles.playButtonText}>Shuffle</Text>
                 </Pressable>
               </View>
               {!localPlaylist && tracks.length > 0 ? (
-                <Pressable onPress={saveToLibrary} style={makeStyles(colors).saveButton} accessibilityRole="button" accessibilityLabel="Save playlist to library">
-                  <Ionicons name="add" size={18} color={colors.accent} /><Text style={makeStyles(colors).saveText}>Add to Library</Text>
+                <Pressable onPress={saveToLibrary} disabled={Boolean(savedCopy)} style={[styles.saveButton, savedCopy && styles.disabled]} accessibilityRole="button" accessibilityLabel={savedCopy ? "Already in your library" : "Save playlist to library"} accessibilityState={{ disabled: Boolean(savedCopy), selected: Boolean(savedCopy) }}>
+                  <Ionicons name={savedCopy ? "checkmark" : "add"} size={18} color={colors.accent} /><Text style={styles.saveText}>{savedCopy ? "In Library" : "Add to Library"}</Text>
                 </Pressable>
               ) : null}
               {tracks.length > 8 ? (
-                <View style={makeStyles(colors).filterBar}>
+                <View style={styles.filterBar}>
                   <Ionicons name="search" size={17} color={colors.muted} />
-                  <TextInput value={filter} onChangeText={setFilter} placeholder="Search in playlist" placeholderTextColor={colors.subtle} style={makeStyles(colors).filterInput} returnKeyType="search" autoCorrect={false} />
-                  {filter ? <Pressable onPress={() => setFilter("")} hitSlop={10}><Ionicons name="close-circle" size={18} color={colors.muted} /></Pressable> : null}
+                  <TextInput value={filter} onChangeText={setFilter} placeholder="Search in playlist" accessibilityLabel="Search in playlist" placeholderTextColor={colors.subtle} style={styles.filterInput} returnKeyType="search" autoCorrect={false} />
+                  {filter ? <Pressable onPress={() => setFilter("")} hitSlop={10} accessibilityRole="button" accessibilityLabel="Clear playlist search"><Ionicons name="close-circle" size={18} color={colors.muted} /></Pressable> : null}
                 </View>
               ) : null}
             </View>
             {localPlaylist ? <PlaylistRecommendations playlist={localPlaylist} /> : null}
             {!localPlaylist && loading ? null : !localPlaylist && failed ? null : tracks.length > 0 ? (
-              <View style={makeStyles(colors).sectionHeader}><Text style={makeStyles(colors).sectionTitle}>Tracks</Text><Text style={makeStyles(colors).count}>{tracks.length}</Text></View>
+              <View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Tracks</Text><Text style={styles.count}>{filtering ? `${visibleTracks.length} of ${tracks.length}` : tracks.length}</Text></View>
             ) : null}
           </View>
         }
@@ -248,23 +274,24 @@ export default function PlaylistScreen() {
         removeClippedSubviews
         showsVerticalScrollIndicator={false}
       />
-      <Modal visible={renameVisible} transparent animationType="fade" onRequestClose={() => setRenameVisible(false)}>
-        <View style={makeStyles(colors).modalBackdrop}>
-          <View style={makeStyles(colors).modalCard}>
-            <Text style={makeStyles(colors).modalTitle}>Edit playlist</Text>
+      <Modal visible={renameVisible} transparent animationType="fade" onRequestClose={cancelEdit}>
+        <View style={styles.modalBackdrop}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={cancelEdit} accessibilityRole="button" accessibilityLabel="Close edit playlist" />
+          <View style={styles.modalCard} accessibilityViewIsModal accessibilityLabel="Edit playlist">
+            <Text style={styles.modalTitle}>Edit playlist</Text>
             
-            <Pressable onPress={() => void chooseCover()} style={makeStyles(colors).coverPicker}>
-              {draftCoverUri ? <Artwork uri={draftCoverUri} size={58} radius={12} /> : <View style={makeStyles(colors).coverPlaceholder}><Ionicons name="image-outline" size={22} color={colors.accent} /></View>}
-              <View style={{ flex: 1 }}><Text style={makeStyles(colors).coverTitle}>{draftCoverUri ? "Change playlist cover" : "Add playlist cover"}</Text><Text style={makeStyles(colors).coverHint}>Choose an image from your device</Text></View>
+            <Pressable onPress={() => void chooseCover()} style={styles.coverPicker} accessibilityRole="button" accessibilityLabel={draftCoverUri ? "Change playlist cover" : "Add playlist cover"}>
+              {draftCoverUri ? <Artwork uri={draftCoverUri} size={58} radius={12} /> : <View style={styles.coverPlaceholder}><Ionicons name="image-outline" size={22} color={colors.accent} /></View>}
+              <View style={{ flex: 1 }}><Text style={styles.coverTitle}>{draftCoverUri ? "Change playlist cover" : "Add playlist cover"}</Text><Text style={styles.coverHint}>Choose an image from your device</Text></View>
               <Ionicons name="chevron-forward" size={17} color={colors.muted} />
             </Pressable>
-            {draftCoverUri ? <Pressable onPress={() => { setDraftCoverUri(""); setPendingCover(null); }} style={makeStyles(colors).removeCover}><Ionicons name="trash-outline" size={14} color={colors.danger} /><Text style={makeStyles(colors).removeCoverText}>Remove custom cover</Text></Pressable> : null}
-            <TextInput value={draftName} onChangeText={setDraftName} placeholder="Playlist name" placeholderTextColor={colors.subtle} maxLength={50} autoFocus style={makeStyles(colors).modalInput} />
-            <TextInput value={draftDescription} onChangeText={(value) => setDraftDescription(value.slice(0, 100))} placeholder="Add a description (100 characters max)" placeholderTextColor={colors.subtle} maxLength={100} multiline style={[makeStyles(colors).modalInput, makeStyles(colors).descriptionInput]} />
-            <Text style={makeStyles(colors).characterCount}>{draftDescription.length}/100</Text>
-            <View style={makeStyles(colors).modalActions}>
-              <Pressable onPress={() => setRenameVisible(false)} style={makeStyles(colors).modalCancel}><Text style={makeStyles(colors).modalCancelText}>Cancel</Text></Pressable>
-              <Pressable onPress={() => { void saveEdit(); }} style={makeStyles(colors).modalSave}><Text style={makeStyles(colors).modalSaveText}>Save</Text></Pressable>
+            {draftCoverUri ? <Pressable onPress={() => { setDraftCoverUri(""); setPendingCover(null); }} style={styles.removeCover} accessibilityRole="button" accessibilityLabel="Remove custom cover"><Ionicons name="trash-outline" size={14} color={colors.danger} /><Text style={styles.removeCoverText}>Remove custom cover</Text></Pressable> : null}
+            <TextInput value={draftName} onChangeText={setDraftName} placeholder="Playlist name" accessibilityLabel="Playlist name" placeholderTextColor={colors.subtle} maxLength={50} autoFocus style={styles.modalInput} />
+            <TextInput value={draftDescription} onChangeText={(value) => setDraftDescription(value.slice(0, 100))} placeholder="Add a description (100 characters max)" accessibilityLabel="Playlist description" placeholderTextColor={colors.subtle} maxLength={100} multiline style={[styles.modalInput, styles.descriptionInput]} />
+            <Text style={styles.characterCount}>{draftDescription.length}/100</Text>
+            <View style={styles.modalActions}>
+              <Pressable onPress={cancelEdit} style={styles.modalCancel} accessibilityRole="button" accessibilityLabel="Cancel editing"><Text style={styles.modalCancelText}>Cancel</Text></Pressable>
+              <Pressable disabled={!draftName.trim()} accessibilityState={{ disabled: !draftName.trim() }} onPress={() => { void saveEdit(); }} style={[styles.modalSave, !draftName.trim() && styles.disabled]} accessibilityRole="button" accessibilityLabel="Save playlist"><Text style={styles.modalSaveText}>Save</Text></Pressable>
             </View>
           </View>
         </View>
@@ -296,8 +323,8 @@ const makeStyles = (colors: ReturnType<typeof useTheme>["colors"]) => StyleSheet
   modalCancel: { paddingHorizontal: 13, paddingVertical: 10 },
   modalCancelText: { color: colors.muted, fontSize: 11, fontWeight: "700" },
   modalSave: { paddingHorizontal: 16, paddingVertical: 10, borderRadius: 11, backgroundColor: colors.accent },
-  modalSaveText: { color: "#17111F", fontSize: 11, fontWeight: "800" },
-  content: { paddingHorizontal: 20, paddingBottom: 35 },
+  modalSaveText: { color: colors.onAccent, fontSize: 11, fontWeight: "800" },
+  content: { paddingHorizontal: 20, paddingBottom: 110 },
   hero: { alignItems: "center", paddingTop: 12, marginBottom: 22 },
   heroActions: { flexDirection: "row", alignSelf: "stretch", gap: 12, marginTop: 18 },
   playButton: { flex: 1, height: 46, borderRadius: 12, backgroundColor: colors.surface, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7 },
@@ -312,7 +339,7 @@ const makeStyles = (colors: ReturnType<typeof useTheme>["colors"]) => StyleSheet
   copy: { color: colors.muted, fontSize: 15, lineHeight: 20, textAlign: "center", marginTop: 4 },
   primaryButton: { minHeight: 43, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, backgroundColor: colors.accent, paddingHorizontal: 19, borderRadius: 13, marginTop: 17 },
   disabled: { opacity: 0.4 },
-  primaryText: { color: "#17111F", fontWeight: "800", fontSize: 11 },
+  primaryText: { color: colors.onAccent, fontWeight: "800", fontSize: 11 },
   sectionHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 8 },
   sectionTitle: { color: colors.text, fontSize: 22, fontWeight: "700", letterSpacing: -0.3 },
   count: { color: colors.muted, fontSize: 15 },

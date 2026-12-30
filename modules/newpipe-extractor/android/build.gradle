@@ -25,6 +25,8 @@ repositories {
 }
 
 dependencies {
+  // Pinned exactly (no dynamic versions). NewPipeExtractor is GPL-3.0;
+  // see THIRD_PARTY_NOTICES.md before distributing binaries that include it.
   implementation 'com.github.teamnewpipe:NewPipeExtractor:v0.27.1'
   coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs_nio:2.1.5'
 }

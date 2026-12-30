@@ -13,13 +13,16 @@ export function LiquidGlassView({ style, cornerRadius = 24 }: LiquidGlassViewPro
   return (
     <View
       pointerEvents="none"
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
       style={[
         styles.surface,
+        style,
         {
+          // Radius/border last so a caller's absoluteFill cannot square it off.
           borderRadius: radius,
           borderColor: isDark ? "rgba(255,255,255,0.12)" : "rgba(20,24,32,0.14)"
-        },
-        style
+        }
       ]}
     />
   );

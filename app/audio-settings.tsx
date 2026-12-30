@@ -1,4 +1,5 @@
 import { Ionicons } from "@react-native-vector-icons/ionicons/static";
+import { BackButton } from "../components/BackButton";
 import { router } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
@@ -139,7 +140,7 @@ export default function AudioSettingsScreen() {
 
   return <SafeAreaView style={stylesForScreen.safe} edges={["top", "bottom"]}>
     <View style={stylesForScreen.header}>
-      <Pressable onPress={() => router.back()} style={stylesForScreen.back} accessibilityRole="button" accessibilityLabel="Go back"><Ionicons name="chevron-back" size={24} color={colors.accent} /><Text style={stylesForScreen.backText}>Profile</Text></Pressable>
+      <BackButton label="Back" fallback="/(tabs)/profile" />
       <Text style={stylesForScreen.title}>Audio Lab</Text>
     </View>
     <ScrollView contentContainerStyle={stylesForScreen.content} showsVerticalScrollIndicator={false}>
@@ -274,7 +275,7 @@ function makeStyles(colors: ThemePalette, isDark: boolean) { return StyleSheet.c
   back: { flexDirection: "row", alignItems: "center", gap: 2, alignSelf: "flex-start", paddingBottom: 6 },
   backText: { color: colors.accent, fontSize: 17 },
   title: { color: colors.text, fontSize: 34, lineHeight: 41, fontWeight: "700", letterSpacing: -0.5 },
-  content: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 38 },
+  content: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 110 },
   intro: { color: colors.muted, fontSize: 15, lineHeight: 20, marginBottom: 20 },
   qualityMetaRow: { flexDirection: "row", gap: 8, marginTop: 16 },
   qualityMeta: { flex: 1, minWidth: 0, backgroundColor: colors.surfaceSoft, borderRadius: 12, padding: 12 },

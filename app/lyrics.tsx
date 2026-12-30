@@ -1,4 +1,5 @@
 import { Ionicons } from "@react-native-vector-icons/ionicons/static";
+import { goBackOr } from "../components/navigation";
 import { router } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Alert, Animated, Easing, ImageBackground, Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
@@ -158,7 +159,7 @@ export default function LyricsScreen() {
       <View pointerEvents="none" style={styles.backdropScrim} />
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
       <View style={styles.topBar}>
-        <Pressable onPress={() => router.back()} style={styles.iconButton} accessibilityLabel="Go back"><Ionicons name="chevron-down" size={23} color={colors.text} /></Pressable>
+        <Pressable onPress={() => goBackOr("/now-playing")} style={styles.iconButton} accessibilityRole="button" accessibilityLabel="Back to player"><Ionicons name="chevron-down" size={23} color={colors.text} /></Pressable>
         <View style={styles.topTitle}><Text style={styles.heading}>Lyrics</Text></View>
         <View style={styles.topActions}>
           <Pressable onPress={chooseTranslation} style={styles.iconButton} accessibilityLabel="Translate lyrics"><Ionicons name="language-outline" size={19} color={translationLanguage ? colors.accent : colors.muted} /></Pressable>
@@ -213,7 +214,7 @@ export default function LyricsScreen() {
           </View>
         </> : null}
       </View>
-      <View style={styles.bottomBar}><Pressable onPress={() => router.back()} style={styles.backToPlayer}><Ionicons name="chevron-down" size={16} color={colors.text} /><Text style={styles.backText}>Back to player</Text></Pressable><Text style={styles.syncLabel}>{lyrics.status === "available" && lyrics.lines.some((line) => line.time !== null) ? "Synced lyrics" : "Lyrics"}</Text></View>
+      <View style={styles.bottomBar}><Pressable onPress={() => goBackOr("/now-playing")} style={styles.backToPlayer}><Ionicons name="chevron-down" size={16} color={colors.text} /><Text style={styles.backText}>Back to player</Text></Pressable><Text style={styles.syncLabel}>{lyrics.status === "available" && lyrics.lines.some((line) => line.time !== null) ? "Synced lyrics" : "Lyrics"}</Text></View>
     </SafeAreaView>
     </ImageBackground>
     </PageEntrance>

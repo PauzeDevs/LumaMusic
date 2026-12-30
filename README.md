@@ -61,7 +61,7 @@ LumaMusic is covered by the **PauzeX Proprietary License (PPL) v1.0**.
 
 You're welcome to download, install, and use the unmodified app for your own personal, non-commercial use. Please don't redistribute, share, re-upload, modify, fork, rebrand, or sell it without express written permission from PauzeX Developments.
 
-The full terms are in the [LICENSE](LICENSE) file. Third-party components and materials remain subject to their own licenses and terms.
+The full terms are in the [LICENSE](LICENSE) file. Third-party components and materials remain subject to their own licenses and terms — see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), and [docs/RELEASE.md](docs/RELEASE.md) for how releases are built and signed.
 
 ---
 

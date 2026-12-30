@@ -1,19 +1,24 @@
 import { Ionicons } from "@react-native-vector-icons/ionicons/static";
-import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Animated, Pressable, StyleSheet, Text, View } from "react-native";
 import type { ThemePalette } from "../theme/colors";
 import { useTheme } from "../theme/useTheme";
 import { usePreferencesStore } from "../store/preferences";
 
-export function useSiriRefresh() {
-  const queryClient = useQueryClient();
+/**
+ * Pull-to-refresh for one screen. Pass a refetch scoped to that screen's own
+ * queries: refetching every active query meant pulling on Profile also
+ * refetched Home, Library and Search's eight mood-art queries.
+ */
+export function useSiriRefresh(refetch?: () => Promise<unknown>) {
   const [refreshing, setRefreshing] = useState(false);
   const [assistantVisible, setAssistantVisible] = useState(false);
   const refreshLock = useRef(false);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const finishTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mounted = useRef(true);
+  const refetchRef = useRef(refetch);
+  refetchRef.current = refetch;
 
   const onRefresh = useCallback(async () => {
     if (refreshLock.current) return;
@@ -22,9 +27,10 @@ export function useSiriRefresh() {
     if (finishTimer.current) clearTimeout(finishTimer.current);
     setRefreshing(true);
     setAssistantVisible(true);
-
     try {
-      await queryClient.refetchQueries({ type: "active" });
+      await refetchRef.current?.();
+    } catch {
+      // The screen's own error state reports the failure.
     } finally {
       if (!mounted.current) return;
       finishTimer.current = setTimeout(() => {
@@ -33,7 +39,7 @@ export function useSiriRefresh() {
         hideTimer.current = setTimeout(() => setAssistantVisible(false), 900);
       }, 450);
     }
-  }, [queryClient]);
+  }, []);
 
   useEffect(() => {
     mounted.current = true;
@@ -55,8 +61,8 @@ type SiriRefreshOverlayProps = {
 };
 
 export function SiriRefreshOverlay({ visible, refreshing, onPress }: SiriRefreshOverlayProps) {
-  const { colors } = useTheme();
-  const styles = createStyles(colors);
+  const { colors, isDark } = useTheme();
+  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
   const motionStyle = usePreferencesStore((state) => state.motionStyle);
   const slide = useRef(new Animated.Value(-90)).current;
   const glow = useRef(new Animated.Value(0)).current;
@@ -67,12 +73,10 @@ export function SiriRefreshOverlay({ visible, refreshing, onPress }: SiriRefresh
       glow.setValue(0);
       return;
     }
-
     if (!visible) {
       Animated.timing(slide, { toValue: -90, duration: 220, useNativeDriver: true }).start();
       return;
     }
-
     Animated.spring(slide, {
       toValue: 0,
       useNativeDriver: true,
@@ -80,7 +84,6 @@ export function SiriRefreshOverlay({ visible, refreshing, onPress }: SiriRefresh
       stiffness: motionStyle === "subtle" ? 125 : 155,
       mass: 0.8
     }).start();
-
     const pulse = Animated.loop(
       Animated.sequence([
         Animated.timing(glow, { toValue: 1, duration: motionStyle === "subtle" ? 1400 : 850, useNativeDriver: true }),
@@ -95,9 +98,9 @@ export function SiriRefreshOverlay({ visible, refreshing, onPress }: SiriRefresh
   const glowOpacity = glow.interpolate({ inputRange: [0, 1], outputRange: motionStyle === "subtle" ? [0.18, 0.42] : [0.3, 0.85] });
 
   return (
-    <View pointerEvents="box-none" style={styles.overlay}>
+    <View pointerEvents={visible ? "box-none" : "none"} style={styles.overlay} accessibilityElementsHidden={!visible} importantForAccessibility={visible ? "auto" : "no-hide-descendants"}>
       <Animated.View style={[styles.floatWrap, { opacity: visible ? 1 : 0, transform: [{ translateY: slide }] }]}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Luma AI refresh" onPress={onPress} style={styles.pill}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Luma AI refresh" accessibilityState={{ busy: refreshing }} disabled={!visible} onPress={onPress} style={styles.pill}>
           <View style={styles.orbWrap}>
             <Animated.View style={[styles.orbGlow, { opacity: glowOpacity, transform: [{ scale: glowScale }] }]} />
             <View style={styles.orb}>
@@ -115,7 +118,7 @@ export function SiriRefreshOverlay({ visible, refreshing, onPress }: SiriRefresh
   );
 }
 
-function createStyles(colors: ThemePalette) { return StyleSheet.create({
+function createStyles(colors: ThemePalette, isDark: boolean) { return StyleSheet.create({
   overlay: {
     position: "absolute",
     top: 8,
@@ -134,9 +137,10 @@ function createStyles(colors: ThemePalette) { return StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
-    backgroundColor: "rgba(25, 24, 37, 0.97)",
+    // Theme-aware: a hardcoded dark pill made light-mode text invisible.
+    backgroundColor: isDark ? "rgba(25, 24, 37, 0.97)" : "rgba(255, 255, 255, 0.97)",
     borderWidth: 1,
-    borderColor: "rgba(198,167,255,0.38)"
+    borderColor: isDark ? "rgba(198,167,255,0.38)" : "rgba(109,40,217,0.28)"
   },
   orbWrap: { width: 34, height: 34, alignItems: "center", justifyContent: "center" },
   orbGlow: { position: "absolute", width: 34, height: 34, borderRadius: 17, backgroundColor: colors.accentStrong },

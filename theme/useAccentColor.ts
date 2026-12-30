@@ -1,17 +1,6 @@
-import { usePreferencesStore } from "../store/preferences";
+import { useTheme } from "./useTheme";
 
-const accentColors = {
-  red: "#FA2D48",
-  violet: "#B69BFF",
-  blue: "#72B7F4",
-  green: "#35B88A",
-  amber: "#E7A84B",
-  rose: "#F080A8",
-  arctic: "#8BD9E8",
-  mono: "#D5D5D5"
-} as const;
-
+/** Accent colour for the active appearance mode (light mode uses deeper hues). */
 export function useAccentColor() {
-  const theme = usePreferencesStore((state) => state.accentTheme);
-  return accentColors[theme];
+  return useTheme().colors.accent;
 }

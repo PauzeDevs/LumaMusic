@@ -20,7 +20,7 @@ export function GlassSegmentedPill<T extends string>({ values, selected, onSelec
     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.segmentContent} keyboardShouldPersistTaps="handled">
       {values.map((value) => {
         const active = value === selected;
-        return <Pressable key={value} onPress={() => onSelect(value)} style={[styles.segment, active && { backgroundColor: colors.surfaceElevated }]} accessibilityRole="tab" accessibilityState={{ selected: active }}>
+        return <Pressable key={value} onPress={() => onSelect(value)} style={[styles.segment, active && { backgroundColor: colors.surfaceElevated }]} accessibilityRole="tab" accessibilityLabel={value} accessibilityState={{ selected: active }}>
           <Text style={[styles.segmentText, { color: active ? colors.text : colors.muted }, active && styles.segmentTextActive]}>{value}</Text>
         </Pressable>;
       })}
@@ -34,7 +34,7 @@ const styles = StyleSheet.create({
   actionLabel: { fontSize: 12, fontWeight: "400" },
   segmentShell: { minHeight: 40, borderRadius: 10, overflow: "hidden", justifyContent: "center" },
   segmentContent: { padding: 3, alignItems: "center", gap: 2 },
-  segment: { minHeight: 34, paddingHorizontal: 14, borderRadius: 8, alignItems: "center", justifyContent: "center", shadowColor: "#000", shadowOpacity: 0.12, shadowRadius: 4, shadowOffset: { width: 0, height: 2 }, elevation: 2 },
+  segment: { minHeight: 40, paddingHorizontal: 14, borderRadius: 8, alignItems: "center", justifyContent: "center", shadowColor: "#000", shadowOpacity: 0.12, shadowRadius: 4, shadowOffset: { width: 0, height: 2 }, elevation: 2 },
   segmentText: { fontSize: 13, fontWeight: "500" },
   segmentTextActive: { fontWeight: "600" }
 });

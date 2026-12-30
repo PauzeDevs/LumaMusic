@@ -1,4 +1,6 @@
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useMemo } from "react";
+import { Artwork } from "./Artwork";
 import { Ionicons } from "@react-native-vector-icons/ionicons/static";
 import type { ThemePalette } from "../theme/colors";
 import { useTheme } from "../theme/useTheme";
@@ -19,7 +21,7 @@ type Props = { items: PlaylistStackItem[]; emptyText?: string };
  */
 export function PlaylistStack({ items, emptyText = "Your playlists will appear here." }: Props) {
   const { colors } = useTheme();
-  const styles = createStyles(colors);
+  const styles = useMemo(() => createStyles(colors), [colors]);
 
   if (!items.length) return <Text style={styles.empty}>{emptyText}</Text>;
 
@@ -33,14 +35,15 @@ export function PlaylistStack({ items, emptyText = "Your playlists will appear h
       {items.map((item) => (
         <Pressable
           key={item.id}
-          style={({ pressed }) => [styles.card, { opacity: pressed ? 0.82 : 1 }]}
+          style={({ pressed }) => [styles.card, { opacity: !item.onPress ? 0.55 : pressed ? 0.82 : 1 }]}
           onPress={item.onPress}
           disabled={!item.onPress}
           accessibilityRole="button"
-          accessibilityLabel={item.title}
+          accessibilityLabel={item.onPress ? item.title : `${item.title}, unavailable`}
+          accessibilityState={{ disabled: !item.onPress }}
         >
           {item.artwork
-            ? <Image source={{ uri: item.artwork }} style={styles.artwork} resizeMode="cover" />
+            ? <Artwork uri={item.artwork} size={150} radius={12} />
             : <View style={styles.fallback}><Ionicons name="musical-notes" size={36} color={colors.accent} /></View>}
           <Text numberOfLines={1} style={styles.title}>{item.title}</Text>
           <Text numberOfLines={1} style={styles.subtitle}>{item.subtitle ?? "Playlist"}</Text>
