@@ -17,6 +17,7 @@ import type { ThemePalette } from "../../theme/colors";
 import { useTheme } from "../../theme/useTheme";
 import { SiriRefreshOverlay, useSiriRefresh } from "../../components/SiriRefresh";
 import { useLibraryStore } from "../../store/library";
+import { safeFileExtension } from "../../services/localStorage";
 
 export default function LibraryScreen() {
   const { colors } = useTheme();
@@ -32,6 +33,7 @@ export default function LibraryScreen() {
   const [createVisible, setCreateVisible] = useState(false);
   const [playlistName, setPlaylistName] = useState("");
   const importLocalAudio = async () => {
+    const copiedDestinations: string[] = [];
     try {
       const result = await DocumentPicker.getDocumentAsync({
         type: "audio/*",
@@ -39,37 +41,64 @@ export default function LibraryScreen() {
         copyToCacheDirectory: true
       });
       if (result.canceled) return;
+      if (result.assets.length > 50) throw new Error("Import at most 50 files at a time.");
       const documentDirectory = FileSystem.documentDirectory;
       if (!documentDirectory) throw new Error("LumaMusic could not access its permanent storage directory.");
       const musicDirectory = documentDirectory + "music/";
       await FileSystem.makeDirectoryAsync(musicDirectory, { intermediates: true });
-      const tracks = await Promise.all(result.assets.map(async (asset) => {
-        const extension = asset.name.match(/\.[^.]+$/)?.[0]?.toLowerCase() ?? "";
-        const baseName = asset.name.replace(/\.[^.]+$/, "");
+      const knownIds = new Set(useLibraryStore.getState().localTracks.map((track) => track.id));
+      const tracks = [];
+      let duplicates = 0;
+      for (const asset of result.assets) {
+        if (typeof asset.size === "number" && asset.size > 1024 * 1024 * 1024) {
+          throw new Error(`"${asset.name}" is larger than 1 GB and was not imported.`);
+        }
+        // Extension comes from a picker-supplied filename: allow-list only,
+        // so a name like "x./../../evil" can never traverse out of music/.
+        const extension = safeFileExtension(asset.name, "audio");
+        if (!extension) throw new Error(`"${asset.name}" is not a supported audio file type.`);
+        const baseName = asset.name.replace(/\.[^.]+$/, "").slice(0, 300) || "Imported audio";
         // Use content identity, not filename metadata, to avoid overwriting
         // different audio files that happen to share a name, size and date.
         const sourceInfo = await FileSystem.getInfoAsync(asset.uri, { md5: true });
-        if (!sourceInfo.exists || !("md5" in sourceInfo) || !sourceInfo.md5) {
+        if (!sourceInfo.exists || !("md5" in sourceInfo) || !sourceInfo.md5 || !/^[a-f0-9]{32}$/i.test(sourceInfo.md5)) {
           throw new Error("LumaMusic could not verify this audio file before importing it.");
         }
-        const stableName = sourceInfo.md5 + extension;
+        const stableName = sourceInfo.md5.toLowerCase() + extension;
+        const id = "local:" + stableName;
+        if (knownIds.has(id)) { duplicates += 1; continue; }
+        knownIds.add(id);
         const destinationUri = musicDirectory + stableName;
         const existing = await FileSystem.getInfoAsync(destinationUri);
-        if (!existing.exists) await FileSystem.copyAsync({ from: asset.uri, to: destinationUri });
-        return {
-          id: "local:" + stableName,
+        if (!existing.exists) {
+          await FileSystem.copyAsync({ from: asset.uri, to: destinationUri });
+          copiedDestinations.push(destinationUri);
+        }
+        tracks.push({
+          id,
           title: baseName,
           artist: "On this device",
           artwork: "",
           durationMs: 0,
           source: "local" as const,
-          localUri: destinationUri,
+          // Relative managed path: absolute container URIs break when the
+          // app container path changes (reinstall/restore).
+          localUri: "music/" + stableName,
           isStreamable: true
-        };
-      }));
+        });
+      }
       addLocalTracks(tracks);
-      Alert.alert("Audio imported", tracks.length + (tracks.length === 1 ? " file is" : " files are") + " ready in your local library.");
+      Alert.alert(
+        "Audio imported",
+        tracks.length + (tracks.length === 1 ? " file is" : " files are") + " ready in your local library." +
+          (duplicates ? ` ${duplicates} duplicate${duplicates === 1 ? " was" : "s were"} skipped.` : "")
+      );
     } catch (error) {
+      // Roll back files copied for a batch that ultimately failed, so a
+      // failed import never leaves orphaned audio eating storage.
+      await Promise.all(copiedDestinations.map((uri) =>
+        FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => undefined)
+      ));
       Alert.alert("Import failed", error instanceof Error ? error.message : "Could not import those audio files.");
     }
   };

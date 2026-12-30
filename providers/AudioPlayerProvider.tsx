@@ -27,6 +27,13 @@ import { useListeningStatsStore } from "../store/listeningStats";
 import { usePlayerStore } from "../store/player";
 import { usePreferencesStore, type ReverbPreset } from "../store/preferences";
 import type { MusicTrack } from "../types/music";
+import * as FileSystem from "expo-file-system/legacy";
+import { resolveManagedUri } from "../services/localStorage";
+import { sanitizeSleepTimerMinutes } from "../store/player";
+
+/** Stored localUri values are relative managed paths; resolve before IO. */
+const resolveLocalTrackUri = (track: LocalMusicTrack): string =>
+  resolveManagedUri(track.localUri, FileSystem.documentDirectory) ?? track.localUri;
 
 type AudioEngineValue = {
   playTrack: (track: MusicTrack, queue?: MusicTrack[], queueIndex?: number) => Promise<void>;
@@ -655,7 +662,7 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
         try {
           await loadNativeAudioTrack({
             id: track.id,
-            uri: track.localUri,
+            uri: resolveLocalTrackUri(track),
             title: track.title,
             artist: track.artist,
             ...(track.artwork ? { artworkUri: track.artwork } : {}),
@@ -691,7 +698,7 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
       }
       player.pause();
       ensureAudioContext();
-      setLocalSource({ uri: track.localUri, instance: ++localSourceSequence.current });
+      setLocalSource({ uri: resolveLocalTrackUri(track), instance: ++localSourceSequence.current });
       usePlayerStore.getState().setPlaybackStatus({ isPlaying: false, isBuffering: true, playbackPosition: 0, playbackDuration: Math.max(0, track.durationMs / 1000), playbackError: null });
       return;
     }
@@ -733,7 +740,7 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
       artwork: track.artwork,
       durationMs: track.durationMs,
       source: track.source,
-      ...(isLocalTrack(track) ? { localUri: track.localUri } : {})
+      ...(isLocalTrack(track) ? { localUri: resolveLocalTrackUri(track) } : {})
     });
     const syncCatalog = () => {
       const library = useLibraryStore.getState();
@@ -744,7 +751,7 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
         playlists: library.playlists.map((playlist) => ({
           id: playlist.id,
           name: playlist.name,
-          coverUri: playlist.coverUri ?? "",
+          coverUri: playlist.coverUri ? resolveManagedUri(playlist.coverUri, FileSystem.documentDirectory) ?? "" : "",
           tracks: playlist.tracks.filter((track) => isExternalTrack(track) || isLocalTrack(track)).map(toCatalogTrack)
         }))
       }).catch(() => undefined);
@@ -945,7 +952,9 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
   }, [setPlaybackRateState]);
 
   const setSleepTimer = useCallback((minutes: number | null) => {
-    if (minutes !== null && (!Number.isFinite(minutes) || (minutes < 0 && minutes !== -1))) return;
+    const clean = sanitizeSleepTimerMinutes(minutes);
+    if (clean === undefined) return;
+    minutes = clean;
     if (sleepTimerRef.current) { clearTimeout(sleepTimerRef.current); sleepTimerRef.current = null; }
     setSleepTimerMinutesState(minutes);
     if (minutes !== null && minutes > 0) {

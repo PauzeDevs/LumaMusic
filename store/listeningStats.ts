@@ -1,98 +1,161 @@
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { create } from "zustand";
-import { createJSONStorage, persist } from "zustand/middleware";
+import { persist } from "zustand/middleware";
 import type { MusicTrack } from "../types/music";
+import { persistedJSONStorage, STORE_MAX_BYTES } from "./persistedStorage";
+import { boundedString, LIMITS, sanitizeStatsDays, type SanitizedDay, type SanitizedTrackStat } from "./validation";
 
-export type ListeningTrackStat = { id: string; title: string; artist: string; artwork: string; genre: string; album: string; seconds: number; plays: number };
-export type ListeningDay = { seconds: number; plays: number; tracks: Record<string, ListeningTrackStat> };
+export type ListeningTrackStat = SanitizedTrackStat;
+export type ListeningDay = SanitizedDay;
 type StatsState = {
   days: Record<string, ListeningDay>;
   beginTrack: () => void;
   recordProgress: (track: MusicTrack, position: number, playing: boolean) => void;
   clearStats: () => void;
 };
+
+/**
+ * A "play" is counted only after real listening: 30s, or half the track for
+ * short tracks. Instant skips, buffering starts and accidental taps no longer
+ * inflate play counts, and pause/resume of the same session never recounts.
+ */
+export function playCountThresholdSeconds(durationMs: number): number {
+  const durationSeconds = Number.isFinite(durationMs) && durationMs > 0 ? durationMs / 1000 : 0;
+  if (durationSeconds <= 0) return 30;
+  return Math.min(30, Math.max(5, durationSeconds / 2));
+}
+
 let lastSample: { id: string; position: number } | null = null;
 let pendingSeconds = 0;
 let pendingTrack: MusicTrack | null = null;
 let pendingDateKey: string | null = null;
-let activeSessionTrackId: string | null = null;
+let sessionTrackId: string | null = null;
+let sessionSeconds = 0;
+let sessionPlayCounted = false;
 let suppressedTrackId: string | null = null;
-const RETENTION_DAYS = 365;
+// Batch state writes (and therefore persisted JSON writes): flushing every
+// ~2s of playback rewrote the whole stats blob constantly.
+const FLUSH_AFTER_SECONDS = 15;
+
 const dateKey = (date = new Date()) => {
   const y = date.getFullYear(), m = String(date.getMonth() + 1).padStart(2, "0"), d = String(date.getDate()).padStart(2, "0");
   return y + "-" + m + "-" + d;
 };
-function pruneDays(days: Record<string, ListeningDay>): Record<string, ListeningDay> {
-  const cutoff = new Date();
-  cutoff.setDate(cutoff.getDate() - (RETENTION_DAYS - 1));
-  const minimumKey = dateKey(cutoff);
-  return Object.fromEntries(Object.entries(days).filter(([key]) => key >= minimumKey));
-}
+
 function trackMeta(track: MusicTrack): ListeningTrackStat {
   const extended = track as MusicTrack & { album?: string; albumTitle?: string };
-  return { id: track.id, title: track.title, artist: track.artist, artwork: track.artwork, genre: track.genre?.trim() || "", album: extended.albumTitle || extended.album || "", seconds: 0, plays: 0 };
+  return {
+    id: boundedString(track.id, 300),
+    title: boundedString(track.title, 300, "Unknown title") || "Unknown title",
+    artist: boundedString(track.artist, 300, "Unknown artist") || "Unknown artist",
+    artwork: /^https:\/\//i.test(track.artwork ?? "") ? boundedString(track.artwork, 2048) : "",
+    genre: boundedString(track.genre, 120).trim(),
+    album: boundedString(extended.albumTitle || extended.album, 300),
+    seconds: 0,
+    plays: 0
+  };
 }
-function flushPending(set: (fn: (state: StatsState) => Partial<StatsState>) => void) {
+
+type SetStats = (fn: (state: StatsState) => Partial<StatsState>) => void;
+
+function applyDelta(set: SetStats, track: MusicTrack, key: string, seconds: number, countPlay: boolean) {
+  if (!track.id || (seconds <= 0 && !countPlay)) return;
+  set((state) => {
+    const day = state.days[key] ?? { seconds: 0, plays: 0, tracks: {} };
+    const existing = day.tracks[track.id];
+    if (!existing && Object.keys(day.tracks).length >= LIMITS.statsTracksPerDay) return state;
+    const row = existing ?? trackMeta(track);
+    const nextRow = {
+      ...row,
+      seconds: Math.min(86_400, row.seconds + seconds),
+      plays: row.plays + (countPlay ? 1 : 0)
+    };
+    const tracks = { ...day.tracks, [track.id]: nextRow };
+    const nextDay: ListeningDay = {
+      seconds: Math.min(86_400, Object.values(tracks).reduce((sum, item) => sum + item.seconds, 0)),
+      plays: Object.values(tracks).reduce((sum, item) => sum + item.plays, 0),
+      tracks
+    };
+    // Prune outside the retention window on every write.
+    return { days: sanitizeStatsDays({ ...state.days, [key]: nextDay }) };
+  });
+}
+
+function flushPending(set: SetStats) {
   if (!pendingTrack || pendingSeconds <= 0) return;
   const track = pendingTrack, seconds = pendingSeconds, key = pendingDateKey ?? dateKey();
   pendingTrack = null; pendingSeconds = 0; pendingDateKey = null;
-  set((state) => {
-    const day = state.days[key] ?? { seconds: 0, plays: 0, tracks: {} };
-    const existing = day.tracks[track.id] ?? trackMeta(track);
-    return { days: pruneDays({ ...state.days, [key]: { ...day, seconds: day.seconds + seconds, tracks: { ...day.tracks, [track.id]: { ...existing, seconds: existing.seconds + seconds } } } }) };
-  });
+  applyDelta(set, track, key, seconds, false);
 }
+
 export const useListeningStatsStore = create<StatsState>()(persist((set) => ({
   days: {},
-  beginTrack: () => { flushPending(set); lastSample = null; activeSessionTrackId = null; suppressedTrackId = null; },
+  beginTrack: () => {
+    flushPending(set);
+    lastSample = null;
+    sessionTrackId = null;
+    sessionSeconds = 0;
+    sessionPlayCounted = false;
+    suppressedTrackId = null;
+  },
   recordProgress: (track, position, playing) => {
-    if (!playing || !Number.isFinite(position)) {
+    if (!track || typeof track.id !== "string" || !track.id) return;
+    if (!playing || !Number.isFinite(position) || position < 0) {
       flushPending(set);
       lastSample = null;
-      // Clearing stats suppresses the current playback session. A real pause
-      // ends that session, so a later resume of the same track can be counted.
-      if (suppressedTrackId === track.id) {
-        suppressedTrackId = null;
-        activeSessionTrackId = null;
-      }
+      // A real pause ends a clear-stats suppression, so a later resume of the
+      // same track can be counted again. The session itself (and whether its
+      // play was already counted) survives the pause.
+      if (suppressedTrackId === track.id) suppressedTrackId = null;
       return;
     }
-    // Clearing stats during playback must not immediately recreate the current
-    // track's play count and listening time on the next status tick.
     if (suppressedTrackId === track.id) return;
-    if (activeSessionTrackId !== track.id) {
-      activeSessionTrackId = track.id;
-      const key = dateKey();
-      set((state) => {
-        const day = state.days[key] ?? { seconds: 0, plays: 0, tracks: {} };
-        const existing = day.tracks[track.id] ?? trackMeta(track);
-        return { days: pruneDays({ ...state.days, [key]: { ...day, plays: day.plays + 1, tracks: { ...day.tracks, [track.id]: { ...existing, plays: existing.plays + 1 } } } }) };
-      });
+    if (sessionTrackId !== track.id) {
+      flushPending(set);
+      sessionTrackId = track.id;
+      sessionSeconds = 0;
+      sessionPlayCounted = false;
+      lastSample = null;
     }
     if (lastSample?.id === track.id) {
       const delta = position - lastSample.position;
+      // Seeks and status jumps are not listening time.
       if (delta > 0 && delta <= 2.5) {
         const sampleDate = dateKey();
         if (pendingDateKey && pendingDateKey !== sampleDate) flushPending(set);
         pendingSeconds += delta;
         pendingTrack = track;
         pendingDateKey = sampleDate;
-        if (pendingSeconds >= 2) flushPending(set);
+        sessionSeconds += delta;
+        if (!sessionPlayCounted && sessionSeconds >= playCountThresholdSeconds(track.durationMs)) {
+          sessionPlayCounted = true;
+          applyDelta(set, track, sampleDate, 0, true);
+        }
+        if (pendingSeconds >= FLUSH_AFTER_SECONDS) flushPending(set);
       }
     }
     lastSample = { id: track.id, position };
   },
   clearStats: () => {
-    suppressedTrackId = activeSessionTrackId;
+    // Suppress the currently playing track so the next status tick does not
+    // immediately recreate the stats the user just cleared.
+    suppressedTrackId = sessionTrackId;
     lastSample = null;
     pendingSeconds = 0;
     pendingTrack = null;
     pendingDateKey = null;
-    activeSessionTrackId = null;
+    sessionTrackId = null;
+    sessionSeconds = 0;
+    sessionPlayCounted = false;
     set({ days: {} });
   }
 }), {
   name: "lumamusic-listening-stats-v1",
-  storage: createJSONStorage(() => AsyncStorage),
+  storage: persistedJSONStorage("lumamusic-listening-stats-v1", STORE_MAX_BYTES.listeningStats),
+  version: 1,
+  migrate: (persisted) => ({ days: sanitizeStatsDays((persisted as { days?: unknown } | null)?.days) }),
+  merge: (persisted, current) => ({
+    ...current,
+    days: sanitizeStatsDays((persisted as { days?: unknown } | null)?.days)
+  }),
   partialize: (state) => ({ days: state.days })
 }));

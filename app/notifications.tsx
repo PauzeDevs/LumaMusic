@@ -5,7 +5,7 @@ import { useCallback, useState, type ComponentProps } from "react";
 import { Alert, Linking, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useNotificationPreferences } from "../store/notificationPreferences";
-import { registerForPushNotifications, syncNotificationPreferences } from "../services/notifications";
+import { getPushRegistrationStatus, registerForPushNotifications, syncNotificationPreferences, type PushRegistrationStatus } from "../services/notifications";
 import { useTheme } from "../theme/useTheme";
 
 type PermissionState = "loading" | "granted" | "denied" | "undetermined";
@@ -14,6 +14,7 @@ export default function NotificationsScreen() {
   const { colors } = useTheme();
   const styles = makeStyles(colors);
   const [permission, setPermission] = useState<PermissionState>("loading");
+  const [pushStatus, setPushStatus] = useState<PushRegistrationStatus>({ state: "unknown", at: 0 });
   const [requesting, setRequesting] = useState(false);
   const artistReleases = useNotificationPreferences((state) => state.artistReleases);
   const newMusic = useNotificationPreferences((state) => state.newMusic);
@@ -39,8 +40,12 @@ export default function NotificationsScreen() {
 
   const refreshPermission = useCallback(async () => {
     try {
-      const current = await Notifications.getPermissionsAsync();
+      const [current, status] = await Promise.all([
+        Notifications.getPermissionsAsync(),
+        getPushRegistrationStatus()
+      ]);
       setPermission(current.granted ? "granted" : current.canAskAgain ? "undetermined" : "denied");
+      setPushStatus(status);
     } catch {
       setPermission("denied");
     }
@@ -57,7 +62,7 @@ export default function NotificationsScreen() {
       if (Platform.OS === "android") {
         await Notifications.setNotificationChannelAsync("lumamusic-updates", {
           name: "LumaMusic updates",
-          description: "New music, followed-artist releases and app announcements",
+          description: "New music and app announcements",
           importance: Notifications.AndroidImportance.DEFAULT,
           vibrationPattern: [0, 180, 100, 180],
           lightColor: colors.accent
@@ -77,27 +82,34 @@ export default function NotificationsScreen() {
         ]);
       }
     } catch (error) {
-      Alert.alert("Couldn't enable notifications", error instanceof Error ? error.message : "Please try again.");
+      Alert.alert("Push notifications unavailable", error instanceof Error ? error.message : "Please try again.");
     } finally {
       setRequesting(false);
+      void refreshPermission();
     }
   };
 
-  const statusLabel = permission === "loading" ? "Checking permission…" :
-    permission === "granted" ? "Allowed on this device" :
+  // Permission granted is not the same as remote push working (Android also
+  // needs Firebase in the build + a registered token). Say which it is.
+  const pushActive = permission === "granted" && pushStatus.state === "registered";
+  const pushUnavailable = permission === "granted" && pushStatus.state === "unavailable";
+  const statusLabel = permission === "loading" ? "Checking…" :
+    pushActive ? "Remote alerts are active on this device" :
+    pushUnavailable ? (pushStatus.state === "unavailable" ? pushStatus.message : "Remote alerts unavailable") :
+    permission === "granted" ? "Permission allowed, but remote alerts aren't registered yet. Tap Retry." :
     permission === "denied" ? "Blocked in device settings" : "Permission not requested";
 
-  const SettingRow = ({ icon, title, description, value, onChange }: {
+  const SettingRow = ({ icon, title, description, value, onChange, disabled = false }: {
     icon: ComponentProps<typeof Ionicons>["name"]; title: string; description: string;
-    value: boolean; onChange: (next: boolean) => void;
+    value: boolean; onChange: (next: boolean) => void; disabled?: boolean;
   }) => (
-    <View style={styles.settingRow}>
+    <View style={[styles.settingRow, disabled && { opacity: 0.55 }]}>
       <View style={styles.settingIcon}><Ionicons name={icon} size={19} color={colors.accent} /></View>
       <View style={styles.settingCopy}>
         <Text style={styles.settingTitle}>{title}</Text>
         <Text style={styles.settingDescription}>{description}</Text>
       </View>
-      <Switch value={value} onValueChange={onChange} trackColor={{ false: colors.surfaceSoft, true: colors.accent }} thumbColor="#FFFFFF" />
+      <Switch value={value} disabled={disabled} onValueChange={onChange} trackColor={{ false: colors.surfaceSoft, true: colors.accent }} thumbColor="#FFFFFF" />
     </View>
   );
 
@@ -114,13 +126,13 @@ export default function NotificationsScreen() {
         <View style={styles.permissionCard}>
           <View style={styles.permissionIcon}><Ionicons name="notifications-outline" size={23} color={colors.accent} /></View>
           <View style={{ flex: 1 }}>
-            <Text style={styles.permissionTitle}>{permission === "granted" ? "Notifications are allowed" : "Turn on notifications"}</Text>
+            <Text style={styles.permissionTitle}>{pushActive ? "Notifications are on" : pushUnavailable ? "Remote push unavailable in this build" : permission === "granted" ? "Permission allowed — setup incomplete" : "Turn on notifications"}</Text>
             <Text style={styles.permissionDescription}>{statusLabel}</Text>
           </View>
-          {permission === "granted" ? <Ionicons name="checkmark-circle" size={22} color={colors.mint} /> : null}
-          {permission !== "granted" ? (
+          {pushActive ? <Ionicons name="checkmark-circle" size={22} color={colors.mint} /> : null}
+          {!pushActive ? (
             <Pressable disabled={requesting || permission === "loading"} onPress={enableNotifications} style={styles.enableButton}>
-              <Text style={styles.enableText}>{requesting ? "Please wait…" : permission === "denied" ? "Settings" : "Enable"}</Text>
+              <Text style={styles.enableText}>{requesting ? "Please wait…" : permission === "denied" ? "Settings" : permission === "granted" ? "Retry" : "Enable"}</Text>
             </Pressable>
           ) : null}
         </View>
@@ -129,7 +141,7 @@ export default function NotificationsScreen() {
         <View style={styles.group}>
           <SettingRow icon="disc-outline" title="New music" description="Highlights and newly added music" value={newMusic} onChange={(enabled) => { void updatePreference("newMusic", enabled); }} />
           <View style={styles.separator} />
-          <SettingRow icon="person-outline" title="Followed artists" description="New releases from artists you follow" value={artistReleases} onChange={(enabled) => { void updatePreference("artistReleases", enabled); }} />
+          <SettingRow icon="person-outline" title="Followed artists" description="Not available yet — LumaMusic doesn't have artist following, so this can't send alerts" value={false} disabled onChange={() => undefined} />
         </View>
 
         <Text style={styles.sectionTitle}>From LumaMusic</Text>
@@ -139,7 +151,7 @@ export default function NotificationsScreen() {
 
         <View style={styles.infoCard}>
           <Ionicons name="information-circle-outline" size={19} color={colors.muted} />
-          <Text style={styles.infoText}>Your preferences sync to LumaMusic's notification service. Remote alerts are sent when new music or app announcements are published.</Text>
+          <Text style={styles.infoText}>When remote push is active, your push token and these preferences are stored by LumaMusic's notification service (Supabase) so alerts can be delivered via Expo/Firebase. Turning every category off removes this device's registration. Alerts are sent manually for new music and app announcements; there is no automatic followed-artist release detection yet.</Text>
         </View>
       </ScrollView>
     </SafeAreaView>

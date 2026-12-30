@@ -46,7 +46,8 @@
           "color": "#F04455"
         }
       ],
-      "./plugins/withLumaNewPipeDesugaring"
+      "./plugins/withLumaNewPipeDesugaring",
+      "./plugins/withAndroidBackupExclusion"
     ],
     "ios": {
       "supportsTablet": true,
