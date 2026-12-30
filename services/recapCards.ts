@@ -6,8 +6,8 @@ export type RecapSummary = {
   activeDays: number; longestStreak: number;
   peakDay?: { label: string; minutes: number };
   topTrack?: { title: string; artist: string; artwork?: string; seconds: number; plays: number };
-  topArtist?: { name: string; seconds: number };
-  topAlbum?: { name: string; seconds: number };
+  topArtist?: { name: string; seconds: number; artwork?: string };
+  topAlbum?: { name: string; seconds: number; artwork?: string };
   topGenre?: string;
 };
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -35,11 +35,13 @@ export function buildRecapCards(summary: RecapSummary): RecapCard[] {
   });
   if (summary.topArtist) cards.push({
     id: "top-artist", eyebrow: "Your top artist", headline: summary.topArtist.name,
-    subline: `${formatListeningTime(summary.topArtist.seconds)} together`
+    subline: `${formatListeningTime(summary.topArtist.seconds)} together`,
+    artwork: summary.topArtist.artwork || undefined
   });
   if (summary.topAlbum) cards.push({
     id: "top-album", eyebrow: "Your top album", headline: summary.topAlbum.name,
-    subline: formatListeningTime(summary.topAlbum.seconds)
+    subline: formatListeningTime(summary.topAlbum.seconds),
+    artwork: summary.topAlbum.artwork || undefined
   });
   if (summary.activeDays > 0) cards.push({
     id: "days", eyebrow: "You showed up", headline: plural(summary.activeDays, "day", "days"),
