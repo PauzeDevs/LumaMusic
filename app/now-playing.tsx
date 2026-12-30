@@ -3,6 +3,7 @@ import { router } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Animated, Easing, Image, Modal, PanResponder, Pressable, Share, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import { LinearGradient } from "expo-linear-gradient";
 import { darkColors, type ThemePalette } from "../theme/colors";
 import type { PlayerStyle, SurfaceStyle } from "../store/preferences";
 import { usePlayerStore } from "../store/player";
@@ -56,6 +57,10 @@ export default function NowPlayingScreen() {
   const progressBarStyle = usePreferencesStore((s) => s.progressBarStyle);
   const playerStyle = usePreferencesStore((s) => s.playerStyle);
   const artworkSize = playerStyleForLayout(playerStyle, windowWidth, windowHeight);
+  // Apple Music layout: artwork bleeds edge to edge across the top ~58% of
+  // the screen and melts into the background. Compact keeps a shorter hero;
+  // vinyl keeps its circular record inside the same hero area.
+  const heroHeight = Math.round(Math.min(windowHeight * (playerStyle === "compact" ? 0.42 : 0.58), windowWidth * 1.18));
   const surfaceStyle = usePreferencesStore((s) => s.surfaceStyle);
   const setPlayerStyle = usePreferencesStore((s) => s.setPlayerStyle);
   const styles = createStyles(colors, isDark, surfaceStyle, artworkSize);
@@ -69,6 +74,7 @@ export default function NowPlayingScreen() {
   const isLocalPlayback = track?.source === "local";
   const [artworkFailed, setArtworkFailed] = useState(false);
   const [stylePickerVisible, setStylePickerVisible] = useState(false);
+  const [menuVisible, setMenuVisible] = useState(false);
   const [sleepTimerVisible, setSleepTimerVisible] = useState(false);
   const [previousArtwork, setPreviousArtwork] = useState<string | null>(null);
   const [videoId, setVideoId] = useState<string | null>(null);
@@ -328,47 +334,53 @@ export default function NowPlayingScreen() {
           artwork card floats over it below the header. */}
       {!videoMode && previousArtwork ? <Image source={{ uri: previousArtwork }} resizeMode="cover" blurRadius={80} style={styles.ambientArtwork} /> : null}
       {!videoMode && track.artwork && !artworkFailed ? <Animated.Image source={{ uri: track.artwork }} resizeMode="cover" blurRadius={80} style={[styles.ambientArtwork, { opacity: artworkCrossfade }]} /> : null}
-      <View pointerEvents="none" style={styles.ambientScrim}>
-        {AMBIENT_SCRIM_BANDS.map((opacity, index) => (
-          <View key={index} style={{ flex: 1, backgroundColor: `rgba(0,0,0,${opacity})` }} />
-        ))}
-      </View>
+      {/* One continuous gradient over the blurred artwork. The old stacked
+          opacity bands showed visible horizontal seams (banding). */}
+      <LinearGradient pointerEvents="none" colors={["rgba(0,0,0,0.10)", "rgba(0,0,0,0.32)", "rgba(0,0,0,0.62)", "rgba(0,0,0,0.86)"]} locations={[0, 0.42, 0.72, 1]} style={styles.ambientScrim} />
       <View style={[styles.content, { paddingTop: insets.top }]}>
       <View style={styles.header}>
-        <View style={styles.headerLeading}>
-          <Pressable onPress={() => router.canGoBack() ? router.back() : router.replace("/(tabs)")} style={styles.headerButton} accessibilityRole="button" accessibilityLabel="Close player">
-            <Ionicons name="chevron-down" size={28} color={colors.muted} />
-          </Pressable>
-        </View>
-        {!videoMode ? <Pressable onPress={chooseSleepTimer} style={styles.headerButton} accessibilityRole="button" accessibilityLabel="Sleep timer"><Ionicons name="ellipsis-horizontal" size={24} color={sleepTimerMinutes !== null ? colors.accent : colors.muted} /></Pressable> : null}
+        <Pressable onPress={() => router.canGoBack() ? router.back() : router.replace("/(tabs)")} style={styles.headerButton} accessibilityRole="button" accessibilityLabel="Close player">
+          <Ionicons name="chevron-down" size={26} color="rgba(255,255,255,0.75)" />
+        </Pressable>
+        <View pointerEvents="none" style={styles.grabber} />
+        <Pressable onPress={() => setMenuVisible(true)} style={styles.headerButton} accessibilityRole="button" accessibilityLabel="More options">
+          <Ionicons name="ellipsis-horizontal" size={24} color={sleepTimerMinutes !== null ? colors.accent : "rgba(255,255,255,0.85)"} />
+        </Pressable>
       </View>
       <View style={styles.main}>
-        <View style={[styles.artworkSlot, { width: artworkSize, height: artworkSize }]}>
-          <View style={[styles.artworkStage, { top: 0, width: artworkSize, height: artworkSize }]}>
-          <View pointerEvents="none" style={[styles.artworkGlow, { borderRadius: videoMode ? 12 : playerStyle === "vinyl" ? 999 : 12 }]} />
-          <Animated.View {...(!videoMode ? artworkGesture.panHandlers : {})} accessibilityRole={videoMode ? undefined : "image"} accessibilityLabel={videoMode ? `${track.title} music video` : `${track.title} artwork. Swipe left or right to change tracks, swipe down to close, or hold to change player style.`} style={[styles.artworkShadow, { borderRadius: videoMode ? 12 : playerStyle === "vinyl" ? 999 : 12, transform: [{ translateY: artworkTranslateY }, { scale: artworkTransformScale }, { rotate: !videoMode && playerStyle === "vinyl" ? vinylRotate : "0deg" }] }]}>
-          <View style={[styles.artFrame, { borderRadius: videoMode ? 12 : playerStyle === "vinyl" ? 999 : 12 }]}>
+        <View style={[styles.hero, { height: heroHeight, marginHorizontal: -28, marginTop: -(insets.top + 54) }]}>
+          <Animated.View {...(!videoMode ? artworkGesture.panHandlers : {})} accessibilityRole={videoMode ? undefined : "image"} accessibilityLabel={videoMode ? `${track.title} music video` : `${track.title} artwork. Swipe left or right to change tracks, swipe down to close, or hold to change player style.`} style={StyleSheet.absoluteFill}>
           {videoMode && hasMusicVideo(videoId, videoMatchTrackId, track) && videoId ? (
             <YouTubeMusicVideoPlayer ref={videoPlayerRef} videoId={videoId} startAt={videoStartPositionRef.current} autoPlay={isPlaying} onReady={handleVideoReady} onProgress={handleVideoProgress} onStateChange={handleVideoStateChange} onError={handleVideoError} onAutoplayBlocked={handleVideoAutoplayBlocked} />
+          ) : playerStyle === "vinyl" ? (
+            <Pressable onLongPress={() => setStylePickerVisible(true)} delayLongPress={420} style={[styles.vinylWrap, { width: artworkSize, height: artworkSize, marginTop: insets.top + 70 }]}>
+              <Animated.View style={[styles.artFrame, { borderRadius: 999, transform: [{ rotate: vinylRotate }] }]}>
+                {track.artwork && !artworkFailed ? <Animated.Image source={{ uri: track.artwork }} resizeMethod="resize" resizeMode="cover" style={[styles.artwork, { opacity: artworkCrossfade }]} onError={() => setArtworkFailed(true)} /> : <View style={styles.artworkFallback}><Ionicons name="musical-notes" size={56} color={colors.accent} /></View>}
+                <View pointerEvents="none" style={styles.vinylGrooves}><View style={styles.vinylGrooveOuter} /><View style={styles.vinylGrooveInner} /><View style={styles.vinylSpindle} /></View>
+              </Animated.View>
+            </Pressable>
           ) : (
             <Pressable onLongPress={() => setStylePickerVisible(true)} delayLongPress={420} style={StyleSheet.absoluteFill}>
               {previousArtwork ? <Image source={{ uri: previousArtwork }} resizeMethod="resize" resizeMode="cover" style={[styles.artwork, StyleSheet.absoluteFill]} /> : null}
-              {track.artwork && !artworkFailed ? <Animated.Image source={{ uri: track.artwork }} resizeMethod="resize" resizeMode="cover" style={[styles.artwork, { opacity: artworkCrossfade }]} onError={() => setArtworkFailed(true)} /> : <View style={styles.artworkFallback}><Ionicons name="musical-notes" size={56} color={colors.accent} /></View>}
-              {playerStyle === "vinyl" ? <View pointerEvents="none" style={styles.vinylGrooves}><View style={styles.vinylGrooveOuter} /><View style={styles.vinylGrooveInner} /><View style={styles.vinylSpindle} /></View> : null}
+              {track.artwork && !artworkFailed ? <Animated.Image source={{ uri: track.artwork }} resizeMethod="resize" resizeMode="cover" style={[styles.artwork, StyleSheet.absoluteFill, { opacity: artworkCrossfade }]} onError={() => setArtworkFailed(true)} /> : <View style={styles.artworkFallback}><Ionicons name="musical-notes" size={56} color={colors.accent} /></View>}
             </Pressable>
           )}
-          </View>
           </Animated.View>
-          </View>
+          {/* Seamless melt: continuous gradient from clear artwork at the top
+              to the darkened blurred background below. No bands, no edge. */}
+          <LinearGradient pointerEvents="none" colors={["rgba(0,0,0,0)", "rgba(0,0,0,0.18)", "rgba(0,0,0,0.55)", "rgba(0,0,0,0.88)"]} locations={[0.38, 0.62, 0.85, 1]} style={StyleSheet.absoluteFill} />
+          <LinearGradient pointerEvents="none" colors={["rgba(0,0,0,0.35)", "rgba(0,0,0,0)"]} locations={[0, 0.22]} style={StyleSheet.absoluteFill} />
         </View>
         <View style={styles.trackInfo}>
           <View style={{ flex: 1 }}>
             <Text numberOfLines={1} style={styles.trackTitle}>{track.title}</Text>
             <Text numberOfLines={1} style={styles.artist}>{track.artist}</Text>
-            {streamQuality && streamQuality.label !== "Unknown" ? <View style={styles.qualityBadge}><Text style={styles.qualityText}>{streamQuality.label}{streamQuality.bitrateKbps ? ` · ${streamQuality.bitrateKbps} kbps` : ""}</Text></View> : null}
           </View>
-          <Pressable style={styles.like} onPress={() => toggleLike(track)}>
-            <Ionicons name={liked ? "heart" : "heart-outline"} size={24} color={colors.accent} />
+          <Pressable style={styles.like} onPress={() => toggleLike(track)} accessibilityRole="button" accessibilityLabel={liked ? "Remove from favourites" : "Add to favourites"}>
+            <Ionicons name={liked ? "heart" : "heart-outline"} size={25} color={liked ? colors.accent : "rgba(255,255,255,0.9)"} />
+          </Pressable>
+          <Pressable style={styles.like} onPress={() => setMenuVisible(true)} accessibilityRole="button" accessibilityLabel="More options">
+            <Ionicons name="ellipsis-horizontal" size={24} color="rgba(255,255,255,0.9)" />
           </Pressable>
         </View>
         {videoMode ? (
@@ -408,32 +420,44 @@ export default function NowPlayingScreen() {
           <Pressable style={styles.play} onPress={handlePlaybackToggle} accessibilityRole="button" accessibilityLabel={displayIsPlaying ? "Pause playback" : "Start playback"}><Ionicons name={displayIsPlaying ? "pause" : "play"} size={52} color={colors.text} /></Pressable>
           <Pressable style={styles.skipButton} onPress={handleNextTrack} accessibilityRole="button" accessibilityLabel="Next track"><Ionicons name="play-forward" size={38} color={colors.text} /></Pressable>
         </View>
-        <View style={styles.transportOptions}>
-          <Pressable onPress={toggleShuffle} accessibilityRole="button" accessibilityLabel="Toggle shuffle"><Ionicons name="shuffle" size={19} color={isShuffled ? colors.accent : colors.muted} /></Pressable>
-          <Pressable onPress={cycleRepeat} accessibilityRole="button" accessibilityLabel="Change repeat mode"><Ionicons name="repeat" size={19} color={repeatMode === "off" ? colors.muted : colors.accent} /></Pressable>
-        </View>
-        {!videoMode ? (
-        <View style={styles.extraControls}>
-            <Pressable style={styles.extraButton} onPress={cycleSpeed}><Ionicons name="speedometer-outline" size={16} color={colors.accent} /><Text style={styles.extraText}>{playbackRate}× speed</Text></Pressable>
-            <Pressable style={styles.extraButton} onPress={chooseSleepTimer}><Ionicons name="moon-outline" size={16} color={colors.accent} /><Text style={styles.extraText}>{sleepTimerMinutes === -1 ? "End of track" : sleepTimerMinutes !== null ? `${sleepTimerMinutes} min timer` : "Sleep timer"}</Text></Pressable>
-        </View>
-        ) : null}
       </View>
       <View style={styles.bottomGlass}>
-        <Pressable onPress={() => router.push("/queue")} accessibilityRole="button" accessibilityLabel="Queue" style={({ pressed }) => [styles.bottomPillAction, pressed && styles.bottomPillActionPressed]}>
-          <Ionicons name="list" size={23} color={colors.muted} />
-        </Pressable>
-        <Pressable onPress={() => Share.share({ message: track.title + " by " + track.artist + " · " + (track.permalink ?? track.youtubeUrl ?? "LumaMusic") })} accessibilityRole="button" accessibilityLabel="Share" style={({ pressed }) => [styles.bottomPillAction, pressed && styles.bottomPillActionPressed]}>
-          <Ionicons name="share-social-outline" size={22} color={colors.muted} />
-        </Pressable>
         <Pressable onPress={() => router.push("/lyrics")} accessibilityRole="button" accessibilityLabel="Lyrics" style={({ pressed }) => [styles.bottomPillAction, pressed && styles.bottomPillActionPressed]}>
-          <Ionicons name="text" size={23} color={colors.muted} />
+          <Ionicons name="chatbubble-ellipses-outline" size={24} color="rgba(255,255,255,0.75)" />
         </Pressable>
         <Pressable onPress={() => router.push("/audio-settings")} accessibilityRole="button" accessibilityLabel="Audio settings" style={({ pressed }) => [styles.bottomPillAction, pressed && styles.bottomPillActionPressed]}>
-          <Ionicons name="options-outline" size={23} color={colors.muted} />
+          <Ionicons name="radio-outline" size={25} color="rgba(255,255,255,0.75)" />
+        </Pressable>
+        <Pressable onPress={() => router.push("/queue")} accessibilityRole="button" accessibilityLabel="Queue" style={({ pressed }) => [styles.bottomPillAction, pressed && styles.bottomPillActionPressed]}>
+          <Ionicons name="list" size={24} color="rgba(255,255,255,0.75)" />
         </Pressable>
       </View>
       </View>
+      <Modal visible={menuVisible} transparent animationType="slide" onRequestClose={() => setMenuVisible(false)}>
+        <Pressable style={styles.stylePickerBackdrop} onPress={() => setMenuVisible(false)}>
+          <Pressable style={styles.stylePickerSheet} onPress={() => undefined}>
+            <View style={styles.stylePickerHandle} />
+            <Text style={styles.stylePickerTitle} numberOfLines={1}>{track.title}</Text>
+            <Text style={styles.stylePickerSubtitle}>{track.artist}{streamQuality && streamQuality.label !== "Unknown" ? " · " + streamQuality.label + (streamQuality.bitrateKbps ? " " + streamQuality.bitrateKbps + " kbps" : "") : ""}</Text>
+            {([
+              { icon: "shuffle", label: "Shuffle", value: isShuffled ? "On" : "Off", active: isShuffled, action: () => toggleShuffle() },
+              { icon: "repeat", label: "Repeat", value: repeatMode === "off" ? "Off" : repeatMode === "one" ? "One" : "All", active: repeatMode !== "off", action: () => cycleRepeat() },
+              { icon: "speedometer-outline", label: "Playback speed", value: playbackRate + "×", active: playbackRate !== 1, action: () => cycleSpeed() },
+              { icon: "moon-outline", label: "Sleep timer", value: sleepTimerMinutes === null ? "Off" : sleepTimerMinutes === -1 ? "End of track" : sleepTimerMinutes + " min", active: sleepTimerMinutes !== null, action: () => { setMenuVisible(false); chooseSleepTimer(); } },
+              { icon: "share-social-outline", label: "Share", value: "", active: false, action: () => { setMenuVisible(false); void Share.share({ message: track.title + " by " + track.artist + " · " + (track.permalink ?? track.youtubeUrl ?? "LumaMusic") }); } },
+              { icon: "text", label: "Lyrics appearance", value: "", active: false, action: () => { setMenuVisible(false); router.push("/lyrics"); } },
+              { icon: "options-outline", label: "Audio settings", value: "", active: false, action: () => { setMenuVisible(false); router.push("/audio-settings"); } },
+              { icon: "image-outline", label: "Player appearance", value: "", active: false, action: () => { setMenuVisible(false); setStylePickerVisible(true); } }
+            ] as { icon: "shuffle" | "repeat" | "speedometer-outline" | "moon-outline" | "share-social-outline" | "text" | "options-outline" | "image-outline"; label: string; value: string; active: boolean; action: () => void }[]).map((item) => (
+              <Pressable key={item.label} onPress={item.action} accessibilityRole="button" accessibilityLabel={item.label} style={styles.menuRow}>
+                <Ionicons name={item.icon} size={20} color={item.active ? colors.accent : colors.muted} />
+                <Text style={styles.menuLabel}>{item.label}</Text>
+                {item.value ? <Text style={[styles.menuValue, item.active && { color: colors.accent }]}>{item.value}</Text> : <Ionicons name="chevron-forward" size={17} color={colors.subtle} />}
+              </Pressable>
+            ))}
+          </Pressable>
+        </Pressable>
+      </Modal>
       <Modal visible={sleepTimerVisible} transparent animationType="slide" onRequestClose={() => setSleepTimerVisible(false)}>
         <Pressable style={styles.stylePickerBackdrop} onPress={() => setSleepTimerVisible(false)}>
           <Pressable style={styles.stylePickerSheet} onPress={() => undefined}>
@@ -476,17 +500,12 @@ export default function NowPlayingScreen() {
   );
 }
 
-// Apple Music-style artwork bleed: colours wash the whole screen, deepening
-// toward the bottom so the controls stay readable. Bands approximate a
-// gradient without a native dependency.
-const AMBIENT_SCRIM_BANDS = [0.16, 0.19, 0.23, 0.28, 0.34, 0.41, 0.48, 0.55, 0.61, 0.66];
-
 function createStyles(colors: ThemePalette, isDark: boolean, surfaceStyle: SurfaceStyle, artworkSize: number) { return StyleSheet.create({
   safe: { ...StyleSheet.absoluteFill, backgroundColor: "#07090D", paddingHorizontal: 0, overflow: "hidden" },
   content: { flex: 1, minWidth: 0, alignSelf: "stretch", paddingHorizontal: 28 },
   ambientArtwork: { ...StyleSheet.absoluteFill, width: "100%", height: "100%", pointerEvents: "none", transform: [{ scale: 1.6 }] },
   ambientScrim: { ...StyleSheet.absoluteFill },
-  header: { height: 54, flexDirection: "row", alignItems: "center", justifyContent: "space-between", position: "relative", zIndex: 3, elevation: 3 },
+  header: { height: 54, flexDirection: "row", alignItems: "center", justifyContent: "space-between", position: "relative", zIndex: 3, elevation: 3, marginHorizontal: -14 },
   headerLeading: { flexDirection: "row", alignItems: "center", gap: 10 },
   headerButton: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   brand: { flexDirection: "row", alignItems: "center", gap: 9 },
@@ -495,7 +514,13 @@ function createStyles(colors: ThemePalette, isDark: boolean, surfaceStyle: Surfa
   headerCopy: { position: "absolute", left: 52, right: 52, top: 0, bottom: 0, alignItems: "center", justifyContent: "center", gap: 3 },
   overline: { color: colors.accent, fontSize: 8, fontWeight: "800", letterSpacing: 1.7 },
   headerTitle: { color: colors.muted, fontSize: 12, lineHeight: 16, fontWeight: "600", includeFontPadding: false, textAlign: "center" },
-  main: { flex: 1, minHeight: 0, alignSelf: "stretch", justifyContent: "space-between", paddingTop: 8, paddingBottom: 6, zIndex: 1 },
+  main: { flex: 1, minHeight: 0, alignSelf: "stretch", justifyContent: "flex-start", paddingBottom: 6, zIndex: 1 },
+  hero: { alignSelf: "stretch", flexShrink: 0, overflow: "hidden", backgroundColor: "#000000" },
+  vinylWrap: { alignSelf: "center" },
+  grabber: { width: 38, height: 5, borderRadius: 3, backgroundColor: "rgba(255,255,255,0.45)" },
+  menuRow: { minHeight: 52, flexDirection: "row", alignItems: "center", gap: 14, paddingHorizontal: 14, borderRadius: 14, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceSoft, marginTop: 7 },
+  menuLabel: { flex: 1, color: colors.text, fontSize: 14, fontWeight: "600" },
+  menuValue: { color: colors.muted, fontSize: 13, fontWeight: "600" },
   artworkSlot: { alignSelf: "center", position: "relative", flexShrink: 0, overflow: "visible", marginBottom: 12 },
   artworkStage: { position: "absolute", alignSelf: "center", maxWidth: "100%", flexShrink: 0, aspectRatio: 1, overflow: "visible" },
   artworkGlow: { ...StyleSheet.absoluteFill, transform: [{ scale: 1.025 }], backgroundColor: "rgba(255,255,255,0.025)", borderWidth: 1, borderColor: isDark ? "rgba(255,255,255,0.10)" : "rgba(255,255,255,0.7)", shadowColor: "#000000", shadowOpacity: isDark ? 0.52 : 0.22, shadowRadius: isDark ? 38 : 24, shadowOffset: { width: 0, height: 22 }, elevation: isDark ? 18 : 5 },
@@ -507,13 +532,13 @@ function createStyles(colors: ThemePalette, isDark: boolean, surfaceStyle: Surfa
   vinylGrooveInner: { position: "absolute", width: "68%", height: "68%", borderRadius: 999, borderWidth: 1, borderColor: "rgba(255,255,255,0.12)" },
   vinylSpindle: { width: 7, height: 7, borderRadius: 4, backgroundColor: "rgba(255,255,255,0.82)", borderWidth: 1, borderColor: "rgba(0,0,0,0.38)" },
   artworkFallback: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: colors.surfaceElevated },
-  trackInfo: { flexDirection: "row", alignItems: "center", gap: 12, marginTop: 4 },
-  trackTitle: { color: colors.text, fontSize: 21, lineHeight: 26, fontWeight: "600", letterSpacing: -0.3 },
-  artist: { color: colors.muted, fontSize: 17, marginTop: 1 },
+  trackInfo: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: -58, zIndex: 2 },
+  trackTitle: { color: "#FFFFFF", fontSize: 22, lineHeight: 27, fontWeight: "600", letterSpacing: -0.3 },
+  artist: { color: "rgba(255,255,255,0.62)", fontSize: 18, lineHeight: 23, marginTop: 1 },
   qualityBadge: { alignSelf: "flex-start", marginTop: 7, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 7, backgroundColor: colors.surfaceSoft, borderWidth: 1, borderColor: colors.border },
   qualityText: { color: colors.muted, fontSize: 10, fontWeight: "700", letterSpacing: 0.35 },
-  like: { width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(255,255,255,0.12)" },
-  progressArea: { marginTop: 12 },
+  like: { width: 40, height: 44, alignItems: "center", justifyContent: "center" },
+  progressArea: { marginTop: 18 },
   externalPlayback: { marginTop: 24, minHeight: 92, alignItems: "center", justifyContent: "center", gap: 10 },
   externalPlaybackHeader: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7 },
   externalPlaybackText: { color: colors.muted, fontSize: 10 },
@@ -521,30 +546,30 @@ function createStyles(colors: ThemePalette, isDark: boolean, surfaceStyle: Surfa
   externalDurationLabel: { color: colors.subtle, fontSize: 8, fontWeight: "800", letterSpacing: 1.5 },
   externalDuration: { color: colors.text, fontSize: 20, fontWeight: "700", fontVariant: ["tabular-nums"] },
   externalPlaybackHint: { color: colors.subtle, fontSize: 9, textAlign: "center" },
-  progressTrack: { height: 5, borderRadius: 3, backgroundColor: "rgba(255,255,255,0.28)", overflow: "hidden", position: "relative" },
+  progressTrack: { height: 4, borderRadius: 2, backgroundColor: "rgba(255,255,255,0.30)", overflow: "hidden", position: "relative" },
   progressTrackClassic: { height: 4, borderRadius: 4 },
   progressTrackWaveform: { height: 34, backgroundColor: "transparent", justifyContent: "center" },
   waveformBars: { width: "100%", height: 34, flexDirection: "row", alignItems: "center", justifyContent: "space-between", position: "relative" },
   waveformBar: { width: 3, borderRadius: 3 },
   waveformThumb: { position: "absolute", width: 7, height: 7, borderRadius: 4, top: 13, marginLeft: -3.5, borderWidth: 1, borderColor: "#FFFFFF" },
   progressHitArea: { position: "absolute", top: -14, bottom: -14, left: 0, right: 0 },
-  progressFill: { height: 5, backgroundColor: "#FFFFFF", borderRadius: 3 },
+  progressFill: { height: 4, backgroundColor: "rgba(255,255,255,0.92)", borderRadius: 2 },
   progressFillClassic: { height: 4, borderRadius: 4 },
   progressThumb: { position: "absolute", width: 12, height: 12, borderRadius: 6, backgroundColor: colors.text, top: -4, marginLeft: -6, borderWidth: 2, borderColor: colors.accent },
   progressThumbClassic: { width: 14, height: 14, borderRadius: 7, top: -3, marginLeft: -7 },
   timeRow: { flexDirection: "row", justifyContent: "space-between", marginTop: 8 },
-  time: { color: colors.muted, fontSize: 12, lineHeight: 16, minWidth: 44, flexShrink: 0, fontVariant: ["tabular-nums"] },
+  time: { color: "rgba(255,255,255,0.55)", fontSize: 12, lineHeight: 16, minWidth: 44, flexShrink: 0, fontVariant: ["tabular-nums"] },
   timeRight: { textAlign: "right", alignSelf: "flex-end" },
   status: { color: colors.muted, fontSize: 10, textAlign: "center", marginTop: 12 },
   error: { color: colors.danger, fontSize: 10, textAlign: "center", marginTop: 12 },
-  controls: { flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 52, marginTop: 20, paddingHorizontal: 8, minHeight: 72 },
+  controls: { flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 58, marginTop: 26, paddingHorizontal: 8, minHeight: 76 },
   skipButton: { width: 48, height: 56, alignItems: "center", justifyContent: "center" },
   play: { width: 64, height: 64, alignItems: "center", justifyContent: "center" },
   transportOptions: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingHorizontal: 22, marginTop: 4 },
   extraControls: { flexDirection: "row", justifyContent: "center", gap: 18, marginTop: 6, flexShrink: 0 },
   extraButton: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, paddingVertical: 10 },
   extraText: { color: colors.muted, fontSize: 13, fontWeight: "500" },
-  videoSwitchButton: { alignSelf: "center", flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, minHeight: 32, paddingHorizontal: 13, borderRadius: 16, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceSoft },
+  videoSwitchButton: { alignSelf: "flex-start", marginTop: 12, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, minHeight: 32, paddingHorizontal: 13, borderRadius: 16, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceSoft },
   videoSwitchText: { color: colors.text, fontSize: 11, fontWeight: "700" },
   bottomGlass: { width: "100%", maxWidth: 420, height: 64, flexShrink: 0, alignSelf: "center", flexDirection: "row", alignItems: "center", justifyContent: "space-around", marginBottom: 8, paddingHorizontal: 6, borderRadius: 0, overflow: "visible", borderWidth: 0, borderColor: "transparent", backgroundColor: "transparent", shadowOpacity: 0, shadowRadius: 0, shadowOffset: { width: 0, height: 0 }, elevation: 0 },
   bottomPillAction: { flex: 1, height: 50, marginHorizontal: 3, borderRadius: 26, alignItems: "center", justifyContent: "center" },
