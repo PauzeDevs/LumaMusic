@@ -21,6 +21,8 @@ export type NativeTransportControlEvent =
 type NativeAudioEventMap = {
   onStateChange: AudioEngineState;
   onCrossfadeComplete: { trackId: string };
+  onCrossfadeCancelled: { trackId: string };
+  onSleepTimerFired: Record<string, never>;
   onMediaItemRequested: { trackId: string };
   onTransportControlRequested: NativeTransportControlEvent;
 };
@@ -44,6 +46,7 @@ type NativeAudioEngineModule = {
   setPlaybackRate(rate: number): Promise<void>;
   setAudioLab(configuration: AudioLabConfiguration): Promise<void>;
   setVolume(volume: number): Promise<void>;
+  setSleepTimer(delayMs: number | null): Promise<void>;
   release(): Promise<void>;
   addListener<K extends keyof NativeAudioEventMap>(
     eventName: K,
@@ -162,6 +165,11 @@ export async function setNativeAudioVolume(volume: number): Promise<void> {
   return nativeModule.setVolume(volume);
 }
 
+export async function setNativeSleepTimer(delayMs: number | null): Promise<void> {
+  if (!nativeModule) return;
+  return nativeModule.setSleepTimer(delayMs);
+}
+
 export async function releaseNativeAudioEngine(): Promise<void> {
   if (nativeModule) await nativeModule.release();
 }
@@ -174,6 +182,16 @@ export function addNativeAudioStateListener(listener: (state: AudioEngineState) 
 export function addNativeAudioCrossfadeCompleteListener(listener: (event: { trackId: string }) => void): EventSubscription | null {
   if (!nativeModule) return null;
   return nativeModule.addListener("onCrossfadeComplete", listener);
+}
+
+export function addNativeAudioCrossfadeCancelledListener(listener: (event: { trackId: string }) => void): EventSubscription | null {
+  if (!nativeModule) return null;
+  return nativeModule.addListener("onCrossfadeCancelled", listener);
+}
+
+export function addNativeAudioSleepTimerFiredListener(listener: () => void): EventSubscription | null {
+  if (!nativeModule) return null;
+  return nativeModule.addListener("onSleepTimerFired", listener);
 }
 
 export function addNativeAudioMediaItemRequestedListener(listener: (event: { trackId: string }) => void): EventSubscription | null {

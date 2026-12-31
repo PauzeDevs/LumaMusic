@@ -1,3 +1,4 @@
+import { safeArtworkParam } from "../../services/artworkUrl";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Animated, FlatList, Image, Pressable, ScrollView, Share, StyleSheet, Text, View, useWindowDimensions, ActivityIndicator } from "react-native";
 import { Ionicons } from "@react-native-vector-icons/ionicons/static";
@@ -43,7 +44,7 @@ export default function ArtistScreen() {
   const { id, name, artwork } = useLocalSearchParams<{ id: string; name?: string; artwork?: string }>();
   const artistId = Array.isArray(id) ? id[0] : id;
   const artistName = Array.isArray(name) ? name[0] : name;
-  const artistArtwork = Array.isArray(artwork) ? artwork[0] : artwork;
+  const artistArtwork = safeArtworkParam(artwork);
   const displayName = artistName || "Artist";
   const [heroFailedUri, setHeroFailedUri] = useState<string | null>(null);
   const favouriteArtists = useLibraryStore((state) => state.favouriteArtists);

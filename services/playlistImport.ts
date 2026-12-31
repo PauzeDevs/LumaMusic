@@ -107,14 +107,25 @@ function parseJsonExport(input: string): ImportedPlaylistEntry[] {
     const source = nestedTrack ?? record;
     const titleValue = source.trackName ?? source.title ?? source.name;
     const artistValue = source.artistName ?? source.artistNames ?? source.artists ?? source.artist ?? source.performer;
-    if (typeof titleValue === "string" && titleValue.trim() && artistValue !== undefined) {
+    // An album object ({name, artists, album_type/total_tracks/release_date})
+    // is not a track: importing it invented a song named after the album.
+    const looksLikeAlbum = !nestedTrack &&
+      (source.album_type !== undefined || source.total_tracks !== undefined ||
+        (source.release_date !== undefined && source.duration_ms === undefined && source.duration === undefined));
+    if (!looksLikeAlbum && typeof titleValue === "string" && titleValue.trim() && artistValue !== undefined) {
       const artist = artistText(artistValue);
       if (artist) entries.push({ title: titleValue.trim(), artist });
     }
 
-    for (const [key, value] of Object.entries(record)) {
-      if (nestedTrack && (key === "track" || key === "song")) continue;
-      if (value && typeof value === "object") stack.push(value);
+    // Push children in reverse so the stack pops them in document order
+    // (sibling objects used to come out reversed), and never descend into
+    // album/artist sub-objects, whose name+artists invented extra entries.
+    const children = Object.entries(record).filter(([key, value]) =>
+      value && typeof value === "object" &&
+      !(nestedTrack && (key === "track" || key === "song")) &&
+      !["album", "artist", "artists", "images", "external_urls"].includes(key));
+    for (let index = children.length - 1; index >= 0; index -= 1) {
+      stack.push(children[index][1]);
     }
   }
   return entries;

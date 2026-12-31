@@ -5,6 +5,9 @@
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
   <!-- Media controls / media-style notification on Android 13+ -->
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <!-- ExoPlayer WAKE_MODE_NETWORK (screen-off streaming) requires both. -->
+  <uses-permission android:name="android.permission.WAKE_LOCK" />
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
   <application>
     <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/automotive_app_desc" />
     <service

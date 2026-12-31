@@ -46,22 +46,31 @@ export function splitLineByBytes(line: string, maxBytes = MAX_BATCH_BYTES): stri
   if (utf8ByteLength(line) <= maxBytes) return [line];
   const chunks: string[] = [];
   let current = "";
+  const hardSplit = (word: string): string => {
+    // A single word longer than the budget: hard-split by code point,
+    // returning the final partial piece as the new current chunk.
+    let rest = word;
+    while (utf8ByteLength(rest) > maxBytes) {
+      let piece = "";
+      for (const char of rest) {
+        if (utf8ByteLength(piece + char) > maxBytes) break;
+        piece += char;
+      }
+      if (!piece) break;
+      chunks.push(piece);
+      rest = rest.slice(piece.length);
+    }
+    return rest;
+  };
   for (const word of line.split(/(\s+)/)) {
     if (!word) continue;
     if (current && utf8ByteLength(current + word) > maxBytes) {
       chunks.push(current.trim());
-      current = word.trimStart();
-      // A single word longer than the budget: hard-split by code point.
-      while (utf8ByteLength(current) > maxBytes) {
-        let piece = "";
-        for (const char of current) {
-          if (utf8ByteLength(piece + char) > maxBytes) break;
-          piece += char;
-        }
-        if (!piece) break;
-        chunks.push(piece);
-        current = current.slice(piece.length);
-      }
+      current = hardSplit(word.trimStart());
+    } else if (!current.trim() && utf8ByteLength(word) > maxBytes) {
+      // First word alone exceeds the budget (the old code appended it whole
+      // and sent a >400-byte query the service rejects).
+      current = hardSplit(word.trimStart());
     } else {
       current += word;
     }
@@ -70,7 +79,7 @@ export function splitLineByBytes(line: string, maxBytes = MAX_BATCH_BYTES): stri
   return chunks.length ? chunks : [line];
 }
 
-async function translateBatch(lines: string[], language: string, signal?: AbortSignal): Promise<string[]> {
+async function translateBatch(lines: string[], language: string, signal?: AbortSignal): Promise<Array<string | null>> {
   const source = lines.join(`\n${LINE_DELIMITER}\n`);
   const params = new URLSearchParams({ q: source, langpair: `auto|${language}` });
   // Per-batch timeout: one hung request used to stall the whole
@@ -100,8 +109,9 @@ async function translateBatch(lines: string[], language: string, signal?: AbortS
       const byNewline = decoded.split(/\r?\n/).filter((part) => part.trim() !== LINE_DELIMITER);
       if (byNewline.length >= result.length) result = byNewline;
     }
-    // A missing/short result line falls back to that line's original text.
-    return lines.map((line, index) => result[index]?.trim() || line);
+    // A missing/short result line is null: the caller shows the original
+    // text but must not cache it as a translation for the whole session.
+    return lines.map((_line, index) => result[index]?.trim() || null);
   } catch (error) {
     if (controller.signal.aborted && !signal?.aborted) {
       throw new Error("Translation service timed out.");
@@ -168,7 +178,7 @@ export async function translateLyricLines(
     const flatChunks = batch.flatMap((item) => item.chunks);
     // A single line split into chunks may itself exceed the byte budget
     // across chunks; translate chunk groups within budget.
-    const translatedChunks: string[] = [];
+    const translatedChunks: Array<string | null> = [];
     const chunkSucceeded: boolean[] = [];
     for (let chunkStart = 0; chunkStart < flatChunks.length;) {
       const group: string[] = [];
@@ -198,11 +208,15 @@ export async function translateLyricLines(
 
     let cursor = 0;
     for (const item of batch) {
-      const value = translatedChunks.slice(cursor, cursor + item.chunks.length).join(" ").trim() || item.text;
+      const parts = translatedChunks.slice(cursor, cursor + item.chunks.length);
       const succeeded = chunkSucceeded.slice(cursor, cursor + item.chunks.length).every(Boolean);
       cursor += item.chunks.length;
+      const complete = succeeded && parts.every((part) => part !== null);
+      const value = complete ? parts.join(" ").trim() || item.text : item.text;
       for (const index of item.indexes) output[index] = value;
-      if (!succeeded) continue; // never cache a fallback as a translation
+      // Only a complete translation is cached; a fallback original would
+      // otherwise masquerade as the translation all session.
+      if (!complete) continue;
       cache.set(`${language}::${item.text}`, value);
       while (cache.size > CACHE_LIMIT) {
         const oldest = cache.keys().next().value;
