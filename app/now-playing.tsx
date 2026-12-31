@@ -120,6 +120,80 @@ const ProgressSection = memo(function ProgressSection({
  * it is the only other subtree that needs the 4Hz position (active line /
  * sung words), and it only subscribes while mounted (lyrics open).
  */
+/** One sung word: colour sweeps in with a short timing instead of
+ * flipping binary at the 4Hz position tick. */
+const LyricWord = memo(function LyricWord({ text, sung, trailingSpace, motionOff }: {
+  text: string; sung: boolean; trailingSpace: boolean; motionOff: boolean;
+}) {
+  const amount = useRef(new Animated.Value(sung ? 1 : 0)).current;
+  useEffect(() => {
+    if (motionOff) { amount.setValue(sung ? 1 : 0); return; }
+    const animation = Animated.timing(amount, {
+      toValue: sung ? 1 : 0, duration: 260, easing: Easing.out(Easing.cubic), useNativeDriver: false
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [sung, motionOff, amount]);
+  const color = amount.interpolate({
+    inputRange: [0, 1],
+    outputRange: ["rgba(255,255,255,0.45)", "rgba(255,255,255,1)"]
+  });
+  return <Animated.Text style={{ color }}>{text}{trailingSpace ? " " : ""}</Animated.Text>;
+});
+
+/**
+ * One lyric line. Scale/opacity spring toward targets based on distance
+ * from the active line. Transforms do not affect layout, so line offsets
+ * (and therefore scroll targets) never move — no jump when a line
+ * activates.
+ */
+const LyricLine = memo(function LyricLine({ styles, text, words, playbackPosition, distance, motionOff, onLayout, onPress, onLongPress }: {
+  styles: NowPlayingStyles;
+  text: string;
+  words?: { text: string; time: number }[];
+  playbackPosition: number;
+  distance: number;
+  motionOff: boolean;
+  onLayout: (y: number) => void;
+  onPress: () => void;
+  onLongPress: () => void;
+}) {
+  const active = distance === 0;
+  const targetOpacity = active ? 1 : distance === 1 ? 0.58 : distance === 2 ? 0.44 : 0.32;
+  const targetScale = active ? 1.03 : 0.98;
+  const opacity = useRef(new Animated.Value(targetOpacity)).current;
+  const scale = useRef(new Animated.Value(targetScale)).current;
+  const firstRender = useRef(true);
+  useEffect(() => {
+    if (firstRender.current || motionOff) {
+      firstRender.current = false;
+      opacity.setValue(targetOpacity);
+      scale.setValue(targetScale);
+      return;
+    }
+    const animations = [
+      Animated.spring(opacity, { toValue: targetOpacity, damping: 20, stiffness: 170, mass: 0.9, useNativeDriver: true }),
+      Animated.spring(scale, { toValue: targetScale, damping: 17, stiffness: 150, mass: 0.9, useNativeDriver: true })
+    ];
+    animations.forEach((a) => a.start());
+    return () => animations.forEach((a) => a.stop());
+  }, [targetOpacity, targetScale, motionOff, opacity, scale]);
+  return (
+    <Pressable onLayout={(event) => onLayout(event.nativeEvent.layout.y)}
+      onPress={onPress} onLongPress={onLongPress}
+      accessibilityRole="button" accessibilityLabel={text}>
+      <Animated.View style={{ opacity, transform: [{ scale }, { translateX: active ? 4 : 0 }] }}>
+        <Text style={[styles.lyricLine, active && styles.lyricLineActive]}>
+          {words?.length ? words.map((word, wordIndex) => (
+            <LyricWord key={wordIndex} text={word.text} sung={word.time <= playbackPosition}
+              trailingSpace={wordIndex < words.length - 1} motionOff={motionOff} />
+          )) : text}
+        </Text>
+      </Animated.View>
+    </Pressable>
+  );
+});
+
 const LyricsOverlay = memo(function LyricsOverlay({
   styles,
   colors,
@@ -144,12 +218,30 @@ const LyricsOverlay = memo(function LyricsOverlay({
   onSeek: (seconds: number) => unknown;
 }) {
   const playbackPosition = usePlayerStore((s) => s.playbackPosition);
+  const motionStyle = usePreferencesStore((s) => s.motionStyle);
+  const motionOff = motionStyle === "off";
   const [overlayLyrics, setOverlayLyrics] = useState<LyricsState>({ status: "unconfigured" });
   const lyricsScrollRef = useRef<ScrollView>(null);
   const lyricLineOffsets = useRef<number[]>([]);
+  // Spring-driven scroll: an Animated.Value springs to the active line and
+  // a listener applies it with animated:false each frame. That gives one
+  // continuous critically-damped glide instead of restarting the native
+  // scrollTo animation on every line change (the old jump/stutter).
+  const scrollY = useRef(new Animated.Value(0)).current;
+  const scrollAnimation = useRef<Animated.CompositeAnimation | null>(null);
+  const userScrollingUntil = useRef(0);
+  const hasScrolledOnce = useRef(false);
+  useEffect(() => {
+    const id = scrollY.addListener(({ value }) => {
+      lyricsScrollRef.current?.scrollTo({ y: Math.max(0, value), animated: false });
+    });
+    return () => { scrollY.removeListener(id); scrollAnimation.current?.stop(); };
+  }, [scrollY]);
   useEffect(() => {
     let cancelled = false;
     setOverlayLyrics({ status: "loading" });
+    lyricLineOffsets.current = [];
+    hasScrolledOnce.current = false;
     getLyrics(track, lyricsProvider).then((result) => { if (!cancelled) setOverlayLyrics(result); })
       .catch(() => { if (!cancelled) setOverlayLyrics({ status: "error" }); });
     return () => { cancelled = true; };
@@ -162,9 +254,27 @@ const LyricsOverlay = memo(function LyricsOverlay({
   }, [overlayLyrics, playbackPosition]);
   useEffect(() => {
     if (activeLyricIndex < 0) return;
+    if (Date.now() < userScrollingUntil.current) return;
     const top = lyricLineOffsets.current[activeLyricIndex];
-    if (top !== undefined) lyricsScrollRef.current?.scrollTo({ y: Math.max(0, top - 140), animated: true });
-  }, [activeLyricIndex]);
+    if (top === undefined) return;
+    const target = Math.max(0, top - 140);
+    scrollAnimation.current?.stop();
+    if (!hasScrolledOnce.current || motionOff) {
+      // First positioning (or reduced motion): land directly, no glide
+      // from the top of the song.
+      hasScrolledOnce.current = true;
+      scrollY.setValue(target);
+      return;
+    }
+    scrollAnimation.current = Animated.spring(scrollY, {
+      toValue: target,
+      damping: motionStyle === "subtle" ? 30 : 24,
+      stiffness: motionStyle === "subtle" ? 110 : 140,
+      mass: 1,
+      useNativeDriver: false
+    });
+    scrollAnimation.current.start();
+  }, [activeLyricIndex, motionOff, motionStyle, scrollY]);
   return (
     <View style={styles.lyricsOverlay}>
       <View style={styles.lyricsHeader}>
@@ -181,23 +291,24 @@ const LyricsOverlay = memo(function LyricsOverlay({
         </Pressable>
       </View>
       {overlayLyrics.status === "available" ? (
-        <ScrollView ref={lyricsScrollRef} style={styles.lyricsScroll} showsVerticalScrollIndicator={false} contentContainerStyle={styles.lyricsContent}>
-          {overlayLyrics.lines.map((line, index) => {
-            const active = index === activeLyricIndex;
-            const words = active ? line.words : undefined;
-            return (
-              <Pressable key={index} onLayout={(event) => { lyricLineOffsets.current[index] = event.nativeEvent.layout.y; }}
-                onPress={() => { if (line.time !== null) void onSeek(line.time); }}
-                onLongPress={() => router.navigate("/lyrics")}
-                accessibilityRole="button" accessibilityLabel={line.text}>
-                <Text style={[styles.lyricLine, active && styles.lyricLineActive, index < activeLyricIndex && styles.lyricLinePast]}>
-                  {words?.length ? words.map((word, wordIndex) => (
-                    <Text key={wordIndex} style={word.time <= playbackPosition ? styles.lyricWordSung : styles.lyricWordUpcoming}>{word.text}{wordIndex < words.length - 1 ? " " : ""}</Text>
-                  )) : line.text}
-                </Text>
-              </Pressable>
-            );
-          })}
+        <ScrollView ref={lyricsScrollRef} style={styles.lyricsScroll} showsVerticalScrollIndicator={false} contentContainerStyle={styles.lyricsContent}
+          onScrollBeginDrag={() => {
+            // User grabbed the list: stop the spring and hold auto-scroll
+            // for a few seconds so it never fights their finger.
+            scrollAnimation.current?.stop();
+            userScrollingUntil.current = Date.now() + 3000;
+          }}
+          onMomentumScrollEnd={() => { userScrollingUntil.current = Date.now() + 1500; }}>
+          {overlayLyrics.lines.map((line, index) => (
+            <LyricLine key={index} styles={styles} text={line.text}
+              words={index === activeLyricIndex ? line.words : undefined}
+              playbackPosition={playbackPosition}
+              distance={activeLyricIndex < 0 ? 3 : Math.abs(index - activeLyricIndex)}
+              motionOff={motionOff}
+              onLayout={(y) => { lyricLineOffsets.current[index] = y; }}
+              onPress={() => { if (line.time !== null) void onSeek(line.time); }}
+              onLongPress={() => router.navigate("/lyrics")} />
+          ))}
         </ScrollView>
       ) : (
         <View style={styles.lyricsState}>
@@ -791,8 +902,8 @@ function createStyles(colors: ThemePalette, isDark: boolean, surfaceStyle: Surfa
   qualityText: { color: colors.muted, fontSize: 10, fontWeight: "700", letterSpacing: 0.35 },
   like: { width: 40, height: 44, alignItems: "center", justifyContent: "center" },
   lyricPreview: { flexDirection: "row", alignItems: "center", gap: 10, marginTop: 14, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 18, backgroundColor: "rgba(255,255,255,0.08)", borderWidth: StyleSheet.hairlineWidth, borderColor: "rgba(255,255,255,0.18)" },
-  lyricPreviewCurrent: { color: "#FFFFFF", fontSize: 16, lineHeight: 21, fontWeight: "600", paddingRight: 4 },
-  lyricPreviewNext: { color: "rgba(255,255,255,0.55)", fontSize: 14, lineHeight: 19, paddingRight: 4 },
+  lyricPreviewCurrent: { color: "#FFFFFF", fontSize: 16, lineHeight: 21, fontWeight: "600" },
+  lyricPreviewNext: { color: "rgba(255,255,255,0.55)", fontSize: 14, lineHeight: 19 },
   progressArea: { marginTop: 14, zIndex: 2 },
   externalPlayback: { marginTop: 24, minHeight: 92, alignItems: "center", justifyContent: "center", gap: 10 },
   externalPlaybackHeader: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7 },
@@ -833,15 +944,12 @@ function createStyles(colors: ThemePalette, isDark: boolean, surfaceStyle: Surfa
   lyricsOverlay: { flex: 1, minHeight: 0 },
   lyricsHeader: { flexDirection: "row", alignItems: "center", gap: 14, marginTop: 18, marginBottom: 22 },
   lyricsThumb: { width: 58, height: 58, borderRadius: 8 },
-  lyricsHeaderTitle: { color: "#FFFFFF", fontSize: 19, fontWeight: "700", paddingRight: 4 },
-  lyricsHeaderArtist: { color: "rgba(255,255,255,0.72)", fontSize: 16, marginTop: 2, paddingRight: 4 },
+  lyricsHeaderTitle: { color: "#FFFFFF", fontSize: 19, fontWeight: "700" },
+  lyricsHeaderArtist: { color: "rgba(255,255,255,0.72)", fontSize: 16, marginTop: 2 },
   lyricsScroll: { flex: 1 },
   lyricsContent: { paddingBottom: 180, gap: 26 },
-  lyricLine: { color: "rgba(255,255,255,0.42)", fontSize: 31, lineHeight: 39, fontWeight: "800", letterSpacing: -0.4, paddingRight: 6 },
+  lyricLine: { color: "#FFFFFF", fontSize: 31, lineHeight: 39, fontWeight: "800", letterSpacing: -0.4 },
   lyricLineActive: { color: "#FFFFFF" },
-  lyricLinePast: { color: "rgba(255,255,255,0.30)" },
-  lyricWordSung: { color: "#FFFFFF" },
-  lyricWordUpcoming: { color: "rgba(255,255,255,0.45)" },
   lyricsState: { flex: 1, alignItems: "flex-start", gap: 14, paddingTop: 30 },
   lyricsStateText: { color: "rgba(255,255,255,0.75)", fontSize: 20, fontWeight: "700" },
   quoteIconActive: { color: "#FFFFFF", backgroundColor: "rgba(255,255,255,0.22)", borderRadius: 8, overflow: "hidden", paddingHorizontal: 5 },

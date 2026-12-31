@@ -343,7 +343,7 @@ function makeStyles(colors: ThemePalette, isDark: boolean) { return StyleSheet.c
   eqArtBar: { width: 5, borderRadius: 4 },
   presetRow: { flexDirection: "row", gap: 8, marginBottom: 18 },
   presetChip: { flex: 1, minWidth: 0, alignItems: "center", paddingVertical: 10, paddingHorizontal: 4, borderRadius: 12, backgroundColor: colors.surfaceSoft },
-  presetText: { color: colors.text, fontSize: 15, flexShrink: 1 },
+  presetText: { color: colors.text, fontSize: 15, flex: 1, minWidth: 0, textAlign: "center" },
   bandGrid: { gap: 16 },
   bandRow: { gap: 6 },
   bandLabels: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },

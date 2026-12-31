@@ -95,7 +95,7 @@ export default function AppearanceScreen() {
       <View style={[styles.panel, styles.motionPanel]}>
         <View style={styles.intensityRow}>
           {([{ value: 20, label: "Quiet" }, { value: 60, label: "Balanced" }, { value: 100, label: "Expressive" }] as const).map((item) => <Pressable key={item.value} onPress={() => setAnimationIntensity(item.value)} style={[styles.intensityOption, animationIntensity === item.value && styles.selected]} accessibilityRole="radio" accessibilityLabel={`${item.label} animation intensity`} accessibilityState={{ selected: animationIntensity === item.value }}>
-            <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={[styles.optionText, animationIntensity === item.value && { color: colors.accent }]}>{item.label}</Text>
+            <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={[styles.optionText, { textAlign: "center" }, animationIntensity === item.value && { color: colors.accent }]}>{item.label}</Text>
           </Pressable>)}
         </View>
       </View>
@@ -119,7 +119,7 @@ function makeStyles(c: ReturnType<typeof useTheme>["colors"], isDark: boolean) {
     copy: { color: c.muted, fontSize: 15, lineHeight: 20, marginBottom: 12 }, panel: { borderRadius: 16, backgroundColor: c.surface },
     accentGrid: { padding: 8 }, accentOption: { minHeight: 52, borderRadius: 12, paddingHorizontal: 12, flexDirection: "row", alignItems: "center", gap: 12 },
     selected: { backgroundColor: c.surfaceSoft },
-    swatch: { width: 24, height: 24, borderRadius: 12 }, optionText: { color: c.text, fontSize: 17, flexShrink: 1, paddingRight: 6 },
+    swatch: { width: 24, height: 24, borderRadius: 12 }, optionText: { color: c.text, fontSize: 17, flex: 1, minWidth: 0 },
     motionPanel: { paddingHorizontal: 16 }, motionOption: { minHeight: 64, flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: c.border },
     last: { borderBottomWidth: 0 }, optionDetail: { color: c.muted, fontSize: 15, lineHeight: 20, marginTop: 2 },
     modeIcon: { width: 30, alignItems: "center", justifyContent: "center" },
