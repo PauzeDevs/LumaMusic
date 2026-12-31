@@ -34,8 +34,6 @@ export type Deadline = {
 export function createDeadline(timeoutMs: number = RESOLVE_DEADLINE_MS): Deadline {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(new ResolveDeadlineError()), timeoutMs);
-  // Never keep a Node/test process alive just for this timer.
-  (timer as { unref?: () => void }).unref?.();
   return {
     signal: controller.signal,
     cancel: () => clearTimeout(timer),
