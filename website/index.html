@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#0b0b10">
+<meta name="theme-color" content="#fbfbfd">
 <meta name="description" content="LumaMusic — a free, no-ads Android music player with an Apple Music look, synced lyrics, Re'cap, modules and optional lossless. By PauzeDevs.">
 <meta property="og:type" content="website">
 <meta property="og:title" content="LumaMusic — Music, beautifully yours.">
@@ -13,282 +13,266 @@
 <link rel="canonical" href="https://lumamusic.devs.surf/">
 <title>LumaMusic — Music, beautifully yours.</title>
 <link rel="icon" href="./assets/lumamusic-icon.png" type="image/png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Inter+Tight:wght@600;700;800;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="./styles.css?v=19">
+<link rel="stylesheet" href="./styles.css?v=20">
 </head>
 <body>
-<header class="nav"><div class="nav-inner container">
-  <a class="brand" href="#top"><img src="./assets/lumamusic-icon.png" alt=""> LumaMusic</a>
-  <nav><a href="#tour">Tour</a><a href="#features">Features</a><a href="#reviews">Reviews</a><a href="#faq">FAQ</a></nav>
-  <a class="btn btn-red" href="https://github.com/PauzeDevs/LumaMusic/releases" target="_blank" rel="noopener">Download</a>
-</div></header>
+<header class="nav">
+  <div class="nav-inner">
+    <a class="brand" href="#top"><img src="./assets/lumamusic-icon.png" alt="" width="22" height="22">LumaMusic</a>
+    <nav aria-label="Primary">
+      <a href="#overview">Overview</a>
+      <a href="#features">Features</a>
+      <a href="#reviews">Reviews</a>
+      <a href="#faq">FAQ</a>
+    </nav>
+    <a class="btn btn-dark btn-small" href="https://github.com/PauzeDevs/LumaMusic/releases" target="_blank" rel="noopener">Download</a>
+  </div>
+</header>
+
 <main id="top">
-  <section class="hero"><div class="container hero-inner">
-    <div class="hero-glow" aria-hidden="true"></div>
-    <p class="pill">v0.1.0 now live for Android · iOS · macOS · Google TV coming soon</p>
-    <h1>music, but<br><span class="grad">make it yours &lt;3</span></h1>
-    <p class="sub">Free. No ads. Just music — with an Apple Music look, synced lyrics, a Re'cap worth posting, and optional lossless.</p>
-    <div class="cta">
-      <a class="btn btn-red btn-lg" href="https://github.com/PauzeDevs/LumaMusic/releases" target="_blank" rel="noopener">⬇ Download for Android</a>
-      <a class="btn btn-glass btn-lg" href="#tour">Take a quick tour</a>
+  <!-- Hero -->
+  <section class="hero" id="overview">
+    <div class="container center reveal">
+      <p class="eyebrow">LumaMusic v0.1.0</p>
+      <h1>Music, beautifully yours.</h1>
+      <p class="subhead">A free, no-ads music player for Android with an Apple Music look, synced lyrics, Re'cap stories, and optional lossless.</p>
+      <div class="cta">
+        <a class="btn btn-dark" href="https://github.com/PauzeDevs/LumaMusic/releases" target="_blank" rel="noopener">Download for Android</a>
+        <a class="link-arrow" href="#features">Explore features</a>
+      </div>
+      <p class="fine">Now live for Android · 31 December 2026<br>iOS, macOS and Google TV coming soon.</p>
     </div>
-    <div class="phones hero-phones" aria-label="Real LumaMusic app screenshots">
-      <figure class="phone phone-side tilt-l"><img src="./assets/screenshots/lyrics.svg" alt="Synced lyrics in LumaMusic for California Love by Cheema Y and Gur Sidhu" width="640" height="1214"><figcaption>Lyrics</figcaption></figure>
-      <figure class="phone phone-main"><img src="./assets/screenshots/now-playing-505.svg" alt="Now Playing in LumaMusic for 505 by Arctic Monkeys, artwork bleeding into the background" width="640" height="1292"><figcaption>Now Playing</figcaption></figure>
-      <figure class="phone phone-side tilt-r"><img src="./assets/screenshots/now-playing-rubbers.svg" alt="Now Playing in LumaMusic for Rubbers by Nanku and Karun with circular artwork" width="640" height="1292" loading="lazy"><figcaption>Artwork, your way</figcaption></figure>
-      <figure class="phone phone-recap"><img src="./assets/screenshots/recap.svg" alt="LumaMusic Re'cap December 2026 story card: Your Re'cap is here" width="640" height="1265" loading="lazy"><figcaption>Re'cap</figcaption></figure>
+    <div class="container reveal">
+      <figure class="device hero-device">
+        <img src="./assets/screenshots/now-playing-505.svg" alt="Now Playing in LumaMusic for 505 by Arctic Monkeys, artwork bleeding into the background" width="640" height="1292">
+      </figure>
+      <p class="caption center">Now Playing in LumaMusic. Real screenshot, untouched.</p>
     </div>
-    <p class="note">Real screens from the app. No mockups, no renders.</p>
-    <dl class="hero-meta">
-      <div><dt>Price</dt><dd>Free forever</dd></div>
-      <div><dt>Ads</dt><dd>None, ever</dd></div>
-      <div><dt>Account</dt><dd>Not needed</dd></div>
-      <div><dt>Platform</dt><dd>Android</dd></div>
-    </dl>
-  </div></section>
+  </section>
 
-  <div class="marquee" aria-hidden="true"><span>LOSSLESS FLAC ✦ SYNCED LYRICS ✦ RE'CAP ✦ VERIFIED VIDEOS ✦ NO ADS ✦ FREE FOREVER ✦&nbsp;</span><span>LOSSLESS FLAC ✦ SYNCED LYRICS ✦ RE'CAP ✦ VERIFIED VIDEOS ✦ NO ADS ✦ FREE FOREVER ✦&nbsp;</span></div>
+  <!-- Highlights strip -->
+  <section class="strip" aria-label="Highlights">
+    <div class="container strip-grid">
+      <div><strong>Free</strong><span>No premium tier</span></div>
+      <div><strong>No ads</strong><span>None, ever</span></div>
+      <div><strong>No account</strong><span>Just open and play</span></div>
+      <div><strong>Android</strong><span>v0.1.0, live now</span></div>
+    </div>
+  </section>
 
-  <section id="tour" class="section tour"><div class="container">
-    <div class="section-head reveal"><p class="kicker">Quick tour</p><h2>tap around.<br>the bars work like the real ones.</h2>
-    <p class="lede">Real screenshots, real app. Pick a tab.</p></div>
-    <div class="tour-wrap reveal">
-      <div class="phone tour-phone"><div class="tour-screen">
-        <img class="tour-img is-active" data-page="now" src="./assets/screenshots/now-playing-505.svg" alt="Now Playing in LumaMusic for 505 by Arctic Monkeys" width="640" height="1292">
-        <img class="tour-img" data-page="lyrics" src="./assets/screenshots/lyrics.svg" alt="Synced lyrics in LumaMusic for California Love" width="640" height="1214" loading="lazy">
-        <img class="tour-img" data-page="recap" src="./assets/screenshots/recap.svg" alt="LumaMusic Re'cap story card" width="640" height="1265" loading="lazy">
-        <img class="tour-img" data-page="artist" src="./assets/screenshots/now-playing-rubbers.svg" alt="Now Playing artwork in LumaMusic for Rubbers by Nanku and Karun" width="640" height="1292" loading="lazy">
-        <div class="mini-player"><div><b id="mini-title">505</b><small id="mini-artist">Arctic Monkeys</small></div>
-          <button id="mini-play" type="button" aria-label="Play or pause demo">▶</button></div>
-        <nav class="tab-bar" aria-label="Tour tabs">
-          <button class="is-active" data-tab="now" type="button" aria-pressed="true">▶<small>Now Playing</small></button>
-          <button data-tab="lyrics" type="button" aria-pressed="false">♫<small>Lyrics</small></button>
-          <button data-tab="recap" type="button" aria-pressed="false">✦<small>Re'cap</small></button>
-          <button data-tab="artist" type="button" aria-pressed="false">◉<small>Artist</small></button>
-        </nav>
-      </div></div>
-      <div class="tour-copy">
-        <h3 id="tour-title">Now Playing — artwork that bleeds</h3>
-        <p id="tour-text">The cover floats in and fills the screen. Controls stay clean, pause actually sticks on the lock screen too.</p>
-        <ul class="tour-list">
-          <li><b>Now Playing</b> — bleed artwork, clean controls</li><li><b>Lyrics</b> — synced, shareable</li>
-          <li><b>Re'cap</b> — your story, 9:16 ready</li><li><b>Artist</b> — heroes, top songs, albums up top</li>
-        </ul>
+  <!-- Feature: Lyrics -->
+  <section class="section feature">
+    <div class="container feature-grid">
+      <div class="feature-copy reveal">
+        <p class="eyebrow">Lyrics</p>
+        <h2>Every line,<br>in time with the song.</h2>
+        <p>Synced lyrics follow the music line by line. Long-press to select the lines you love, then share them as a clean, artwork-tinted card — sized for your story.</p>
+        <p class="caveat">Lyrics availability depends on what the catalogue has for each track.</p>
+      </div>
+      <figure class="device reveal">
+        <img src="./assets/screenshots/lyrics.svg" alt="Synced lyrics in LumaMusic for California Love by Cheema Y and Gur Sidhu" width="640" height="1214" loading="lazy">
+      </figure>
+    </div>
+  </section>
+
+  <!-- Feature: Re'cap (dark) -->
+  <section class="section feature dark">
+    <div class="container feature-grid reverse">
+      <figure class="device reveal">
+        <img src="./assets/screenshots/recap.svg" alt="LumaMusic Re'cap December 2026 story card: Your Re'cap is here" width="640" height="1265" loading="lazy">
+      </figure>
+      <div class="feature-copy reveal">
+        <p class="eyebrow">Re'cap</p>
+        <h2>Your listening.<br>Worth posting.</h2>
+        <p>Minutes, top song, top artist, and streak — presented as bold story cards with real artist photos. Monthly or yearly, ready to share in 9:16.</p>
+        <p class="caveat">Your numbers only. No invented worldwide percentiles.</p>
       </div>
     </div>
-  </div></section>
+  </section>
 
-  <section id="whats-new" class="section"><div class="container">
-    <div class="launch-panel reveal">
-      <p class="kicker">Launch · 31 December 2026</p>
+  <!-- Feature: Artwork -->
+  <section class="section feature">
+    <div class="container feature-grid">
+      <div class="feature-copy reveal">
+        <p class="eyebrow">Now Playing</p>
+        <h2>Artwork that<br>fills the screen.</h2>
+        <p>Album art floats in and bleeds into the background. Controls stay clean and out of the way — and pause actually sticks, on the lock screen too.</p>
+        <p class="caveat">Inspired by Apple Music. Not affiliated with Apple.</p>
+      </div>
+      <figure class="device reveal">
+        <img src="./assets/screenshots/now-playing-rubbers.svg" alt="Now Playing in LumaMusic for Rubbers by Nanku and Karun with circular artwork" width="640" height="1292" loading="lazy">
+      </figure>
+    </div>
+  </section>
+
+  <!-- What's new -->
+  <section class="section tinted" id="whats-new">
+    <div class="container narrow reveal">
+      <p class="eyebrow">What's new</p>
       <h2>LumaMusic v0.1.0 is live for Android.</h2>
       <p class="lede">Our biggest update ever — new look, faster playback, smarter everything. Still completely free, no ads. Just music.</p>
-      <div class="cta launch-cta">
-        <a class="btn btn-red btn-lg" href="https://github.com/PauzeDevs/LumaMusic/releases" target="_blank" rel="noopener">⬇ Download v0.1.0</a>
-        <a class="btn btn-glass btn-lg" href="#reviews">Read reviews</a>
-      </div>
-      <ul class="apk-guide">
-        <li><b>arm64</b> — recommended for most modern Android phones</li>
-        <li><b>armeabi-v7a</b> — for older 32-bit ARM devices</li>
+      <ul class="checklist">
+        <li>Apple Music-style design everywhere, artwork bleeding into Now Playing</li>
+        <li>Lossless FLAC with your own free Muzo key — badge only when real FLAC plays</li>
+        <li>Music videos from the artist's own channel or their label, not random uploads</li>
+        <li>Re'cap decorated: bold story cards, real artist photos, shareable 9:16</li>
+        <li>Editorial playlists for every genre, plus Made For You shelves</li>
+        <li>Playlist import from public Spotify, Apple Music and YouTube Music links</li>
+        <li>Share lyrics as artwork cards; synced lyrics with translation</li>
+        <li>Faster song starts; source-error and age-restricted tracks recover automatically</li>
+        <li>Lock-screen controls that work properly — pause sticks, one clean media card</li>
+        <li>Smaller app — the APK shrank by several MB</li>
       </ul>
-      <div class="changelog">
-        <h3>What's new in v0.1.0</h3>
-        <ul>
-          <li>Apple Music-style design everywhere, artwork bleeding into Now Playing</li>
-          <li>Lossless FLAC with your own free Muzo key — badge only when real FLAC plays</li>
-          <li>Music videos from the artist's own channel or their label, not random uploads</li>
-          <li>Re'cap decorated: bold story cards, real artist photos, shareable 9:16</li>
-          <li>Editorial playlists for every genre, plus Made For You shelves</li>
-          <li>Playlist import from public Spotify, Apple Music and YouTube Music links</li>
-          <li>Share lyrics as artwork cards; synced lyrics with translation</li>
-          <li>Faster song starts; source-error and age-restricted tracks recover automatically</li>
-          <li>Lock-screen controls that work properly — pause sticks, one clean media card</li>
-          <li>Smaller app — the APK shrank by several MB</li>
-        </ul>
+      <p class="fine left"><strong>arm64</strong> for most modern Android phones · <strong>armeabi-v7a</strong> for older 32-bit ARM devices.<br>
+      <strong>Coming soon:</strong> iOS · macOS · Google TV</p>
+    </div>
+  </section>
+
+  <!-- Features grid -->
+  <section class="section" id="features">
+    <div class="container">
+      <div class="section-head reveal">
+        <p class="eyebrow">Features</p>
+        <h2>Everything a fan wants.<br>Nothing they don't.</h2>
       </div>
-      <p class="coming-soon"><b>Coming soon:</b> iOS · macOS · Google TV</p>
+      <div class="card-grid">
+        <article class="card reveal"><h3>Apple Music look</h3><p>Full-bleed artwork, glass buttons, artist heroes and playlist washes — light and dark, made for Android.</p><p class="caveat">Inspired by, not affiliated with Apple.</p></article>
+        <article class="card reveal"><h3>Synced lyrics, shareable</h3><p>Line-by-line lyrics that follow the song. Select your favourite lines and share an artwork card to your story.</p><p class="caveat">Depends on catalogue lyrics for the track.</p></article>
+        <article class="card reveal"><h3>Re'cap</h3><p>Minutes, top song, top artist and streak as bold story cards — monthly or yearly, ready for Instagram and Facebook.</p><p class="caveat">Your numbers only — no fake percentiles.</p></article>
+        <article class="card reveal"><h3>Optional lossless</h3><p>Bring your own free Muzo Data key for true FLAC, with an honest Lossless badge only when FLAC is really playing.</p><p class="caveat">Your key stays on your phone. We never see it.</p></article>
+        <article class="card reveal"><h3>Verified-channel videos</h3><p>Videos come from the artist's own channel or their label — never random uploads. The song stays in sync.</p><p class="caveat">No verified channel, no video.</p></article>
+        <article class="card reveal"><h3>Playlist import</h3><p>Paste a public Spotify, Apple Music or YouTube Music playlist link. Tracks are matched, unmatched ones listed.</p><p class="caveat">Public links only.</p></article>
+        <article class="card reveal"><h3>Editorial playlists</h3><p>Hand-picked playlists for every genre, plus Made For You shelves built from what you actually play.</p><p class="caveat">Hand-picked, so shelves grow at human speed.</p></article>
+        <article class="card reveal"><h3>Real modules</h3><p>Lyrics, music video, crossfade, data saver, stats, liquid glass, sleep timer — toggles that actually do something.</p><p class="caveat">Some modules need a key or permission.</p></article>
+        <article class="card reveal"><h3>Free, no ads, no account</h3><p>Anyone can listen. Your library, likes and stats live on your device — not on our servers, because there aren't any.</p><p class="caveat">Android first; iOS, macOS and Google TV coming soon.</p></article>
+      </div>
     </div>
-  </div></section>
+  </section>
 
-  <section id="features" class="section"><div class="container">
-    <div class="section-head reveal"><p class="kicker">Features</p><h2>features,<br>no fluff.</h2><p class="lede">Everything a fan actually wants, nothing they don't.</p></div>
-    <div class="grid bento">
-      <article class="card wide"><span class="icon">🍎</span><h3>Apple Music look</h3><p>Full-bleed artwork that melts into the player, glass buttons, artist heroes, playlist washes — light and dark, made for Android.</p><p class="caveat">Honest bit: inspired by, not affiliated with Apple.</p></article>
-      <article class="card"><span class="icon">🎤</span><h3>Synced lyrics, shareable</h3><p>Line-by-line lyrics that follow the song. Long-press lines, pick your favourites, share an Apple-style card to your story.</p><p class="caveat">Honest bit: lyrics depend on what the catalogue has for that track.</p></article>
-      <article class="card"><span class="icon">📊</span><h3>Re'cap</h3><p>Your minutes, top song, top artist and streak as bold story cards — monthly or yearly, ready for Instagram and Facebook.</p><p class="caveat">Honest bit: your numbers only — no fake worldwide percentiles.</p></article>
-      <article class="card"><span class="icon">🧩</span><h3>Real modules</h3><p>Lyrics, music video, crossfade, data saver, stats, liquid glass, sleep timer — toggles that actually do something.</p><p class="caveat">Honest bit: some modules need the matching service key or permission.</p></article>
-      <article class="card"><span class="icon">🎧</span><h3>Optional lossless</h3><p>Bring your own free Muzo Data key and get true FLAC with an honest Lossless badge — only when FLAC is really playing.</p><p class="caveat">Honest bit: you bring your own free Muzo key; we never see it.</p></article>
-      <article class="card"><span class="icon">🔗</span><h3>Playlist import</h3><p>Paste a public Spotify, Apple Music or YouTube Music playlist link. We match the tracks and show you anything unmatched.</p><p class="caveat">Honest bit: public links only, and unmatched tracks are listed, not hidden.</p></article>
-      <article class="card"><span class="icon">🎬</span><h3>Verified-channel videos</h3><p>Videos come from the artist's own channel or their label — never random uploads. The song stays the source of truth, so lyrics never drift.</p><p class="caveat">Honest bit: no verified channel, no video — we would rather show nothing.</p></article>
-      <article class="card"><span class="icon">✨</span><h3>Editorial playlists</h3><p>Hand-picked playlists for every genre, plus Made For You shelves built from what you actually play.</p><p class="caveat">Honest bit: hand-picked by a human, so shelves grow at human speed.</p></article>
-      <article class="card wide"><span class="icon">🆓</span><h3>Free, no ads, no account</h3><p>Anyone can listen. Your library, likes and stats live on your device — not on our servers, because there aren't any.</p><p class="caveat">Honest bit: Android first; iOS, macOS and Google TV are coming soon.</p></article>
+  <!-- Reviews -->
+  <section class="section tinted" id="reviews">
+    <div class="container">
+      <div class="section-head reveal">
+        <p class="eyebrow">Reviews</p>
+        <h2>Loved by listeners.</h2>
+        <p class="lede">Real reviews from real listeners — nothing invented, ever.</p>
+      </div>
+      <div class="reviews-summary reveal" aria-label="Rating summary">
+        <p class="rating-big"><span id="rating-count">9.2</span><span class="rating-of">/10</span></p>
+        <p>Rated <strong>9.2/10</strong> by early listeners · Lyrics 9.6 · Artist pages 9.3 · Now Playing 8.7 · v0.1.0, 31 December 2026</p>
+      </div>
+      <!-- REAL REVIEWS GO HERE. Only publish reviews people actually sent.
+           Copy a card, fill in their own words, name (or Anonymous
+           listener), ratings and date. Never add a review count. -->
+      <div class="card-grid reviews-grid">
+        <article class="card review-card reveal">
+          <p class="review-score">9.0<span>/10</span></p>
+          <ul class="rating-breakdown">
+            <li>Lyrics / Now Playing <b>10/10</b></li>
+            <li>Now Playing <b>9/10</b></li>
+            <li>Artist pages <b>8/10</b></li>
+          </ul>
+          <footer><b>Anonymous listener</b><span>Android · 31 December 2026</span></footer>
+        </article>
+        <article class="card review-card reveal">
+          <p class="review-score">9.0<span>/10</span></p>
+          <ul class="rating-breakdown">
+            <li>Artist pages <b>10/10</b></li>
+            <li>Lyrics <b>9/10</b></li>
+            <li>Now Playing <b>8/10</b></li>
+          </ul>
+          <blockquote>“Information button, share button with the option to check out an album is right there and not having to scroll below is also sweet.”</blockquote>
+          <p>“Neat, dynamic lyrics page.” Now Playing: “Not too cluttered” — and keep the small audio-quality label (lossless/wav/standard).</p>
+          <footer><b>Anonymous listener</b><span>Android · 31 December 2026</span></footer>
+        </article>
+        <article class="card review-card reveal">
+          <p class="review-score">9.3<span>/10</span></p>
+          <ul class="rating-breakdown">
+            <li>Lyrics <b>10/10</b></li>
+            <li>Now Playing <b>9/10</b></li>
+            <li>Artist pages <b>9/10</b></li>
+          </ul>
+          <footer><b>Akshat</b><span>Android · 31 December 2026</span></footer>
+        </article>
+        <article class="card review-card reveal">
+          <p class="review-score">9.4<span>/10</span></p>
+          <ul class="rating-breakdown">
+            <li>Artist pages <b>10/10</b></li>
+            <li>Lyrics <b>9.5/10</b></li>
+            <li>Now Playing <b>8.7/10</b></li>
+          </ul>
+          <footer><b>Anonymous listener</b><span>Android · 31 December 2026</span></footer>
+        </article>
+        <article class="card review-card reveal">
+          <h3>Your review could be next.</h3>
+          <p>Tell us what you loved, what broke, and what you want next. Honest reviews shape the next release.</p>
+          <p class="review-actions">
+            <a class="link-arrow" href="mailto:evabuilds@muse.ai?subject=LumaMusic%20review%20%E2%98%85&body=My%20rating%20(1-5%20stars)%3A%0A%0AMy%20review%3A%0A%0AName%20to%20show%20(optional)%3A%0APhone%20(optional)%3A">Email your review</a><br>
+            <a class="link-arrow" href="https://github.com/PauzeDevs/LumaMusic/issues" target="_blank" rel="noopener">Review on GitHub</a>
+          </p>
+        </article>
+      </div>
     </div>
-  </div></section>
+  </section>
 
-  
-  <section class="section split-section"><div class="container">
-    <div class="split-row"><div class="split-copy"><p class="kicker">Re'cap</p><h2>Your year,<br>worth posting.</h2>
-      <p class="sub left">Bold story cards from your real listening — minutes, top song, top artist, streak. One tap to Instagram Stories or Facebook. No fake “top 2% worldwide” — just your numbers.</p></div>
-    <div class="recap-card"><span class="recap-chip">My Minutes Listened</span><b>12,480</b><p>Your peak day was a Sunday.</p><small>◉ LumaMusic</small></div></div>
-    <div class="split-row is-reversed"><div class="lyric-card"><p>“selected lines,<br>bold and beautiful”</p>
-      <footer><i class="thumb t1"></i><div><b>BROWNIE</b><small>Cheema Y</small></div><span>◉ LumaMusic</span></footer></div>
-    <div class="split-copy"><p class="kicker">Share lyrics</p><h2>Say it with<br>a lyric.</h2>
-      <p class="sub left">Long-press any line, extend your selection, and share the card — artwork-tinted, story-sized, ready to post.</p></div></div>
-  </div></section>
+  <!-- Download -->
+  <section class="section download">
+    <div class="container narrow center reveal">
+      <img class="dl-icon" src="./assets/lumamusic-icon.png" alt="LumaMusic icon" width="72" height="72">
+      <h2>Get LumaMusic.</h2>
+      <p class="lede">v0.1.0 for Android from GitHub Releases — arm64 for almost every phone, armeabi-v7a for older ones. Free forever.</p>
+      <div class="cta center-cta">
+        <a class="btn btn-dark" href="https://github.com/PauzeDevs/LumaMusic/releases" target="_blank" rel="noopener">Download from GitHub Releases</a>
+      </div>
+      <p class="fine"><strong>Coming soon:</strong> iOS · macOS · Google TV</p>
+      <p class="fine">Installing an APK outside the Play Store: Android will ask you to allow installs from your browser — that's normal for direct downloads. CI test builds are debug-signed, for the owner's own device testing only, and are not public releases.</p>
+    </div>
+  </section>
 
-  <section id="modules" class="section"><div class="container">
-    <div class="section-head reveal"><p class="kicker">Modules</p><h2>Customisable,<br>honestly modular.</h2>
-    <p class="lede">Every module is built in and does exactly what its toggle says. No fake permissions, no theatre.</p></div>
-    <div class="module-list">
-      <div class="module-item"><div class="module-copy"><b>🎤 Synced Lyrics</b><small>Line-by-line, follows the song</small></div><span class="toggle on"></span></div>
-      <div class="module-item"><div class="module-copy"><b>🎬 Music Video</b><small>Official video, song stays in sync</small></div><span class="toggle on"></span></div>
-      <div class="module-item"><div class="module-copy"><b>🔀 Crossfade</b><small>Songs melt into each other</small></div><span class="toggle on"></span></div>
-      <div class="module-item"><div class="module-copy"><b>💾 Data Saver</b><small>Lower bitrate on mobile data</small></div><span class="toggle"></span></div>
-      <div class="module-item"><div class="module-copy"><b>📊 Stats &amp; Re'cap</b><small>Your listening, your story</small></div><span class="toggle on"></span></div>
-      <div class="module-item"><div class="module-copy"><b>🫧 Liquid Glass</b><small>Translucent glass, or matte</small></div><span class="toggle on"></span></div>
-      <div class="module-item"><div class="module-copy"><b>🎧 Lossless (your key)</b><small>True FLAC with your free key</small></div><span class="toggle"></span></div>
-      <div class="module-item"><div class="module-copy"><b>😴 Sleep Timer</b><small>Music stops when you do</small></div><span class="toggle"></span></div>
+  <!-- FAQ -->
+  <section class="section tinted" id="faq">
+    <div class="container narrow">
+      <div class="section-head left reveal">
+        <p class="eyebrow">FAQ</p>
+        <h2>Questions, answered.</h2>
+      </div>
+      <div class="faq reveal">
+        <details open><summary>Do I need to log in?</summary><p>No. Search, playback, synced lyrics and Re'cap all work without an account. Your library and stats stay on your device.</p></details>
+        <details><summary>Is it really free? Ads?</summary><p>Completely free, no ads, no premium tier. That's the whole point.</p></details>
+        <details><summary>How does lossless work?</summary><p>Standard streams are high-quality lossy audio. For true FLAC, add your own free Muzo Data API key in Modules → Lossless (100 lookups/day free, streaming unmetered). The Lossless badge only shows when FLAC is actually playing — never faked. Your key stays in your phone's keystore.</p></details>
+        <details><summary>Can I import my playlists?</summary><p>Yes — paste a public Spotify, Apple Music or YouTube Music playlist link and LumaMusic matches the tracks for you, listing anything it couldn't find. CSV/JSON/M3U files work too.</p></details>
+        <details><summary>Which APK should I download?</summary><p><b>arm64</b> for almost every modern Android phone. <b>armeabi-v7a</b> only for older 32-bit ARM devices. Both are on the <a href="https://github.com/PauzeDevs/LumaMusic/releases" target="_blank" rel="noopener">GitHub Releases</a> page.</p></details>
+        <details><summary>iPhone? Mac? TV?</summary><p>v0.1.0 launched for Android on 31 December 2026. iOS, macOS and Google TV versions are coming soon — no date promised until they're real.</p></details>
+        <details><summary>How do I leave a review?</summary><p>Email <a href="mailto:evabuilds@muse.ai?subject=LumaMusic%20review%20%E2%98%85">evabuilds@muse.ai</a> with your star rating and a few honest lines, or open a <a href="https://github.com/PauzeDevs/LumaMusic/issues" target="_blank" rel="noopener">GitHub issue</a>. Real reviews get featured in the <a href="#reviews">Reviews</a> section above.</p></details>
+        <details><summary>Where does the music come from?</summary><p>LumaMusic doesn't host music. It plays streams from public music services and your own local files. Respect artists and the terms of the services you use.</p></details>
+        <details><summary>Is it open source?</summary><p>The code is public on <a href="https://github.com/PauzeDevs/LumaMusic" target="_blank" rel="noopener">GitHub</a> under the PauzeX Proprietary License — read it, build it, report bugs. Some third-party components (such as NewPipeExtractor, GPL-3.0) carry their own licences; see <a href="./attribution.html">Attribution</a>.</p></details>
+        <details><summary>Something crashed. Help?</summary><p>Grab the latest build first, then open an issue on GitHub with your phone model and what you were doing. Crash reports make the app better for everyone.</p></details>
+      </div>
     </div>
-  </div></section>
-
-  <section id="showcase" class="section"><div class="container">
-    <div class="section-head reveal"><p class="kicker">Showcase</p><h2>Real screens.<br>Real LumaMusic.</h2>
-    <p class="lede">Straight from the app — no mockups, no renders.</p></div>
-    <div class="showcase-grid">
-      <figure class="showcase-card">
-        <img src="./assets/screenshots/recap.svg" alt="LumaMusic Re'cap December 2026 story card: Your Re'cap is here" loading="lazy" width="640" height="1265">
-        <figcaption><b>Re'cap stories</b><span>Your listening, wrapped into shareable 9:16 cards.</span></figcaption>
-      </figure>
-      <figure class="showcase-card">
-        <img src="./assets/screenshots/lyrics.svg" alt="Synced lyrics in LumaMusic for California Love by Cheema Y and Gur Sidhu" loading="lazy" width="640" height="1214">
-        <figcaption><b>Synced lyrics</b><span>Word-timed lyrics that move with the song.</span></figcaption>
-      </figure>
-      <figure class="showcase-card">
-        <img src="./assets/screenshots/now-playing-505.svg" alt="Now Playing in LumaMusic for 505 by Arctic Monkeys, artwork bleeding into the background" loading="lazy" width="640" height="1292">
-        <figcaption><b>Artwork that bleeds</b><span>Now Playing artwork floats in and fills the screen.</span></figcaption>
-      </figure>
-      <figure class="showcase-card">
-        <img src="./assets/screenshots/now-playing-rubbers.svg" alt="Now Playing in LumaMusic for Rubbers by Nanku and Karun with circular artwork" loading="lazy" width="640" height="1292">
-        <figcaption><b>Now Playing</b><span>Clean controls, nothing in the way of the music.</span></figcaption>
-      </figure>
-    </div>
-  </div></section>
-
-  <section id="reviews" class="section"><div class="container">
-    <div class="section-head reveal"><p class="kicker">Reviews</p><h2>Loved by listeners.<br>Reviewed by you.</h2>
-    <p class="lede">Real reviews from real listeners — nothing invented, ever. Tried v0.1.0? Yours could be next.</p></div>
-    <div class="reviews-summary reveal" aria-label="Rating summary">
-      <p class="stars" aria-label="Average rating 9.2 out of 10">★★★★★</p>
-      <p>Rated <b><span id="rating-count">9.2</span>/10</b> by early listeners · Lyrics 9.6 · Artist pages 9.3 · Now Playing 8.7 · v0.1.0, 31 December 2026</p>
-    </div>
-    <!-- REAL REVIEWS GO HERE. To add one, copy a card below, remove the
-         hidden attribute, and fill in the listener's own words, name,
-         star count and date. Only publish reviews people actually sent.
-      <article class="review-card">
-        <p class="stars" aria-label="Rated 5 out of 5">★★★★★</p>
-        <blockquote>“Their words here.”</blockquote>
-        <footer><b>Name</b> <span>· Android · Month Year</span></footer>
-      </article>
-    -->
-    <div class="reviews-grid">
-      <article class="review-card">
-        <p class="stars" aria-label="Rated 9.0 out of 10 overall">★★★★★ <span class="rating-num">9.0/10</span></p>
-        <ul class="rating-breakdown">
-          <li>Lyrics / Now Playing <b>10/10</b></li>
-          <li>Now Playing <b>9/10</b></li>
-          <li>Artist pages <b>8/10</b></li>
-        </ul>
-        <footer><b>Anonymous listener</b> <span>· Android · 31 December 2026</span></footer>
-      </article>
-      <article class="review-card">
-        <p class="stars" aria-label="Rated 9.0 out of 10 overall">★★★★★ <span class="rating-num">9.0/10</span></p>
-        <ul class="rating-breakdown">
-          <li>Artist pages <b>10/10</b></li>
-          <li>Lyrics <b>9/10</b></li>
-          <li>Now Playing <b>8/10</b></li>
-        </ul>
-        <blockquote>“Information button, share button with the option to check out an album is right there and not having to scroll below is also sweet.”</blockquote>
-        <p>“Neat, dynamic lyrics page.” Now Playing: “Not too cluttered” — and keep the small audio-quality label (lossless/wav/standard).</p>
-        <footer><b>Anonymous listener</b> <span>· Android · 31 December 2026</span></footer>
-      </article>
-      <article class="review-card">
-        <p class="stars" aria-label="Rated 9.3 out of 10 overall">★★★★★ <span class="rating-num">9.3/10</span></p>
-        <ul class="rating-breakdown">
-          <li>Lyrics <b>10/10</b></li>
-          <li>Now Playing <b>9/10</b></li>
-          <li>Artist pages <b>9/10</b></li>
-        </ul>
-        <footer><b>Akshat</b> <span>· Android · 31 December 2026</span></footer>
-      </article>
-      <article class="review-card">
-        <p class="stars" aria-label="Rated 9.4 out of 10 overall">★★★★★ <span class="rating-num">9.4/10</span></p>
-        <ul class="rating-breakdown">
-          <li>Artist pages <b>10/10</b></li>
-          <li>Lyrics <b>9.5/10</b></li>
-          <li>Now Playing <b>8.7/10</b></li>
-        </ul>
-        <footer><b>Anonymous listener</b> <span>· Android · 31 December 2026</span></footer>
-      </article>
-      <article class="review-card review-empty">
-        <p class="stars" aria-hidden="true">☆☆☆☆☆</p>
-        <blockquote>Your review could be next.</blockquote>
-        <p>Tell us what you loved, what broke, and what you want next. Honest reviews shape the next release.</p>
-        <div class="cta launch-cta">
-          <a class="btn btn-red" href="mailto:evabuilds@muse.ai?subject=LumaMusic%20review%20%E2%98%85&body=My%20rating%20(1-5%20stars)%3A%0A%0AMy%20review%3A%0A%0AName%20to%20show%20(optional)%3A%0APhone%20(optional)%3A">✉️ Email your review</a>
-          <a class="btn btn-glass" href="https://github.com/PauzeDevs/LumaMusic/issues" target="_blank" rel="noopener">Review on GitHub</a>
-        </div>
-      </article>
-    </div>
-  </div></section>
-
-  <section class="section download"><div class="container"><div class="download-panel reveal">
-    <img class="dl-icon" src="./assets/lumamusic-icon.png" alt="LumaMusic icon">
-    <h2>Get LumaMusic.</h2>
-    <p class="sub">v0.1.0 for Android from GitHub Releases — arm64 for almost every phone, armeabi-v7a for older ones. Free forever.</p>
-    <p class="coming-soon"><b>Coming soon:</b> iOS · macOS · Google TV</p>
-    <div class="cta">
-      <a class="btn btn-red btn-lg" href="https://github.com/PauzeDevs/LumaMusic/releases" target="_blank" rel="noopener">⬇ GitHub Releases</a>
-    </div>
-    <p class="note">Installing an APK outside the Play Store: Android will ask you to allow installs from your browser — that's normal for direct downloads. CI test builds are debug-signed, for the owner's own device testing only, and are not public releases.</p>
-  </div></div></section>
-
-  <section id="faq" class="section"><div class="container">
-    <div class="section-head reveal"><p class="kicker">FAQ</p><h2>Everything you wanted<br>to ask before installing.</h2></div>
-    <div class="faq">
-      <details open><summary>Do I need to log in?</summary><p>No. Search, playback, synced lyrics and Re'cap all work without an account. Your library and stats stay on your device.</p></details>
-      <details><summary>Is it really free? Ads?</summary><p>Completely free, no ads, no premium tier. That's the whole point.</p></details>
-      <details><summary>How does lossless work?</summary><p>Standard streams are high-quality lossy audio. For true FLAC, add your own free Muzo Data API key in Modules → Lossless (100 lookups/day free, streaming unmetered). The Lossless badge only shows when FLAC is actually playing — never faked. Your key stays in your phone's keystore.</p></details>
-      <details><summary>Can I import my playlists?</summary><p>Yes — paste a public Spotify, Apple Music or YouTube Music playlist link and LumaMusic matches the tracks for you, listing anything it couldn't find. CSV/JSON/M3U files work too.</p></details>
-      <details><summary>Which APK should I download?</summary><p><b>arm64</b> for almost every modern Android phone. <b>armeabi-v7a</b> only for older 32-bit ARM devices. Both are on the <a href="https://github.com/PauzeDevs/LumaMusic/releases" target="_blank" rel="noopener">GitHub Releases</a> page.</p></details>
-      <details><summary>iPhone? Mac? TV?</summary><p>v0.1.0 launched for Android on 31 December 2026. iOS, macOS and Google TV versions are coming soon — no date promised until they're real.</p></details>
-      <details><summary>How do I leave a review?</summary><p>Email <a href="mailto:evabuilds@muse.ai?subject=LumaMusic%20review%20%E2%98%85">evabuilds@muse.ai</a> with your star rating and a few honest lines, or open a <a href="https://github.com/PauzeDevs/LumaMusic/issues" target="_blank" rel="noopener">GitHub issue</a>. Real reviews get featured in the <a href="#reviews">Reviews</a> section above.</p></details>
-      <details><summary>Where does the music come from?</summary><p>LumaMusic doesn't host music. It plays streams from public music services and your own local files. Respect artists and the terms of the services you use.</p></details>
-      <details><summary>Is it open source?</summary><p>The code is public on <a href="https://github.com/PauzeDevs/LumaMusic" target="_blank" rel="noopener">GitHub</a> under the PauzeX Proprietary License — read it, build it, report bugs. Some third-party components (such as NewPipeExtractor, GPL-3.0) carry their own licences; see <a href="./attribution.html">Attribution</a>.</p></details>
-      <details><summary>Something crashed. Help?</summary><p>Grab the latest build first, then open an issue on GitHub with your phone model and what you were doing. Crash reports make the app better for everyone.</p></details>
-    </div>
-  </div></section>
+  </section>
 </main>
+
 <footer>
-  <div class="container footer-grid">
-    <div class="footer-brand">
-      <a class="brand" href="#top"><img src="./assets/lumamusic-icon.png" alt=""> LumaMusic</a>
-      <p>Music, beautifully yours.<br>Free, no ads, no account.</p>
+  <div class="container">
+    <p class="footer-note">LumaMusic is an independent project by PauzeDevs. It is not affiliated with Apple Inc. Apple Music is a trademark of Apple Inc. Screenshots show the real app; album artwork belongs to its respective owners.</p>
+    <div class="footer-grid">
+      <nav aria-label="Product"><h3>Product</h3>
+        <a href="#overview">Overview</a><a href="#features">Features</a><a href="#reviews">Reviews</a><a href="#faq">FAQ</a></nav>
+      <nav aria-label="Download"><h3>Download</h3>
+        <a href="https://github.com/PauzeDevs/LumaMusic/releases" target="_blank" rel="noopener">GitHub Releases</a>
+        <a href="https://github.com/PauzeDevs/LumaMusic/issues" target="_blank" rel="noopener">Report an issue</a></nav>
+      <nav aria-label="Legal"><h3>Legal</h3>
+        <a href="./privacy.html">Privacy</a><a href="./terms.html">Terms</a><a href="./attribution.html">Attribution</a></nav>
+      <nav aria-label="Project"><h3>Project</h3>
+        <a href="https://github.com/PauzeDevs/LumaMusic" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/PauzeDevs" target="_blank" rel="noopener">PauzeDevs</a></nav>
     </div>
-    <nav class="footer-col" aria-label="Product"><h3>Product</h3>
-      <a href="#features">Features</a><a href="#tour">Quick tour</a><a href="#modules">Modules</a><a href="#faq">FAQ</a></nav>
-    <nav class="footer-col" aria-label="Download"><h3>Download</h3>
-      <a href="https://github.com/PauzeDevs/LumaMusic/releases" target="_blank" rel="noopener">GitHub Releases</a>
-</nav>
-    <nav class="footer-col" aria-label="Legal"><h3>Legal</h3>
-      <a href="./privacy.html">Privacy</a><a href="./terms.html">Terms</a><a href="./attribution.html">Attribution</a></nav>
-  </div>
-  <div class="container footer-bottom">
-    <p>Made by <a href="https://github.com/PauzeDevs" target="_blank" rel="noopener">PauzeDevs</a> · © <span id="year"></span> LumaMusic</p>
-    <a href="https://github.com/PauzeDevs/LumaMusic" target="_blank" rel="noopener">GitHub ↗</a>
+    <div class="footer-bottom">
+      <p>Copyright © <span id="year"></span> PauzeDevs. All rights reserved.</p>
+      <p><a href="./privacy.html">Privacy Policy</a> <span aria-hidden="true">|</span> <a href="./terms.html">Terms of Use</a> <span aria-hidden="true">|</span> <a href="./attribution.html">Attribution</a></p>
+    </div>
   </div>
 </footer>
-<script src="./script.js?v=19" defer></script>
+<script src="./script.js?v=20" defer></script>
 </body>
 </html>
