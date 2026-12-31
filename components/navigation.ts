@@ -11,7 +11,9 @@ let lastAt = 0;
 export function pushOnce(href: Href) {
   const key = JSON.stringify(href);
   const now = Date.now();
-  if (key === lastHref && now - lastAt < 700) return;
+  // 400ms still swallows a genuine double-tap but no longer eats a fast
+  // back-and-retap of the same card.
+  if (key === lastHref && now - lastAt < 400) return;
   lastHref = key;
   lastAt = now;
   router.push(href);

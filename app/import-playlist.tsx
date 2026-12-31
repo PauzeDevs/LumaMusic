@@ -248,7 +248,7 @@ export default function ImportPlaylistScreen() {
           <Ionicons name="swap-horizontal" size={24} color={colors.accent} />
           <Text style={styles.introTitle}>Bring your playlists over.</Text>
           <Text style={styles.introCopy}>Paste a CSV export or a plain track list. LumaMusic searches its catalogue and builds a local playlist from the tracks it can match.</Text>
-          <Pressable style={styles.helpLink} onPress={() => void Linking.openURL("https://www.tunemymusic.com/")} accessibilityRole="link" accessibilityLabel="Open TuneMyMusic to export a playlist">
+          <Pressable style={styles.helpLink} onPress={() => void Linking.openURL("https://www.tunemymusic.com/").catch(() => undefined)} accessibilityRole="link" accessibilityLabel="Open TuneMyMusic to export a playlist">
             <Text style={styles.helpText}>Open TuneMyMusic to export a playlist</Text>
             <Ionicons name="open-outline" size={14} color={colors.accent} />
           </Pressable>

@@ -26,7 +26,7 @@ export function buildListeningRecap(input: ListeningRecapInput): string {
   const totalSeconds = safeCount(input?.seconds);
   const hours = Math.floor(totalSeconds / 3600);
   const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const duration = hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`;
+  const duration = hours > 0 ? `${hours}h ${minutes}m` : minutes > 0 ? `${minutes}m` : `${totalSeconds}s`;
   const tracks = (Array.isArray(input?.topTracks) ? input.topTracks : [])
     .filter((track) => track && typeof track.title === "string" && track.title.trim())
     .slice(0, 3);

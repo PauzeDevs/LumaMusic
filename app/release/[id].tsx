@@ -1,3 +1,4 @@
+import { safeArtworkParam } from "../../services/artworkUrl";
 import { Ionicons } from "@react-native-vector-icons/ionicons/static";
 import { PageEntrance } from "../../components/PageEntrance";
 import { AlbumArtwork } from "../../components/AlbumArtwork";
@@ -23,7 +24,7 @@ export default function ReleaseScreen() {
   const params = useLocalSearchParams<{ id: string; title?: string; artwork?: string; kind?: string; artist?: string; subtitle?: string }>();
   const browseId = Array.isArray(params.id) ? params.id[0] : params.id;
   const title = Array.isArray(params.title) ? params.title[0] : params.title;
-  const artwork = Array.isArray(params.artwork) ? params.artwork[0] : params.artwork;
+  const artwork = safeArtworkParam(params.artwork) || undefined;
   const kind = Array.isArray(params.kind) ? params.kind[0] : params.kind;
   const artist = Array.isArray(params.artist) ? params.artist[0] : params.artist;
   const subtitle = Array.isArray(params.subtitle) ? params.subtitle[0] : params.subtitle;

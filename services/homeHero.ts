@@ -27,27 +27,50 @@ export function pickBecauseYouListenArtist(
   days: Record<string, StatDay>,
   recentTracks: readonly RecentTrack[] = []
 ): HomeHeroArtist | null {
-  const byArtist = new Map<string, { seconds: number; plays: number; top?: StatTrack }>();
+  // Artist identity is case-insensitive ("Cheema Y" vs "cheema y" from
+  // different sources split the totals and could crown the wrong artist);
+  // the display name comes from the variant with the most seconds. The top
+  // track aggregates seconds across days instead of taking the best single
+  // day's entry.
+  type ArtistEntry = {
+    seconds: number;
+    plays: number;
+    display: string;
+    displaySeconds: number;
+    tracks: Map<string, { track: StatTrack; seconds: number }>;
+  };
+  const byArtist = new Map<string, ArtistEntry>();
   for (const day of Object.values(days ?? {})) {
     for (const track of Object.values(day?.tracks ?? {})) {
       const artist = track.artist?.trim();
       if (!artist || !(track.seconds > 0)) continue;
-      const entry = byArtist.get(artist) ?? { seconds: 0, plays: 0 };
+      const key = artist.toLocaleLowerCase();
+      const entry = byArtist.get(key) ??
+        { seconds: 0, plays: 0, display: artist, displaySeconds: 0, tracks: new Map() };
       entry.seconds += track.seconds;
       entry.plays += track.plays || 0;
-      if (!entry.top || track.seconds > entry.top.seconds) entry.top = track;
-      byArtist.set(artist, entry);
+      if (track.seconds > entry.displaySeconds) {
+        entry.display = artist;
+        entry.displaySeconds = track.seconds;
+      }
+      const trackKey = (track.title ?? "").trim().toLocaleLowerCase();
+      const aggregated = entry.tracks.get(trackKey) ?? { track, seconds: 0 };
+      aggregated.seconds += track.seconds;
+      if (track.artwork && !aggregated.track.artwork) aggregated.track = track;
+      entry.tracks.set(trackKey, aggregated);
+      byArtist.set(key, entry);
     }
   }
-  const ranked = [...byArtist.entries()].sort(
-    (a, b) => b[1].seconds - a[1].seconds || b[1].plays - a[1].plays || a[0].localeCompare(b[0])
+  const ranked = [...byArtist.values()].sort(
+    (a, b) => b.seconds - a.seconds || b.plays - a.plays || a.display.localeCompare(b.display)
   );
   if (ranked.length) {
-    const [artist, entry] = ranked[0];
+    const entry = ranked[0];
+    const top = [...entry.tracks.values()].sort((a, b) => b.seconds - a.seconds)[0]?.track;
     return {
-      artist,
-      artwork: entry.top?.artwork || undefined,
-      topTrackTitle: entry.top?.title || undefined
+      artist: entry.display,
+      artwork: top?.artwork || undefined,
+      topTrackTitle: top?.title || undefined
     };
   }
 
@@ -55,12 +78,17 @@ export function pickBecauseYouListenArtist(
   for (const track of recentTracks) {
     const artist = track.artist?.trim();
     if (!artist) continue;
-    const entry = counts.get(artist) ?? { count: 0, first: track };
+    const key = artist.toLocaleLowerCase();
+    const entry = counts.get(key) ?? { count: 0, first: track };
     entry.count += 1;
-    counts.set(artist, entry);
+    counts.set(key, entry);
   }
-  const recentRanked = [...counts.entries()].sort((a, b) => b[1].count - a[1].count);
+  const recentRanked = [...counts.values()].sort((a, b) => b.count - a.count);
   if (!recentRanked.length) return null;
-  const [artist, entry] = recentRanked[0];
-  return { artist, artwork: entry.first.artwork || undefined, topTrackTitle: entry.first.title || undefined };
+  const entry = recentRanked[0];
+  return {
+    artist: entry.first.artist.trim(),
+    artwork: entry.first.artwork || undefined,
+    topTrackTitle: entry.first.title || undefined
+  };
 }

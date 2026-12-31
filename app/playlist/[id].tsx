@@ -1,3 +1,4 @@
+import { safeArtworkParam } from "../../services/artworkUrl";
 import { Ionicons } from "@react-native-vector-icons/ionicons/static";
 import { PageEntrance } from "../../components/PageEntrance";
 import { router, useLocalSearchParams } from "expo-router";
@@ -56,7 +57,7 @@ export default function PlaylistScreen() {
   // >3-option menus use the custom sheet (Android Alert may truncate).
   const [menuDialog, setMenuDialog] = useState<{ title: string; actions: AppDialogAction[] } | null>(null);
   const remoteTitle = String(params.title ?? "Playlist");
-  const remoteArtwork = String(params.artwork ?? "");
+  const remoteArtwork = safeArtworkParam(params.artwork);
   const remotePlaylist = !localPlaylist && Boolean(id);
   const remoteTracksQuery = useQuery({
     queryKey: ["youtubeMusic", "playlist", id],

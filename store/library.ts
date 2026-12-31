@@ -3,6 +3,14 @@ import { persist } from "zustand/middleware";
 import { persistedJSONStorage, STORE_MAX_BYTES } from "./persistedStorage";
 import { boundedString, LIMITS, sanitizeLibrary, sanitizeTrack, sanitizeTrackList } from "./validation";
 import { toRelativeManagedPath } from "../services/localStorage";
+import { isAllowedArtworkUrl } from "../services/artworkUrl";
+
+/** Managed relative cover path, or a validated remote artwork URL (saving a
+ *  remote playlist used to silently drop its cover). */
+function cleanCoverUri(coverUri: string | undefined): string | undefined {
+  if (!coverUri) return undefined;
+  return toRelativeManagedPath(coverUri) ?? (isAllowedArtworkUrl(coverUri) ? coverUri : undefined);
+}
 import type { MusicTrack } from "../types/music";
 export type LocalPlaylist = { id: string; name: string; tracks: MusicTrack[]; createdAt: number; description?: string; coverUri?: string };
 type LibraryState = {
@@ -70,7 +78,7 @@ export const useLibraryStore = create<LibraryState>()(
       const now = Date.now();
       const id = "local-" + now.toString(36) + "-" + Math.random().toString(36).slice(2, 8);
       const uniqueTracks = sanitizeTrackList(tracks, LIMITS.tracksPerPlaylist);
-      const cleanCover = coverUri ? toRelativeManagedPath(coverUri) ?? undefined : undefined;
+      const cleanCover = cleanCoverUri(coverUri);
       set((state) => state.playlists.length >= LIMITS.playlists ? state : ({ playlists: [{ id, name: normalizedName, tracks: uniqueTracks, createdAt: now, coverUri: cleanCover }, ...state.playlists] }));
       return id;
     },
@@ -84,9 +92,9 @@ export const useLibraryStore = create<LibraryState>()(
       const next = { ...playlist };
       if (details?.description !== undefined) next.description = boundedString(details.description, 100) || undefined;
       if (details?.coverUri !== undefined) {
-        // Only managed relative cover paths (or clearing the cover) stick;
-        // arbitrary absolute/file URIs are never persisted.
-        next.coverUri = details.coverUri ? toRelativeManagedPath(details.coverUri) ?? playlist.coverUri : undefined;
+        // Only managed relative cover paths or validated artwork URLs (or
+        // clearing the cover) stick; arbitrary file URIs never persist.
+        next.coverUri = details.coverUri ? cleanCoverUri(details.coverUri) ?? playlist.coverUri : undefined;
       }
       return next;
     }) })),

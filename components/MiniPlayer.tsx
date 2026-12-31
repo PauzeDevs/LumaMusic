@@ -63,6 +63,11 @@ function MiniProgress() {
       accessibilityRole="adjustable"
       accessibilityLabel="Seek"
       accessibilityValue={{ min: 0, max: Math.round(duration), now: Math.round(scrubRatio !== null ? scrubRatio * duration : position) }}
+      accessibilityActions={[{ name: "increment", label: "Forward 10 seconds" }, { name: "decrement", label: "Back 10 seconds" }]}
+      onAccessibilityAction={(event) => {
+        const delta = event.nativeEvent.actionName === "increment" ? 10 : event.nativeEvent.actionName === "decrement" ? -10 : 0;
+        if (delta !== 0 && duration > 0) void seekTo(Math.max(0, Math.min(duration, position + delta)));
+      }}
     >
       <View style={[styles.progressTrack, scrubRatio !== null && styles.progressTrackActive, { backgroundColor: colors.border }]}>
         <View style={[styles.progressFill, { width: `${progress}%` as `${number}%`, backgroundColor: colors.accent }]} />
@@ -83,6 +88,11 @@ export function MiniPlayer() {
   const pathname = usePathname();
   const track = usePlayerStore((s) => s.currentTrack);
   const isPlaying = usePlayerStore((s) => s.isPlaying);
+  const playbackIntent = usePlayerStore((s) => s.playbackIntent);
+  const isBuffering = usePlayerStore((s) => s.isBuffering);
+  // Icon follows intent, not isPlaying: while buffering isPlaying is false
+  // but a tap pauses, so a "play" icon contradicted the tap action.
+  const showPause = isPlaying || (playbackIntent && isBuffering);
   const { togglePlayback, playNext, playPrevious } = useAudioEngine();
   const motionStyle = usePreferencesStore((s) => s.motionStyle);
   const entrance = useRef(new Animated.Value(0)).current;
@@ -150,8 +160,8 @@ export function MiniPlayer() {
       <Pressable onPress={() => void playPrevious()} hitSlop={8} style={styles.transportButton} accessibilityRole="button" accessibilityLabel="Previous track">
         <Ionicons name="play-back" size={24} color={colors.text} />
       </Pressable>
-      <Pressable onPress={togglePlayback} hitSlop={10} style={styles.transportButton} accessibilityRole="button" accessibilityLabel={isPlaying ? "Pause" : "Play"}>
-        <Ionicons name={isPlaying ? "pause" : "play"} size={28} color={colors.text} />
+      <Pressable onPress={togglePlayback} hitSlop={10} style={styles.transportButton} accessibilityRole="button" accessibilityLabel={showPause ? "Pause" : "Play"}>
+        <Ionicons name={showPause ? "pause" : "play"} size={28} color={colors.text} />
       </Pressable>
       <Pressable onPress={() => void playNext()} hitSlop={10} style={styles.transportButton} accessibilityRole="button" accessibilityLabel="Next track">
         <Ionicons name="play-forward" size={24} color={colors.text} />
