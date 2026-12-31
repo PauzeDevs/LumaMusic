@@ -2,7 +2,7 @@ import { Audio, AudioContext, PlaybackNotificationManager, useAudioTagContext, t
 import { useAudioPlayer, useAudioPlayerStatus, setAudioModeAsync } from "expo-audio";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type PropsWithChildren } from "react";
 import { AppState, PermissionsAndroid, Platform, View } from "react-native";
-import { markStreamSourceFailed, resolveYouTubeMusicAudio, type ResolvedYouTubeAudio } from "../services/youtubePlayback";
+import { isStreamSourceFailed, markStreamSourceFailed, resolveYouTubeMusicAudio, type ResolvedYouTubeAudio } from "../services/youtubePlayback";
 import { extractYouTubeVideoId } from "../services/youtubeMusicParsing";
 import {
   addNativeAudioStateListener,
@@ -15,6 +15,7 @@ import {
   cancelNativeAudioCrossfade,
   isNativeAudioEngineAvailable,
   loadNativeAudioTrack,
+  pauseNativeAudioIfCurrentTrack,
   prepareNativeNextTrack,
   startNativeAudioCrossfade,
   pauseNativeAudio,
@@ -40,8 +41,13 @@ import {
   earlyEndInfo,
   emptyRecoveryWindow,
   isCachedNextValid,
+  manualRetryPlan,
   noteHealthyPlayback,
   noteUnhealthyPlayback,
+  radioFetchOutcome,
+  reconcileNativeIntent,
+  shouldShowRnaaNotification,
+  shouldStartupFallback,
   popPlaybackHistory,
   pushPlaybackHistory,
   resolveNextTrack,
@@ -215,15 +221,45 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
   // The stream's own duration (not the catalogue's, which can be wrong),
   // used to tell a truncated stream from a mislabelled catalogue duration.
   const streamDuration = useRef<{ trackId: string; seconds: number } | null>(null);
-  const nativeNotificationState = useRef<string | null>(null);
-  const nativeNotificationProgressBucket = useRef(-1);
+  // When JS last changed playback intent. Native snapshots emitted before
+  // that change reached the player must not reconcile intent straight back.
+  const lastIntentChangeAt = useRef(0);
+  // Generation guards for superseded native loads: which request last
+  // issued a load / activated the native route, so a stale continuation
+  // can silence its own armed deck without pausing a newer track.
+  const lastNativeLoadRequest = useRef(0);
+  const nativeActivationRequest = useRef(0);
+  // Track id currently playing through the element fallback after the
+  // native route failed/was unavailable: RNAA owns its media card then.
+  const elementFallbackTrackId = useRef<string | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
   const impulseCacheRef = useRef<Map<Exclude<ReverbPreset, "off">, ReturnType<AudioContext["createBuffer"]>>>(new Map());
   const graphRef = useRef<AudioGraph | null>(null);
   const sleepTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const startupTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const setIntent = useCallback((intent: boolean) => {
+    lastIntentChangeAt.current = Date.now();
     usePlayerStore.getState().setPlaybackIntent(intent);
+  }, []);
+
+  /**
+   * The RNAA notification is only for the element fallback route. While
+   * the native Media3 session owns playback (or is about to, for an
+   * external/Auto track still resolving), showing it too creates a second
+   * competing media session/notification with its own transport state.
+   */
+  const rnaaNotificationAllowed = useCallback(() => {
+    const track = usePlayerStore.getState().currentTrack;
+    return shouldShowRnaaNotification({
+      nativeEngineAvailable: useNativeExternalPlayback,
+      nativePlaybackActive: nativePlaybackActive.current,
+      nativeRouteTrack: (isExternalTrack(track) ||
+        (androidAutoSessionActive.current && isLocalTrack(track))) &&
+        elementFallbackTrackId.current !== track?.id
+    });
+  }, []);
+  const hideRnaaNotification = useCallback(() => {
+    ignoreRejection(PlaybackNotificationManager.hide());
   }, []);
 
   /**
@@ -670,14 +706,14 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
       streamDuration.current = { trackId: track.id, seconds: duration };
     }
     if (track) useListeningStatsStore.getState().recordProgress(track, position, active);
-    if (track) {
+    if (track && rnaaNotificationAllowed()) {
       void PlaybackNotificationManager.show({
         state: active ? "playing" : "paused",
         elapsedTime: Math.max(0, position || 0),
         duration: Math.max(0, duration || 0)
       }).catch(() => undefined);
     }
-  }, [setPlaybackStatus]);
+  }, [rnaaNotificationAllowed, setPlaybackStatus]);
 
   const disconnectGraph = useCallback(() => {
     const graph = graphRef.current;
@@ -702,6 +738,7 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
     const isCurrentRequest = () => requestId === playbackRequestSequence.current && usePlayerStore.getState().currentTrack?.id === track.id;
     cancelCrossfadePreload();
     cachedNextTrackId.current = null;
+    elementFallbackTrackId.current = null;
     sourceReady.current = false;
     streamDuration.current = null;
     // Invalidate any pending load/resume callbacks from the previous source
@@ -713,9 +750,13 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
     }
     const queue = nextQueue?.length ? nextQueue : [track];
     if (isLocalTrack(usePlayerStore.getState().currentTrack) || isExternalTrack(usePlayerStore.getState().currentTrack)) audioRef.current?.pause();
-    if (nativePlaybackActive.current) {
-      nativePlaybackActive.current = false;
-      nativeEndedHandled.current = false;
+    nativePlaybackActive.current = false;
+    nativeEndedHandled.current = false;
+    if (useNativeExternalPlayback) {
+      // Always silence the native deck, not only when the active flag was
+      // set: a superseded load may have armed it (playWhenReady) without
+      // ever setting the flag, and it would burst audibly under the new
+      // selection while its stream resolves.
       void pauseNativeAudio().catch(() => undefined);
     }
     // Stop the previous stream immediately; don't let it play underneath a new selection.
@@ -758,7 +799,19 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
         const streamHeaders = streamHeadersFor(stream);
         let usingNativePlayback = false;
         if (useNativeExternalPlayback) {
+          // A superseded request must silence the deck it armed, unless a
+          // newer request has already issued its own load (then the deck
+          // belongs to that track and pausing would kill the new song).
+          const abandonStaleNativeLoad = () => {
+            if (lastNativeLoadRequest.current === requestId) {
+              ignoreRejection(pauseNativeAudioIfCurrentTrack(track.id));
+            }
+            if (nativeActivationRequest.current === requestId) {
+              nativePlaybackActive.current = false;
+            }
+          };
           try {
+            lastNativeLoadRequest.current = requestId;
             await loadNativeAudioTrack({
               id: track.id,
               uri: stream.url,
@@ -769,18 +822,22 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
               headers: streamHeaders,
               durationSeconds: stream.durationSeconds,
               sourceKind: "youtube_music"
-            }, startPosition);
-            if (!isCurrentRequest()) return;
+              // Intent at load time arms (or not) the deck: a pause during
+              // resolution must not burst audibly when the stream is ready.
+              // startPosition folds in any seek tapped while resolving.
+            }, startPosition, usePlayerStore.getState().playbackIntent);
+            if (!isCurrentRequest()) { abandonStaleNativeLoad(); return; }
             // DSP preferences must never be a prerequisite for starting audio.
             // If the native effect bridge is unavailable on a device/build, keep
             // the decoded stream playable and let the normal fallback handle errors.
             await setNativeAudioLab(nativeLabConfig()).catch(() => undefined);
-            if (!isCurrentRequest()) return;
+            if (!isCurrentRequest()) { abandonStaleNativeLoad(); return; }
             await setNativeAudioPlaybackRate(usePlayerStore.getState().playbackRate).catch(() => undefined);
-            if (!isCurrentRequest()) return;
+            if (!isCurrentRequest()) { abandonStaleNativeLoad(); return; }
             await setNativeAudioVolume(usePlayerStore.getState().volume).catch(() => undefined);
-            if (!isCurrentRequest()) return;
+            if (!isCurrentRequest()) { abandonStaleNativeLoad(); return; }
             nativePlaybackActive.current = true;
+            nativeActivationRequest.current = requestId;
             nativeEndedHandled.current = false;
             usePlayerStore.getState().setPlaybackStatus({
               isPlaying: false,
@@ -789,18 +846,20 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
               playbackDuration: stream.durationSeconds,
               playbackError: null
             });
-            if (!isCurrentRequest()) return;
+            if (!isCurrentRequest()) { abandonStaleNativeLoad(); return; }
             sourceReady.current = true;
             if (usePlayerStore.getState().playbackIntent) {
               await playNativeAudio();
             } else {
-              // Native load() arms playWhenReady; an explicit pause during
-              // load must not be overridden.
+              // Explicit pause during load wins over the armed deck.
               await pauseNativeAudio().catch(() => undefined);
               usePlayerStore.getState().setPlaybackStatus({ isPlaying: false, isBuffering: false, playbackPosition: startPosition, playbackDuration: stream.durationSeconds, playbackError: null });
             }
-            if (!isCurrentRequest()) return;
+            if (!isCurrentRequest()) { abandonStaleNativeLoad(); return; }
             usingNativePlayback = true;
+            // Media3 session owns the media card now; drop any RNAA
+            // notification left over from an element-route track.
+            hideRnaaNotification();
           } catch {
             if (!isCurrentRequest()) return;
             nativePlaybackActive.current = false;
@@ -809,6 +868,8 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
         }
         if (!usingNativePlayback) {
           // Keep the existing audio-element route as a safe fallback and for iOS.
+          // RNAA owns the media card for this track now.
+          elementFallbackTrackId.current = track.id;
           ensureAudioContext();
           setLocalSource({
             uri: stream.url,
@@ -823,13 +884,18 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
         startupTimeoutRef.current = setTimeout(() => {
           startupTimeoutRef.current = null;
           const latest = usePlayerStore.getState();
-          // An explicit pause during startup wins over the fallback: do not
-          // switch sources, restart playback, or report a startup error.
-          if (requestId !== playbackRequestSequence.current || latest.currentTrack?.id !== track.id || latest.isPlaying || !latest.playbackIntent) return;
+          // Only a genuinely stalled start (buffering, intent on, never
+          // played) falls back. A pause from the media card inside the
+          // startup window is not buffering and intent is reconciled off:
+          // switching routes then would resurrect the paused track.
+          if (requestId !== playbackRequestSequence.current || latest.currentTrack?.id !== track.id ||
+              !shouldStartupFallback({ intentPlaying: latest.playbackIntent, isPlaying: latest.isPlaying, isBuffering: latest.isBuffering })) return;
 
           if (nativePlaybackActive.current) {
             nativePlaybackActive.current = false;
             nativeEndedHandled.current = false;
+            // Element route from here: RNAA owns the media card again.
+            elementFallbackTrackId.current = track.id;
             void pauseNativeAudio().catch(() => undefined);
             const resumeAt = Math.max(startPosition, latest.playbackPosition);
             pendingResumePositionRef.current = resumeAt;
@@ -852,9 +918,7 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
               if (
                 requestId !== playbackRequestSequence.current ||
                 fallbackState.currentTrack?.id !== track.id ||
-                fallbackState.isPlaying ||
-                !fallbackState.playbackIntent ||
-                !fallbackState.isBuffering
+                !shouldStartupFallback({ intentPlaying: fallbackState.playbackIntent, isPlaying: fallbackState.isPlaying, isBuffering: fallbackState.isBuffering })
               ) return;
               audioRef.current?.pause();
               fallbackState.setPlaybackError("Audio stream did not start. The stream may be unavailable or blocked. Tap Play to retry.");
@@ -862,10 +926,8 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
             return;
           }
 
-          if (latest.isBuffering) {
-            audioRef.current?.pause();
-            latest.setPlaybackError("Audio stream did not start. The stream may be unavailable or blocked. Tap Play to retry.");
-          }
+          audioRef.current?.pause();
+          latest.setPlaybackError("Audio stream did not start. The stream may be unavailable or blocked. Tap Play to retry.");
         }, 12_000);
         // Warm the (cached, shuffle-aware) next stream's URL while this song
         // plays; selecting it later reuses the in-memory cache. This only
@@ -902,7 +964,16 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
       if (useNativeExternalPlayback && androidAutoSessionActive.current) {
         setLocalSource(null);
         usePlayerStore.getState().setPlaybackStatus({ isPlaying: false, isBuffering: true, playbackPosition: 0, playbackDuration: Math.max(0, track.durationMs / 1000), playbackError: null });
+        const abandonStaleNativeLoad = () => {
+          if (lastNativeLoadRequest.current === requestId) {
+            ignoreRejection(pauseNativeAudioIfCurrentTrack(track.id));
+          }
+          if (nativeActivationRequest.current === requestId) {
+            nativePlaybackActive.current = false;
+          }
+        };
         try {
+          lastNativeLoadRequest.current = requestId;
           await loadNativeAudioTrack({
             id: track.id,
             uri: resolveLocalTrackUri(track),
@@ -911,26 +982,28 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
             ...(track.artwork ? { artworkUri: track.artwork } : {}),
             durationSeconds: Math.max(0, track.durationMs / 1000),
             sourceKind: "local"
-          }, resumePosition ?? 0);
-          if (requestId !== playbackRequestSequence.current) return;
+          }, resumePosition ?? 0, usePlayerStore.getState().playbackIntent);
+          if (!isCurrentRequest()) { abandonStaleNativeLoad(); return; }
           await setNativeAudioLab(nativeLabConfig()).catch(() => undefined);
-          if (!isCurrentRequest()) return;
+          if (!isCurrentRequest()) { abandonStaleNativeLoad(); return; }
           await setNativeAudioPlaybackRate(usePlayerStore.getState().playbackRate).catch(() => undefined);
-          if (!isCurrentRequest()) return;
+          if (!isCurrentRequest()) { abandonStaleNativeLoad(); return; }
           await setNativeAudioVolume(usePlayerStore.getState().volume).catch(() => undefined);
           // Seek tapped while the local file was loading.
           const localSeek = consumePendingSeek(pendingSeek.current, track.id, undefined);
           pendingSeek.current = localSeek.pending;
           if (localSeek.startSeconds > 0) await seekNativeAudio(localSeek.startSeconds).catch(() => undefined);
-          if (!isCurrentRequest()) return;
+          if (!isCurrentRequest()) { abandonStaleNativeLoad(); return; }
           nativePlaybackActive.current = true;
+          nativeActivationRequest.current = requestId;
           nativeEndedHandled.current = false;
           sourceReady.current = true;
           streamDuration.current = { trackId: track.id, seconds: Math.max(0, track.durationMs / 1000) };
-          if (!isCurrentRequest()) return;
+          if (!isCurrentRequest()) { abandonStaleNativeLoad(); return; }
           if (usePlayerStore.getState().playbackIntent) await playNativeAudio();
           else await pauseNativeAudio().catch(() => undefined);
-          if (!isCurrentRequest()) return;
+          if (!isCurrentRequest()) { abandonStaleNativeLoad(); return; }
+          hideRnaaNotification();
           return;
         } catch (error) {
           if (!isCurrentRequest()) return;
@@ -952,7 +1025,7 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
     // EQ/rate/lab preferences are read imperatively (nativeLabConfig /
     // getState) so dragging a slider never changes playTrack's identity and
     // therefore never re-syncs the Android Auto catalog.
-  }, [cancelCrossfadePreload, chosenNext, disconnectGraph, ensureAudioContext, player, setPlaybackError]);
+  }, [cancelCrossfadePreload, chosenNext, disconnectGraph, ensureAudioContext, hideRnaaNotification, player, setPlaybackError]);
 
   const playTrackSafely = useCallback(async (track: MusicTrack, queue: MusicTrack[], queueIndex?: number, resumePosition?: number, forceStreamRefresh = false, androidAutoRequest = false, preferAlternateSource = false) => {
     try { await playTrack(track, queue, queueIndex, resumePosition, forceStreamRefresh, androidAutoRequest, preferAlternateSource); }
@@ -1103,10 +1176,60 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
       playbackDuration: state.playbackDuration,
       playbackError: state.playbackError
     });
-    if (nativePlaybackActive.current) ignoreRejection(pauseNativeAudio());
-    else if (isLocalTrack(state.currentTrack) || isExternalTrack(state.currentTrack)) audioRef.current?.pause();
+    // Pause the native deck even while a load is still in flight
+    // (nativePlaybackActive is only set after load + lab + rate): gating
+    // on the flag let pause-during-load miss the armed deck, which then
+    // burst audibly when the stream became ready.
+    if (useNativeExternalPlayback) ignoreRejection(pauseNativeAudio());
+    if (isLocalTrack(state.currentTrack) || isExternalTrack(state.currentTrack)) audioRef.current?.pause();
     else player.pause();
   }, [cancelCrossfadePreload, player, setIntent]);
+
+  /**
+   * Manual Play retry. After an error this forces a fresh stream resolve
+   * (never the same dead cached URL), resets the spent recovery counters
+   * and prefers a verified alternate when the source is marked failed.
+   */
+  const retryCurrentTrackManually = useCallback((state: PlayerStoreState) => {
+    if (!state.currentTrack) return;
+    const plan = manualRetryPlan({
+      hasError: Boolean(state.playbackError),
+      sourceMarkedFailed: isExternalTrack(state.currentTrack)
+        ? isStreamSourceFailed(extractYouTubeVideoId(state.currentTrack))
+        : false
+    });
+    if (plan.resetRecoveryCounters) {
+      automaticRecovery.current = emptyRecoveryWindow(state.currentTrack.id);
+      earlyEndRecovery.current = { trackId: state.currentTrack.id, attempts: 0 };
+    }
+    ignoreRejection(playTrackSafely(
+      state.currentTrack, state.queue, state.currentQueueIndex,
+      state.playbackPosition, plan.forceStreamRefresh, false, plan.preferAlternateSource
+    ));
+  }, [playTrackSafely]);
+
+  /**
+   * Play from outside the app UI (media card, lock screen, headset, RNAA
+   * notification): intent on, then resume the loaded source or retry.
+   * Routing session play through here (instead of the raw ExoPlayer) is
+   * what keeps intent, recovery and track-end advance in agreement.
+   */
+  const playFromExternalControl = useCallback(() => {
+    const state = usePlayerStore.getState();
+    if (!state.currentTrack) return;
+    setIntent(true);
+    if (state.playbackError || !sourceReady.current) {
+      retryCurrentTrackManually(state);
+    } else if (nativePlaybackActive.current) {
+      ignoreRejection(playNativeAudio());
+    } else if (isLocalTrack(state.currentTrack) || isExternalTrack(state.currentTrack)) {
+      ignoreRejection(audioContextRef.current?.resume().then(() => {
+        if (usePlayerStore.getState().playbackIntent) ignoreRejection(audioRef.current?.play());
+      }));
+    } else {
+      player.play();
+    }
+  }, [player, retryCurrentTrackManually, setIntent]);
 
   const togglePlayback = useCallback(() => {
     const state = usePlayerStore.getState();
@@ -1126,8 +1249,9 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
     setIntent(true);
     if (action === "retry") {
       // Expired streams / a pause during resolution are resolved again
-      // instead of trying to resume a dead or never-loaded source.
-      ignoreRejection(playTrackSafely(state.currentTrack, state.queue, state.currentQueueIndex, state.playbackPosition));
+      // instead of trying to resume a dead or never-loaded source. After
+      // an error the retry forces a fresh resolve (see manualRetryPlan).
+      retryCurrentTrackManually(state);
       return;
     }
     state.setPlaybackStatus({
@@ -1146,7 +1270,7 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
     } else {
       player.play();
     }
-  }, [pausePlayback, playTrackSafely, player, setIntent]);
+  }, [pausePlayback, player, retryCurrentTrackManually, setIntent]);
 
   const restartCurrentTrack = useCallback(async (state: PlayerStoreState, play: boolean) => {
     // Restart the already-loaded source instead of resolving the stream
@@ -1224,9 +1348,10 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
           const existingIds = new Set(latest.queue.map((item) => item.id));
           const freshTracks = recommendations.filter((item) => isPlayable(item) && item.id !== requestedTrackId && !existingIds.has(item.id));
           if (freshTracks.length > 0) {
-            if (!manual && !latest.playbackIntent) {
-              // Paused while fetching: keep the recommendations queued for
-              // the next manual Next instead of starting playback.
+            if (radioFetchOutcome({ intentPlaying: latest.playbackIntent, freshTrackCount: freshTracks.length }) === "queue") {
+              // Paused while fetching (including manual Next then pause,
+              // or the sleep timer): keep the recommendations queued for
+              // the next manual Next instead of autoplaying over the pause.
               latest.addTracksToQueue(freshTracks);
               return;
             }
@@ -1292,15 +1417,6 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
       // Transport actions must never surface as unhandled rejections.
     }
   }, [playTrackSafely, restartCurrentTrack]);
-
-  useEffect(() => {
-    if (!useNativeExternalPlayback) return;
-    const subscription = addNativeAudioTransportControlListener(({ direction }) => {
-      if (direction === "next") ignoreRejection(playNext());
-      else ignoreRejection(playPrevious());
-    });
-    return () => subscription?.remove();
-  }, [playNext, playPrevious]);
 
   const setPlaybackRate = useCallback((rate: number) => {
     if (!Number.isFinite(rate)) return;
@@ -1385,6 +1501,33 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
       // Transport actions must never surface as unhandled rejections.
     }
   }, [cancelCrossfadePreload, player]);
+
+  // Media-session transport (lock screen / media card / headset / Auto)
+  // routes through JS, never the raw ExoPlayer: play/pause keep intent
+  // authoritative, seek cancels a crossfade like an in-app seek, stop is
+  // a revivable pause, repeat/shuffle update the store the UI reads.
+  useEffect(() => {
+    if (!useNativeExternalPlayback) return;
+    const subscription = addNativeAudioTransportControlListener((event) => {
+      switch (event.action) {
+        case "next": ignoreRejection(playNext()); break;
+        case "previous": ignoreRejection(playPrevious()); break;
+        case "play": playFromExternalControl(); break;
+        case "pause": pausePlayback(); break;
+        case "seek": ignoreRejection(seekTo(event.positionSeconds)); break;
+        case "stop":
+          // A raw session stop() left a stopped player the in-app Play
+          // could not revive. Pause instead and mark the source not
+          // ready so Play re-resolves cleanly.
+          pausePlayback();
+          sourceReady.current = false;
+          break;
+        case "repeat": usePlayerStore.getState().setRepeatMode(event.repeatMode); break;
+        case "shuffle": usePlayerStore.getState().setShuffle(event.shuffleEnabled); break;
+      }
+    });
+    return () => subscription?.remove();
+  }, [pausePlayback, playFromExternalControl, playNext, playPrevious, seekTo]);
 
   const onLocalAudioEnded = useCallback((sourceInstance: number, trackId: string) => {
     const latest = usePlayerStore.getState();
@@ -1481,8 +1624,6 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
       useLibraryStore.getState().addRecentTrack(promoted);
       useListeningStatsStore.getState().beginTrack();
       nativeEndedHandled.current = false;
-      nativeNotificationState.current = null;
-      nativeNotificationProgressBucket.current = -1;
       if (shouldStop) {
         if (latest.sleepTimerMinutes === -1) setSleepTimerMinutesState(null);
         pausePlayback();
@@ -1499,6 +1640,34 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
       const autoLocalTrack = androidAutoSessionActive.current && isLocalTrack(track);
       if (!nativePlaybackActive.current || (!isExternalTrack(track) && !autoLocalTrack) || nativeState.trackId !== track.id) return;
 
+      // Playback actually started: the startup-fallback timer must not
+      // fire 12s after every native load (it was only cleared by the
+      // element route, so a card pause inside the window got overridden
+      // by the fallback switching routes and resuming).
+      if (nativeState.isPlaying && startupTimeoutRef.current) {
+        clearTimeout(startupTimeoutRef.current);
+        startupTimeoutRef.current = null;
+      }
+      // Adopt external transport that bypassed JS (becoming-noisy pause,
+      // session command with no listener): playWhenReady distinguishes a
+      // real pause from audio-focus suppression. The guard window ignores
+      // snapshots emitted before a JS transport change reached the player.
+      if (Date.now() - lastIntentChangeAt.current > 1_500) {
+        const reconciledIntent = reconcileNativeIntent({
+          intentPlaying: latest.playbackIntent,
+          playWhenReady: nativeState.playWhenReady,
+          isPlaying: nativeState.isPlaying,
+          isBuffering: nativeState.isBuffering,
+          isEnded: nativeState.isEnded,
+          hasError: Boolean(nativeState.error),
+          sourceReady: sourceReady.current,
+          playbackSuppressionReason: nativeState.playbackSuppressionReason
+        });
+        if (reconciledIntent !== null && reconciledIntent !== latest.playbackIntent) {
+          setIntent(reconciledIntent);
+          if (!reconciledIntent) cancelCrossfadePreload();
+        }
+      }
       const duration = nativeState.durationSeconds > 0
         ? nativeState.durationSeconds
         : Math.max(0, track.durationMs / 1000);
@@ -1633,24 +1802,9 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
         }));
       }
 
-      const notificationState = nativeState.isPlaying ? "playing" : "paused";
-      const progressBucket = Math.floor(Math.max(0, nativeState.positionSeconds) / 5);
-      if (
-        nativeNotificationState.current !== notificationState ||
-        nativeNotificationProgressBucket.current !== progressBucket
-      ) {
-        nativeNotificationState.current = notificationState;
-        nativeNotificationProgressBucket.current = progressBucket;
-        void PlaybackNotificationManager.show({
-          title: track.title,
-          artist: track.artist,
-          album: "LumaMusic",
-          ...(track.artwork ? { artwork: track.artwork } : {}),
-          duration,
-          elapsedTime: Math.max(0, nativeState.positionSeconds),
-          state: notificationState
-        }).catch(() => undefined);
-      }
+      // No RNAA notification here: the Media3 session owns the media
+      // card on the native route. Showing RNAA too created a second
+      // competing session/notification (see rnaaNotificationAllowed).
 
       if (nativeState.error) {
         if (!latest.playbackIntent) return;
@@ -1670,22 +1824,11 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
       }
     });
     return () => subscription?.remove();
-  }, [chosenNext, invalidateStaleNext, onLocalAudioEnded, playTrackSafely, setPlaybackError, setPlaybackStatus]);
+  }, [cancelCrossfadePreload, chosenNext, invalidateStaleNext, onLocalAudioEnded, playTrackSafely, setIntent, setPlaybackError, setPlaybackStatus]);
 
   useEffect(() => {
     const playListener = PlaybackNotificationManager.addEventListener("playbackNotificationPlay", () => {
-      const state = usePlayerStore.getState();
-      if (!state.currentTrack) return;
-      setIntent(true);
-      if (state.playbackError || !sourceReady.current) {
-        ignoreRejection(playTrackSafely(state.currentTrack, state.queue, state.currentQueueIndex, state.playbackPosition));
-      } else if (nativePlaybackActive.current) {
-        ignoreRejection(playNativeAudio());
-      } else {
-        ignoreRejection(audioContextRef.current?.resume().then(() => {
-          if (usePlayerStore.getState().playbackIntent) ignoreRejection(audioRef.current?.play());
-        }));
-      }
+      playFromExternalControl();
     });
     const pauseListener = PlaybackNotificationManager.addEventListener("playbackNotificationPause", () => {
       pausePlayback();
@@ -1711,11 +1854,14 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
       backwardListener.remove();
       ignoreRejection(PlaybackNotificationManager.hide());
     };
-  }, [pausePlayback, playNext, playPrevious, playTrackSafely, seekTo, setIntent]);
+  }, [pausePlayback, playFromExternalControl, playNext, playPrevious, seekTo]);
 
   useEffect(() => {
-    if (!currentTrack) {
-      void PlaybackNotificationManager.hide().catch(() => undefined);
+    if (!currentTrack || !rnaaNotificationAllowed()) {
+      // Native-route tracks get the Media3 media card; an RNAA
+      // notification on top would be a second competing session. Hide
+      // also clears a stale RNAA card from a previous element track.
+      hideRnaaNotification();
       return;
     }
     void PlaybackNotificationManager.show({
@@ -1727,7 +1873,7 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
       elapsedTime: 0,
       state: "paused"
     }).catch(() => undefined);
-  }, [currentTrack?.id]);
+  }, [currentTrack?.id, hideRnaaNotification, rnaaNotificationAllowed]);
 
   useEffect(() => {
     // Expo Audio can keep didJustFinish=true briefly while the next source is loading.

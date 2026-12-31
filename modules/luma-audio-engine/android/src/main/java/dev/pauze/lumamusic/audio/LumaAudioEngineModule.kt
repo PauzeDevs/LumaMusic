@@ -230,8 +230,15 @@ class LumaAudioEngineModule : Module() {
       LumaMediaLibraryService.setTrackRequestListener { trackId ->
         if (!released.get()) sendEvent("onMediaItemRequested", mapOf("trackId" to trackId))
       }
-      LumaMediaLibraryService.setTransportControlListener { next ->
-        if (!released.get()) sendEvent("onTransportControlRequested", mapOf("direction" to if (next) "next" else "previous"))
+      LumaMediaLibraryService.setTransportControlListener { event ->
+        if (!released.get()) sendEvent("onTransportControlRequested", event)
+      }
+      // The service can be destroyed under us (swipe-from-recents while
+      // paused, system kill): clear the started flag so the next play()
+      // restarts it instead of assuming a media card that no longer
+      // exists and leaving playback killable in the background.
+      LumaMediaLibraryService.setServiceDestroyedListener {
+        foregroundPlaybackStarted = false
       }
       handler.post {
         if (released.get()) return@post
@@ -297,7 +304,7 @@ class LumaAudioEngineModule : Module() {
       runOnMain(promise) { stateMap(player) }
     }
 
-    AsyncFunction("load") { track: Map<String, Any?>, startPositionSeconds: Double?, promise: Promise ->
+    AsyncFunction("load") { track: Map<String, Any?>, startPositionSeconds: Double?, autoPlay: Boolean?, promise: Promise ->
       runOnMain(promise) {
         val current = requirePlayer()
         val id = track["id"] as? String ?: throw IllegalArgumentException("Track id is required.")
@@ -313,9 +320,10 @@ class LumaAudioEngineModule : Module() {
         activeTrackId = id
         current.setMediaSource(source)
         val startMs = ((startPositionSeconds ?: 0.0).coerceAtLeast(0.0) * 1000.0).toLong()
-        // A track selection is an explicit play intent. Arm playback before
-        // prepare() so the decoder starts as soon as the stream becomes ready.
-        current.playWhenReady = true
+        // JS passes its playback intent at load time. Arming playWhenReady
+        // unconditionally burst audibly when the user had paused during
+        // stream resolution / load, before JS could pause the deck.
+        current.playWhenReady = autoPlay ?: true
         current.prepare()
         if (startMs > 0L) current.seekTo(startMs)
         // Only a load that actually reached prepare() clears a previous
@@ -431,6 +439,19 @@ class LumaAudioEngineModule : Module() {
         requirePlayer().pause()
         incomingPlayer?.pause()
         emitState(requirePlayer())
+        null
+      }
+    }
+
+    AsyncFunction("pauseIfCurrentTrack") { trackId: String, promise: Promise ->
+      runOnMain(promise) {
+        // A superseded load silences only its own deck: if a newer track
+        // has already replaced it, pausing would kill the new song.
+        if (activeTrackId == trackId) {
+          player?.pause()
+          incomingPlayer?.pause()
+          player?.let { emitState(it) }
+        }
         null
       }
     }
@@ -642,6 +663,10 @@ class LumaAudioEngineModule : Module() {
       .setLoadControl(LumaSharedPlayer.fastStartLoadControl())
       .setLooper(Looper.getMainLooper())
       .build().apply {
+        // Same becoming-noisy pause as the main deck: after promotion this
+        // deck IS the main deck, and mid-crossfade an unplug must not
+        // leave the incoming track playing through the speaker.
+        setHandleAudioBecomingNoisy(true)
         setAudioAttributes(
           AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
@@ -769,7 +794,8 @@ class LumaAudioEngineModule : Module() {
 
   private fun stateMap(current: ExoPlayer?): Map<String, Any?> {
     if (current == null) return mapOf(
-      "trackId" to activeTrackId, "isPlaying" to false, "isBuffering" to false,
+      "trackId" to activeTrackId, "isPlaying" to false, "playWhenReady" to false,
+      "playbackSuppressionReason" to Player.PLAYBACK_SUPPRESSION_REASON_NONE, "isBuffering" to false,
       "positionSeconds" to 0.0, "durationSeconds" to 0.0, "bufferedSeconds" to 0.0,
       "playbackRate" to 1.0, "error" to lastError, "isEnded" to false, "decodedAudioFormat" to pcmProcessor?.getDecodedAudioFormat(),
       "estimatedBpm" to pcmProcessor?.getEstimatedBpm(),
@@ -780,6 +806,11 @@ class LumaAudioEngineModule : Module() {
     return mapOf(
       "trackId" to activeTrackId,
       "isPlaying" to current.isPlaying,
+      // JS reconciles playback intent from playWhenReady: an external
+      // pause (session/headset/noisy) flips it, while audio-focus
+      // suppression leaves it true with isPlaying false.
+      "playWhenReady" to current.playWhenReady,
+      "playbackSuppressionReason" to current.playbackSuppressionReason,
       // ExoPlayer can briefly report IDLE between setMediaSource() and
       // entering BUFFERING. If playWhenReady is armed, keep the UI in its
       // loading state instead of presenting a false paused state.
@@ -833,6 +864,7 @@ class LumaAudioEngineModule : Module() {
     handler.removeCallbacks(progressEmitter)
     LumaMediaLibraryService.setTrackRequestListener(null)
     LumaMediaLibraryService.setTransportControlListener(null)
+    LumaMediaLibraryService.setServiceDestroyedListener(null)
     cancelCrossfadeInternal()
     player?.removeListener(sharedPlayerListener)
     player = null

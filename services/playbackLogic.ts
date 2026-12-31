@@ -280,6 +280,84 @@ export function toggleAction(args: {
 }
 
 /**
+ * Reconcile JS playback intent with the native player's playWhenReady.
+ *
+ * Session transport (lock screen / media card / headset) is routed through
+ * JS, but some native pauses still bypass it — headphone-unplug/BT
+ * "becoming noisy" pauses the player directly, and a session command can
+ * land while no JS listener is registered. If intent is never updated,
+ * opening the app resurrects a track the user paused from the card, and a
+ * card Play after an in-app pause stops dead at track end because the
+ * ended handler keys off intent.
+ *
+ * playWhenReady is the distinguishing signal: an audio-focus suppression
+ * (call, navigation prompt) leaves playWhenReady true while isPlaying goes
+ * false, so it must NOT withdraw intent — playback resumes on focus regain.
+ * Only an actual playWhenReady flip is an external transport command.
+ *
+ * Returns the intent to adopt, or null to leave intent unchanged. Callers
+ * must only apply this for the currently loaded track, outside a short
+ * window after a JS-initiated transport change (a stale native snapshot
+ * emitted before that change reached the player would otherwise flip
+ * intent straight back).
+ */
+export function reconcileNativeIntent(args: {
+  intentPlaying: boolean;
+  /** Native playWhenReady; undefined from older native builds = unknown. */
+  playWhenReady: boolean | undefined;
+  isPlaying: boolean;
+  isBuffering: boolean;
+  isEnded: boolean;
+  hasError: boolean;
+  /** A source is loaded for the current track (not still resolving). */
+  sourceReady: boolean;
+  /** ExoPlayer playbackSuppressionReason; 0 = NONE. */
+  playbackSuppressionReason?: number;
+}): boolean | null {
+  if (args.playWhenReady === undefined || !args.sourceReady) return null;
+  if (args.isEnded || args.hasError) return null;
+  if (args.intentPlaying && !args.playWhenReady) {
+    // External pause (card/headset/noisy) that bypassed JS. A suppression
+    // keeps playWhenReady true, so reaching here with a suppression reason
+    // means something else already paused the deck — still a real pause.
+    return false;
+  }
+  if (!args.intentPlaying && args.playWhenReady && (args.isPlaying || args.isBuffering)) {
+    // External play that bypassed JS: adopt intent so track-end advance,
+    // crossfade and the foreground-resume path agree with what is audible.
+    // Require audible/buffering playback so a merely-armed deck (load with
+    // autoplay while JS intent is off) cannot resurrect intent by itself.
+    if ((args.playbackSuppressionReason ?? 0) !== 0) return null;
+    return true;
+  }
+  return null;
+}
+
+/**
+ * What a manual Play after a playback error must do. "Tap Play to retry"
+ * used to re-resolve through the stream cache and replay the same dead
+ * cached URL forever, with the automatic-recovery counters already spent.
+ * A manual retry after an error therefore forces a fresh resolve, resets
+ * the recovery counters so the bounded strategies can run again, and
+ * prefers a verified alternate upload when this source is already marked
+ * failed. A retry without an error (pause during resolution) keeps the
+ * cheap cached resolve.
+ */
+export function manualRetryPlan(args: {
+  hasError: boolean;
+  sourceMarkedFailed: boolean;
+}): { forceStreamRefresh: boolean; preferAlternateSource: boolean; resetRecoveryCounters: boolean } {
+  if (!args.hasError) {
+    return { forceStreamRefresh: false, preferAlternateSource: false, resetRecoveryCounters: false };
+  }
+  return {
+    forceStreamRefresh: true,
+    preferAlternateSource: args.sourceMarkedFailed,
+    resetRecoveryCounters: true
+  };
+}
+
+/**
  * Automatic stream-recovery budget for one track.
  *
  * The counter used to reset on *any* isPlaying tick, so a stream that
@@ -359,6 +437,57 @@ export function spendRecoveryAttempt(
     window: { ...current, attempts, lastAttemptAtMs: nowMs, healthySinceMs: null, lastHealthyAtMs: null },
     attempt: attempts
   };
+}
+
+/**
+ * The 12s startup-fallback timer: switch from the native route to the
+ * element route only when the native player is genuinely stalled trying
+ * to start (buffering, intent on, not playing). A pause from the media
+ * card inside the startup window leaves the player not-buffering (and
+ * intent reconciled off); switching routes then would resurrect playback
+ * the user just paused. The timer is also cleared on the first native
+ * isPlaying, so reaching here at all means playback never started.
+ */
+export function shouldStartupFallback(args: {
+  intentPlaying: boolean;
+  isPlaying: boolean;
+  isBuffering: boolean;
+}): boolean {
+  return args.intentPlaying && !args.isPlaying && args.isBuffering;
+}
+
+/**
+ * Up-Next radio fetch outcome. Intent is respected always — including for
+ * a manual Next: pressing Next and then pausing (or the sleep timer
+ * firing) while recommendations load must queue them for later instead of
+ * autoplaying over the pause. The old `!manual` exemption overrode exactly
+ * that pause.
+ */
+export function radioFetchOutcome(args: {
+  intentPlaying: boolean;
+  freshTrackCount: number;
+}): "play" | "queue" | "exhausted" {
+  if (args.freshTrackCount <= 0) return "exhausted";
+  return args.intentPlaying ? "play" : "queue";
+}
+
+/**
+ * Whether the react-native-audio-api notification may be shown. When the
+ * native Media3 session is (or is about to be) the playback route, showing
+ * the RNAA notification too creates a second competing media session and
+ * notification with its own transport state. RNAA is only the fallback for
+ * the element route: native engine unavailable, a local track outside
+ * Android Auto, or an external track whose native load failed over to the
+ * element.
+ */
+export function shouldShowRnaaNotification(args: {
+  nativeEngineAvailable: boolean;
+  nativePlaybackActive: boolean;
+  /** Current track will use the native route (external, or local in Auto). */
+  nativeRouteTrack: boolean;
+}): boolean {
+  if (!args.nativeEngineAvailable) return true;
+  return !args.nativePlaybackActive && !args.nativeRouteTrack;
 }
 
 /**
