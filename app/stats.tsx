@@ -44,7 +44,10 @@ export default function ListeningStatsScreen() {
   const [storyOpen, setStoryOpen] = useState(false);
   const [storyIndex, setStoryIndex] = useState(0);
   const storyCardRef = useRef<never>(null);
-  const { width: windowWidth } = useWindowDimensions();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  // Artwork load state keyed by URI: sharing waits for this card's artwork
+  // (or its failure fallback) instead of capturing a blank rectangle.
+  const [storyArtworkState, setStoryArtworkState] = useState<{ uri: string; status: "loaded" | "failed" } | null>(null);
 
   const summary = useMemo(() => {
     const selectedDays = Object.entries(days).filter(([key]) => {
@@ -119,7 +122,15 @@ export default function ListeningStatsScreen() {
     topArtist: summary.topArtist, topAlbum: summary.topAlbum, topGenre: summary.genres[0]?.[0], peakDay: summary.peakDay
   }), [summary, titlePeriod]);
   const storyCard = recapCards[Math.min(storyIndex, Math.max(0, recapCards.length - 1))];
+  const storyArtworkUri = storyCard?.artwork ?? "";
+  const storyArtworkStatus = storyArtworkState?.uri === storyArtworkUri ? storyArtworkState.status : null;
+  const storyArtworkReady = !storyArtworkUri || storyArtworkStatus !== null;
+  // Explicit 9:16 geometry: width-only + maxHeight distorted the capture
+  // on short screens.
+  const storyCardWidth = Math.max(220, Math.min(windowWidth - 32, windowHeight * 0.72 * 9 / 16, 400));
+  const storyCardHeight = storyCardWidth * 16 / 9;
   const shareStoryImage = async () => {
+    if (!storyArtworkReady) return;
     try {
       const uri = await captureRef(storyCardRef, { format: "png", quality: 1, result: "tmpfile", width: 1080, height: 1920 });
       if (await Sharing.isAvailableAsync()) {
@@ -214,12 +225,12 @@ export default function ListeningStatsScreen() {
 
       <Modal visible={storyOpen && Boolean(storyCard)} animationType="fade" onRequestClose={() => setStoryOpen(false)}>
         <View style={styles.storyRoot}>
-          <ViewShot ref={storyCardRef} options={{ format: "png", quality: 1 }} style={[styles.storyCard, { width: Math.min(windowWidth - 32, 400) }]}>
+          <ViewShot ref={storyCardRef} options={{ format: "png", quality: 1 }} style={[styles.storyCard, { width: storyCardWidth, height: storyCardHeight }]}>
             <LinearGradient colors={storyCard?.id === "minutes" ? ["#FF5A3C", "#FF4B33", "#E83A26"] : ["#FA2D48", "#7A1030", "#12060B"]} locations={[0, 0.55, 1]} style={StyleSheet.absoluteFill} />
             <View style={styles.storyBlobA} /><View style={styles.storyBlobB} />
-            {storyCard?.artwork ? <Image source={{ uri: storyCard.artwork }} style={styles.storyArtwork} /> : <View style={styles.storyArtworkFallback}><Ionicons name="musical-notes" size={54} color="#FFFFFF" /></View>}
+            {storyCard?.artwork && storyArtworkStatus !== "failed" ? <Image source={{ uri: storyCard.artwork }} style={styles.storyArtwork} onLoad={() => setStoryArtworkState({ uri: storyCard.artwork as string, status: "loaded" })} onError={() => setStoryArtworkState({ uri: storyCard.artwork as string, status: "failed" })} /> : <View style={styles.storyArtworkFallback}><Ionicons name="musical-notes" size={54} color="#FFFFFF" /></View>}
             <View style={styles.storyChip}><Text style={styles.storyEyebrow}>{storyCard?.eyebrow}</Text></View>
-            <Text style={[styles.storyHeadline, storyCard?.id === "minutes" && styles.storyNumber]} numberOfLines={3} adjustsFontSizeToFit>{storyCard?.headline}</Text>
+            <Text style={[styles.storyHeadline, storyCard?.id === "minutes" && styles.storyNumber]} numberOfLines={3} adjustsFontSizeToFit minimumFontScale={0.55}>{storyCard?.headline}</Text>
             <Text style={styles.storySubline}>{storyCard?.subline}</Text>
             <Text style={styles.storyBrand}>◉ LumaMusic</Text>
           </ViewShot>
@@ -229,8 +240,8 @@ export default function ListeningStatsScreen() {
           <Pressable style={styles.storyTapLeft} onPress={() => setStoryIndex((i) => Math.max(0, i - 1))} accessibilityRole="button" accessibilityLabel="Previous card" />
           <Pressable style={styles.storyTapRight} onPress={() => storyIndex >= recapCards.length - 1 ? setStoryOpen(false) : setStoryIndex(storyIndex + 1)} accessibilityRole="button" accessibilityLabel={storyIndex >= recapCards.length - 1 ? "Close Re'cap" : "Next card"} />
           <View style={styles.storyActions}>
-            <Pressable onPress={() => void shareStoryImage()} style={styles.storyShare} accessibilityRole="button" accessibilityLabel="Share this Re'cap card as an image">
-              <Ionicons name="share-outline" size={19} color="#FFFFFF" /><Text style={styles.storyShareText}>Share to Stories</Text>
+            <Pressable onPress={() => void shareStoryImage()} disabled={!storyArtworkReady} style={[styles.storyShare, !storyArtworkReady && { opacity: 0.5 }]} accessibilityRole="button" accessibilityLabel="Share this Re'cap card as an image" accessibilityState={{ disabled: !storyArtworkReady }}>
+              <Ionicons name="share-outline" size={19} color="#FFFFFF" /><Text style={styles.storyShareText}>{storyArtworkReady ? "Share to Stories" : "Loading artwork…"}</Text>
             </Pressable>
             <Pressable onPress={() => setStoryOpen(false)} style={styles.storyClose} accessibilityRole="button" accessibilityLabel="Close Re'cap">
               <Ionicons name="close" size={22} color="#FFFFFF" />
@@ -326,7 +337,7 @@ function makeStyles(c: ThemePalette) { return StyleSheet.create({
   recapButtonText: { color: c.onAccent, fontSize: 17, fontWeight: "700" },
   recapButtonSub: { color: c.onAccent, fontSize: 13, opacity: 0.85, marginLeft: "auto" },
   storyRoot: { flex: 1, backgroundColor: "#000000", alignItems: "center", justifyContent: "center", paddingHorizontal: 16 },
-  storyCard: { aspectRatio: 9 / 16, maxHeight: "78%", borderRadius: 28, overflow: "hidden", padding: 28, justifyContent: "flex-end" },
+  storyCard: { borderRadius: 28, overflow: "hidden", padding: 28, justifyContent: "flex-end" },
   storyArtwork: { position: "absolute", top: 64, alignSelf: "center", width: 220, height: 220, borderRadius: 18 },
   storyArtworkFallback: { position: "absolute", top: 64, alignSelf: "center", width: 220, height: 220, borderRadius: 18, backgroundColor: "rgba(255,255,255,0.14)", alignItems: "center", justifyContent: "center" },
   storyChip: { alignSelf: "flex-start", backgroundColor: "rgba(0,0,0,0.88)", paddingHorizontal: 10, paddingVertical: 5 },

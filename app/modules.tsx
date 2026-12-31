@@ -130,6 +130,9 @@ export default function ModulesScreen() {
   };
 
   const applyLook = (accent: AccentTheme, surface: SurfaceStyle, playerStyle: PlayerStyle = "standard") => {
+    // A theme module overrides accent/surface, so applying a look must also
+    // leave the module — otherwise the look silently does nothing.
+    setThemeModule("default");
     setAccent(accent); setSurface(surface); setPlayerStyle(playerStyle);
   };
   const createModule = () => {
@@ -185,12 +188,12 @@ export default function ModulesScreen() {
           { icon: "git-compare-outline", name: "Crossfade", detail: crossfadeEnabled ? `Songs blend for ${crossfadeSeconds}s` : "Songs start and stop cleanly", value: crossfadeEnabled, set: setCrossfadeEnabled },
           { icon: "cellular-outline", name: "Data Saver", detail: dataSaverEnabled ? "Lower stream quality on mobile data" : "Best available stream quality", value: dataSaverEnabled, set: setDataSaverEnabled },
           { icon: "stats-chart-outline", name: "Stats & Re'cap", detail: statsEnabled ? "Listening time is recorded on this device" : "Nothing new is recorded", value: statsEnabled, set: setStatsEnabled },
-          { icon: "water-outline", name: "Liquid Glass", detail: activeSurface === "liquid" ? "Translucent layers and soft reflections" : "Dark matte surfaces", value: activeSurface === "liquid", set: (on: boolean) => setSurface(on ? "liquid" : "matte") }
+          { icon: "water-outline", name: "Liquid Glass", detail: activeThemeModule !== "default" ? "Paused while a theme module sets the surface finish" : activeSurface === "liquid" ? "Translucent layers and soft reflections" : "Dark matte surfaces", value: activeSurface === "liquid", set: (on: boolean) => setSurface(on ? "liquid" : "matte"), disabled: activeThemeModule !== "default" }
         ] as const).map((feature, index, list) => (
           <View key={feature.name} style={[styles.featureRow, index === list.length - 1 && styles.featureRowLast]}>
             <View style={styles.moduleIcon}><Ionicons name={feature.icon as never} size={21} color={colors.accent} /></View>
             <View style={{ flex: 1 }}><Text style={styles.moduleName}>{feature.name}</Text><Text style={styles.moduleMeta}>{feature.detail}</Text></View>
-            <Switch value={feature.value} onValueChange={feature.set} trackColor={{ true: colors.accent }} accessibilityLabel={feature.name} />
+            <Switch value={feature.value} disabled={"disabled" in feature ? feature.disabled : false} onValueChange={feature.set} trackColor={{ true: colors.accent }} accessibilityLabel={feature.name} />
           </View>
         ))}
         <View style={[styles.featureRow, styles.featureRowLast]}>
@@ -296,7 +299,7 @@ export default function ModulesScreen() {
       </View> : customLooks.map((look) => <View key={look.id} style={[styles.moduleCard, styles.moduleContent]}>
         <View style={[styles.lookSwatch, { backgroundColor: accents.find((a) => a.id === look.accent)?.color }]} />
         <View style={{ flex: 1 }}><Text style={styles.moduleName}>{look.name}</Text><Text style={styles.moduleMeta}>{accents.find((a) => a.id === look.accent)?.label} · {surfaces.find((s) => s.id === look.surface)?.label} · {playerStyles.find((s) => s.id === (look.playerStyle ?? "standard"))?.label} player</Text></View>
-        <Pressable onPress={() => applyLook(look.accent, look.surface, look.playerStyle ?? "standard")} style={[styles.action, activeAccent === look.accent && activeSurface === look.surface && activePlayerStyle === (look.playerStyle ?? "standard") && styles.actionInstalled]}><Text style={[styles.actionText, activeAccent === look.accent && activeSurface === look.surface && activePlayerStyle === (look.playerStyle ?? "standard") && styles.actionTextInstalled]}>{activeAccent === look.accent && activeSurface === look.surface && activePlayerStyle === (look.playerStyle ?? "standard") ? "Active" : "Apply"}</Text></Pressable>
+        <Pressable onPress={() => applyLook(look.accent, look.surface, look.playerStyle ?? "standard")} style={[styles.action, activeThemeModule === "default" && activeAccent === look.accent && activeSurface === look.surface && activePlayerStyle === (look.playerStyle ?? "standard") && styles.actionInstalled]}><Text style={[styles.actionText, activeThemeModule === "default" && activeAccent === look.accent && activeSurface === look.surface && activePlayerStyle === (look.playerStyle ?? "standard") && styles.actionTextInstalled]}>{activeThemeModule === "default" && activeAccent === look.accent && activeSurface === look.surface && activePlayerStyle === (look.playerStyle ?? "standard") ? "Active" : "Apply"}</Text></Pressable>
         <Pressable onPress={() => deleteLook(look.id)} style={styles.removeButton}><Ionicons name="trash-outline" size={16} color={colors.muted} /></Pressable>
       </View>)}
       <Pressable onPress={() => router.navigate("/appearance")} style={styles.moreSettings}><Ionicons name="options-outline" size={17} color={colors.accent} /><Text style={styles.moreSettingsText}>Open all appearance controls</Text><Ionicons name="chevron-forward" size={16} color={colors.subtle} /></Pressable>

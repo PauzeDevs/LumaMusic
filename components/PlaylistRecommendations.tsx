@@ -1,5 +1,5 @@
 import { Ionicons } from "@react-native-vector-icons/ionicons/static";
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef } from "react";
 import { ActivityIndicator, Animated, Easing, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useQuery } from "@tanstack/react-query";
 import { Artwork } from "./Artwork";
@@ -95,16 +95,25 @@ export function PlaylistRecommendations({ playlist }: Props) {
   const motionStyle = usePreferencesStore((state) => state.motionStyle);
   const refreshRotation = useRef(new Animated.Value(0)).current;
   // Keyed by playlist only: including the track list meant adding one
-  // recommendation refetched and reshuffled the whole shelf.
+  // recommendation refetched and reshuffled the whole shelf. The seed is
+  // refreshed explicitly (below) when the user taps refresh, so a manual
+  // refresh reflects the playlist as it is now — not as it was at mount.
   const seedRef = useRef(playlist);
+  const playlistRef = useRef(playlist);
+  playlistRef.current = playlist;
   const query = useQuery({
     queryKey: ["playlist-recommendations", playlist.id],
     queryFn: () => loadRecommendations(seedRef.current),
     staleTime: 5 * 60 * 1000,
     retry: false
   });
+  const refreshRecommendations = () => {
+    seedRef.current = playlistRef.current;
+    void query.refetch();
+  };
   const styles = useMemo(() => makeStyles(colors), [colors]);
-  const [addedIds, setAddedIds] = useState<ReadonlySet<string>>(new Set());
+  // "Added" is derived from the playlist itself, so removing the track from
+  // the playlist clears it again (a local added-set never did).
   const playlistTrackIds = useMemo(() => new Set(playlist.tracks.map((track) => track.id)), [playlist.tracks]);
 
   useEffect(() => {
@@ -122,18 +131,18 @@ export function PlaylistRecommendations({ playlist }: Props) {
           <Text style={styles.title}>Made for this playlist</Text>
           <Text style={styles.subtitle}>{playlist.tracks.length ? "Inspired by the songs you've added" : "A few discoveries to get you started"}</Text>
         </View>
-        <Pressable onPress={() => void query.refetch()} disabled={query.isFetching} hitSlop={10} style={styles.refresh} accessibilityRole="button" accessibilityLabel="Refresh recommendations">
+        <Pressable onPress={refreshRecommendations} disabled={query.isFetching} hitSlop={10} style={styles.refresh} accessibilityRole="button" accessibilityLabel="Refresh recommendations">
           {query.isFetching ? <ActivityIndicator size="small" color={colors.accent} /> : <Animated.View style={{ transform: [{ rotate: refreshRotation.interpolate({ inputRange: [0, 1], outputRange: ["0deg", "360deg"] }) }] }}><Ionicons name="refresh" size={17} color={colors.accent} /></Animated.View>}
         </Pressable>
       </View>
       {query.isLoading ? (
         <View style={styles.state}><ActivityIndicator color={colors.accent} /><Text style={styles.stateText}>Finding your next favourites…</Text></View>
       ) : query.isError ? (
-        <View style={styles.state}><Text style={styles.stateText}>Recommendations aren't available right now.</Text><Pressable onPress={() => void query.refetch()} accessibilityRole="button" accessibilityLabel="Retry recommendations" hitSlop={8}><Text style={styles.retry}>Try again</Text></Pressable></View>
+        <View style={styles.state}><Text style={styles.stateText}>Recommendations aren't available right now.</Text><Pressable onPress={refreshRecommendations} accessibilityRole="button" accessibilityLabel="Retry recommendations" hitSlop={8}><Text style={styles.retry}>Try again</Text></Pressable></View>
       ) : query.data?.length ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.cards}>
           {query.data.map((track, index) => (
-            <RecommendationCard key={track.id} track={track} index={index} motionStyle={motionStyle} styles={styles} added={addedIds.has(track.id) || playlistTrackIds.has(track.id)} onAdd={() => { addTrackToPlaylist(playlist.id, track); setAddedIds((prev) => new Set(prev).add(track.id)); }} />
+            <RecommendationCard key={track.id} track={track} index={index} motionStyle={motionStyle} styles={styles} added={playlistTrackIds.has(track.id)} onAdd={() => addTrackToPlaylist(playlist.id, track)} />
           ))}
         </ScrollView>
       ) : (

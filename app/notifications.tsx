@@ -17,7 +17,6 @@ export default function NotificationsScreen() {
   const [permission, setPermission] = useState<PermissionState>("loading");
   const [pushStatus, setPushStatus] = useState<PushRegistrationStatus>({ state: "unknown", at: 0 });
   const [requesting, setRequesting] = useState(false);
-  const artistReleases = useNotificationPreferences((state) => state.artistReleases);
   const newMusic = useNotificationPreferences((state) => state.newMusic);
   const appAnnouncements = useNotificationPreferences((state) => state.appAnnouncements);
 

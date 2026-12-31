@@ -224,7 +224,8 @@ export function sanitizeNotificationPreferences(value: unknown) {
   // silently re-enable a category the user may have turned off.
   return {
     newMusic: state.newMusic === true,
-    artistReleases: state.artistReleases === true,
+    // No followed-artist feature yet: never resurrect a stored opt-in.
+    artistReleases: false,
     appAnnouncements: state.appAnnouncements === true
   };
 }
