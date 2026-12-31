@@ -395,7 +395,7 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
 
       // Android may leave the custom AudioContext suspended after another app
       // takes foreground. Resume only when the store still considers playback
-      // active, so returning from ChatGPT never overrides an intentional pause.
+      // active, so returning to the app never overrides an intentional pause.
       ignoreRejection(audioContextRef.current?.resume().then(() => {
         const current = usePlayerStore.getState();
         if (current.playbackIntent && current.currentTrack?.id === latest.currentTrack?.id) {
