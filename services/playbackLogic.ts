@@ -132,8 +132,10 @@ export function popPlaybackHistory<T extends Identified>(args: {
 /**
  * How far from the end of the current track the next track may be preloaded.
  * Preloading buffers the whole next song, so it must not start at the
- * beginning of a track (wasted data if the user skips), and data saver
- * shrinks the window to just enough for the fade itself.
+ * beginning of a track (wasted data if the user skips). Data Saver disables
+ * crossfade preload entirely: preparing the incoming deck buffers the whole
+ * next song, which is exactly the data use Data Saver exists to avoid. The
+ * next track then resolves at the normal track-end advance instead.
  */
 export function preloadWindowSeconds(crossfadeDurationSeconds: number, dataSaverEnabled: boolean): number {
   const crossfade = Number.isFinite(crossfadeDurationSeconds)
@@ -155,6 +157,7 @@ export function shouldPreloadNextTrack(args: {
   hasNextTrack: boolean;
 }): boolean {
   if (!args.enabled || !args.hasNextTrack || !args.intentPlaying || !args.isPlaying) return false;
+  if (args.dataSaverEnabled) return false;
   // End-of-track sleep timer and repeat-one both mean "do not move on".
   if (args.sleepTimerMinutes === -1 || args.repeatMode === "one") return false;
   if (!Number.isFinite(args.durationSeconds) || args.durationSeconds <= 0) return false;
@@ -179,8 +182,13 @@ export function shouldStartCrossfade(args: {
   if (args.sleepTimerMinutes === -1 || args.repeatMode === "one") return false;
   if (!args.preparedTrackId || args.preparedTrackId !== args.nextTrackId || !args.nextStillInQueue) return false;
   if (!Number.isFinite(args.durationSeconds) || args.durationSeconds <= 0) return false;
+  const fade = Math.max(1, Math.min(12, args.crossfadeDurationSeconds || 5));
+  // A track no longer than twice the fade would start fading almost as soon
+  // as it starts, eating the whole intro/outro. Short tracks transition
+  // cleanly at their end instead.
+  if (args.durationSeconds <= fade * 2) return false;
   const remaining = args.durationSeconds - Math.max(0, args.positionSeconds || 0);
-  return remaining <= Math.max(1, Math.min(12, args.crossfadeDurationSeconds || 5));
+  return remaining > 0 && remaining <= fade;
 }
 
 /**

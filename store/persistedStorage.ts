@@ -82,6 +82,14 @@ export function createDebouncedStateStorage(options: {
   const debounceMs = options.debounceMs ?? 400;
   let pending: { key: string; value: string } | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
+  // Writes are held until the first hydration read settles. If storage is
+  // slow (>4s gate timeout) the UI ungates with default state; persisting
+  // those defaults would overwrite the user's stored library before the
+  // late hydration lands. The held write coalesces with the post-hydration
+  // write zustand issues after merging, so nothing real is lost.
+  let hydrationReadStarted = false;
+  let hydrationReadSettled = false;
+  let heldWriteTimer: ReturnType<typeof setTimeout> | null = null;
   let writeChain: Promise<void> = Promise.resolve();
   let waiters: Array<() => void> = [];
 
@@ -96,6 +104,7 @@ export function createDebouncedStateStorage(options: {
       clearTimeout(timer);
       timer = null;
     }
+    if (hydrationReadStarted && !hydrationReadSettled) return writeChain;
     const job = pending;
     pending = null;
     if (!job) return writeChain;
@@ -116,12 +125,21 @@ export function createDebouncedStateStorage(options: {
   return {
     flush,
     getItem: async (key) => {
+      hydrationReadStarted = true;
       let raw: string | null;
       try {
         raw = await backend.getItem(key);
       } catch (error) {
         recordError(options.name, error);
+        hydrationReadSettled = true;
         return null;
+      } finally {
+        if (!hydrationReadSettled) {
+          hydrationReadSettled = true;
+          // Release any held write after zustand's merge continuation has
+          // had a chance to replace it with the hydrated state.
+          if (pending && !timer) timer = setTimeout(() => void flush(), debounceMs);
+        }
       }
       if (raw === null) return null;
       const corrupt = (reason: string) => {
@@ -160,6 +178,13 @@ export function createDebouncedStateStorage(options: {
       pending = { key, value };
       if (timer) clearTimeout(timer);
       const done = new Promise<void>((resolve) => waiters.push(resolve));
+      if (hydrationReadStarted && !hydrationReadSettled && !heldWriteTimer) {
+        heldWriteTimer = setTimeout(() => {
+          if (!hydrationReadSettled) {
+            recordError(options.name, new Error("Saved data is taking unusually long to load, so changes are being held instead of overwriting it."));
+          }
+        }, 10_000);
+      }
       timer = setTimeout(() => void flush(), debounceMs);
       return done;
     },

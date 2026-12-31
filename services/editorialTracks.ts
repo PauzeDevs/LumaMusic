@@ -35,7 +35,10 @@ export function editorialTracklist(tracks: readonly MusicTrack[], limit = 50): M
 
 /** Date seed so chart playlists refresh daily, not on every open. */
 export function editorialDayKey(now = new Date()): string {
-  return now.toISOString().slice(0, 10);
+  // Local calendar day, not UTC: a UTC key flipped the daily shuffle at
+  // 05:30 IST instead of local midnight.
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 }
 
 export type EditorialPlaylist = { id: string; title: string; cover: string; query: string; palette: [string, string] };

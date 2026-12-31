@@ -2,11 +2,12 @@ import { Ionicons } from "@react-native-vector-icons/ionicons/static";
 import { BackButton } from "../components/BackButton";
 import * as FileSystem from "expo-file-system/legacy";
 import { router, useFocusEffect } from "expo-router";
-import { useCallback, useMemo, useState } from "react";
-import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useCallback, useMemo, useRef, useState } from "react";
+import { ActivityIndicator, Alert, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Artwork } from "../components/Artwork";
 import { useLibraryStore } from "../store/library";
+import { usePlayerStore } from "../store/player";
 import { useTheme } from "../theme/useTheme";
 import type { ThemePalette } from "../theme/colors";
 import { findOrphanedManagedFiles, formatBytes, isManagedLocalAudioUri, resolveManagedUri, totalLocalAudioBytes } from "../services/localStorage";
@@ -23,8 +24,13 @@ export default function StorageScreen() {
   const [orphans, setOrphans] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const refreshSequence = useRef(0);
+  const removingRef = useRef(new Set<string>());
 
   const refresh = useCallback(async () => {
+    // Overlapping refreshes (focus + pull + post-delete) must not let an
+    // older, slower scan overwrite newer rows.
+    const sequence = ++refreshSequence.current;
     setRefreshing(true);
     try {
       const next = await Promise.all(tracks.map(async (track) => {
@@ -35,6 +41,7 @@ export default function StorageScreen() {
           return { track, sizeBytes: info.exists && "size" in info && typeof info.size === "number" ? info.size : null, exists: info.exists };
         } catch { return { track, sizeBytes: null, exists: false }; }
       }));
+      if (sequence !== refreshSequence.current) return;
       setRows(next);
       // Files in managed folders that no library entry references (failed
       // imports, removed playlists, older builds) are orphans: surface them
@@ -54,18 +61,29 @@ export default function StorageScreen() {
           const files = await FileSystem.readDirectoryAsync(directory);
           found.push(...findOrphanedManagedFiles(files, referenced, folder).map((name) => folder + "/" + name));
         }
-        setOrphans(found);
-      } catch { setOrphans([]); }
-    } finally { setLoading(false); setRefreshing(false); }
+        if (sequence === refreshSequence.current) setOrphans(found);
+      } catch { if (sequence === refreshSequence.current) setOrphans([]); }
+    } finally {
+      if (sequence === refreshSequence.current) { setLoading(false); setRefreshing(false); }
+    }
   }, [tracks]);
 
   useFocusEffect(useCallback(() => { void refresh(); }, [refresh]));
   const totalBytes = totalLocalAudioBytes(rows.filter((row) => row.exists && row.sizeBytes !== null).map((row) => ({ uri: row.track.localUri ?? "", sizeBytes: row.sizeBytes })));
   const unavailableCount = rows.filter((row) => !row.exists).length;
 
-  const removeTrack = (row: StorageRow) => Alert.alert("Remove local audio?", `“${row.track.title}” will be removed from this device's local library and saved playlists.`, [
+  const removeTrack = (row: StorageRow) => {
+    const current = usePlayerStore.getState().currentTrack;
+    if (current && (current.id === row.track.id || (row.track.localUri && current.localUri === row.track.localUri))) {
+      Alert.alert("Track is playing", "Stop or change the track before removing its file.");
+      return;
+    }
+    if (removingRef.current.has(row.track.id)) return;
+    Alert.alert("Remove local audio?", `“${row.track.title}” will be removed from this device's local library and saved playlists.`, [
     { text: "Cancel", style: "cancel" },
     { text: "Remove", style: "destructive", onPress: () => { void (async () => {
+      removingRef.current.add(row.track.id);
+      try {
       const uri = row.track.localUri;
       const shared = tracks.some((track) => track.id !== row.track.id && track.localUri === uri);
       const resolved = uri ? resolveManagedUri(uri, FileSystem.documentDirectory) : null;
@@ -75,25 +93,42 @@ export default function StorageScreen() {
       }
       removeLocalTrack(row.track.id);
       setRows((current) => current.filter((item) => item.track.id !== row.track.id));
+      } finally { removingRef.current.delete(row.track.id); }
     })(); } }
   ]);
+  };
 
   return <SafeAreaView style={styles.safe} edges={["top"]}>
-    <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} tintColor={colors.accent} />}>
-      <View style={styles.top}>
-        <BackButton label="Back" fallback="/(tabs)/library" />
-        <Text style={styles.title}>Storage</Text><Text style={styles.subtitle}>Audio stored on this device.</Text>
-      </View>
-      <View style={styles.summary}>
-        <View style={styles.summaryTop}><View><Text style={styles.summaryLabel}>Local audio</Text><Text style={styles.summaryValue}>{formatBytes(totalBytes)}</Text></View><View style={styles.summaryIcon}><Ionicons name="disc-outline" size={23} color={colors.accent} /></View></View>
-        <View style={styles.summaryFoot}><Text style={styles.summaryMeta}>{tracks.length} {tracks.length === 1 ? "track" : "tracks"}</Text><Text style={styles.summaryMeta}>{unavailableCount} unavailable</Text></View>
-      </View>
-      <View style={styles.sectionHead}><Text style={styles.sectionTitle}>Imported Audio</Text></View>
-      {loading ? <View style={styles.empty}><ActivityIndicator color={colors.accent} /><Text style={styles.emptyText}>Measuring your collection…</Text></View> : tracks.length === 0 ? <View style={styles.empty}><Ionicons name="folder-open-outline" size={27} color={colors.subtle} /><Text style={styles.emptyTitle}>Nothing stored yet</Text><Text style={styles.emptyText}>Import audio from your device to keep it available offline.</Text></View> : rows.map((row) => <View key={row.track.id} style={styles.trackRow}>
+    <FlatList
+      data={loading ? [] : rows}
+      keyExtractor={(row) => row.track.id}
+      contentContainerStyle={styles.content}
+      showsVerticalScrollIndicator={false}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} tintColor={colors.accent} />}
+      initialNumToRender={12}
+      maxToRenderPerBatch={12}
+      windowSize={7}
+      removeClippedSubviews
+      ListHeaderComponent={<>
+        <View style={styles.top}>
+          <BackButton label="Back" fallback="/(tabs)/library" />
+          <Text style={styles.title}>Storage</Text><Text style={styles.subtitle}>Audio stored on this device.</Text>
+        </View>
+        <View style={styles.summary}>
+          <View style={styles.summaryTop}><View><Text style={styles.summaryLabel}>Local audio</Text><Text style={styles.summaryValue}>{formatBytes(totalBytes)}</Text></View><View style={styles.summaryIcon}><Ionicons name="disc-outline" size={23} color={colors.accent} /></View></View>
+          <View style={styles.summaryFoot}><Text style={styles.summaryMeta}>{tracks.length} {tracks.length === 1 ? "track" : "tracks"}</Text><Text style={styles.summaryMeta}>{unavailableCount} unavailable</Text></View>
+        </View>
+        <View style={styles.sectionHead}><Text style={styles.sectionTitle}>Imported Audio</Text></View>
+      </>}
+      ListEmptyComponent={loading
+        ? <View style={styles.empty}><ActivityIndicator color={colors.accent} /><Text style={styles.emptyText}>Measuring your collection…</Text></View>
+        : <View style={styles.empty}><Ionicons name="folder-open-outline" size={27} color={colors.subtle} /><Text style={styles.emptyTitle}>Nothing stored yet</Text><Text style={styles.emptyText}>Import audio from your device to keep it available offline.</Text></View>}
+      renderItem={({ item: row }) => <View style={styles.trackRow}>
         <Artwork uri={row.track.artwork} size={48} radius={6} />
         <View style={styles.trackCopy}><Text numberOfLines={1} style={styles.trackTitle}>{row.track.title}</Text><Text numberOfLines={1} style={styles.trackArtist}>{row.track.artist}</Text><Text style={[styles.fileMeta, !row.exists && styles.missing]}>{row.exists ? (row.sizeBytes === null ? "Size unavailable" : formatBytes(row.sizeBytes)) : "File unavailable"}</Text></View>
         <Pressable onPress={() => removeTrack(row)} style={styles.removeButton} accessibilityRole="button" accessibilityLabel={`Remove ${row.track.title} from local storage`}><Ionicons name="trash-outline" size={18} color={colors.danger} /></Pressable>
-      </View>)}
+      </View>}
+      ListFooterComponent={<>
       {orphans.length > 0 ? <View style={styles.orphanCard}>
         <Text style={styles.orphanTitle}>{orphans.length} unreferenced file{orphans.length === 1 ? "" : "s"}</Text>
         <Text style={styles.orphanText}>These files are in LumaMusic's managed folders but no library entry uses them (for example from a failed import). Deleting them does not affect your library.</Text>
@@ -110,7 +145,8 @@ export default function StorageScreen() {
         ])}><Text style={styles.orphanButtonText}>Delete unreferenced files</Text></Pressable>
       </View> : null}
       <Text style={styles.footnote}>Only audio imported into LumaMusic's managed music folder is counted. Streaming cache and other app data are not included. Removing a track also removes its saved local-library references.</Text>
-    </ScrollView>
+      </>}
+    />
   </SafeAreaView>;
 }
 
