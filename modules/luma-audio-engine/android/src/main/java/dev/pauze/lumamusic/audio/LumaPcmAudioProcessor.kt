@@ -10,8 +10,11 @@ import java.nio.ByteOrder
 import kotlin.math.roundToInt
 
 /**
- * Media3 decoded-PCM processor. It accepts PCM16 and PCM float and preserves
- * the input format. The DSP is applied after decoding and before AudioTrack.
+ * Media3 decoded-PCM processor. It accepts PCM 8/16/24/32-bit and PCM float
+ * and preserves the input format. Rejecting 24/32-bit (hi-res FLAC decoded
+ * by some extractors) with UnhandledAudioFormatException failed playback
+ * outright instead of just bypassing the optional DSP. The DSP is applied
+ * after decoding and before AudioTrack.
  */
 @androidx.media3.common.util.UnstableApi
 class LumaPcmAudioProcessor : BaseAudioProcessor() {
@@ -24,10 +27,10 @@ class LumaPcmAudioProcessor : BaseAudioProcessor() {
   private var reverbPreset = "off"
   private var spatialBalance = 0f
   private var spatialAudioEnabled = false
-  private var encoding = C.ENCODING_INVALID
-  private var decodedSampleRate = 0
-  private var decodedChannelCount = 0
-  private var bpmDetector: LumaBpmDetector? = null
+  @Volatile private var encoding = C.ENCODING_INVALID
+  @Volatile private var decodedSampleRate = 0
+  @Volatile private var decodedChannelCount = 0
+  @Volatile private var bpmDetector: LumaBpmDetector? = null
   // A DSP fault must never take down the Media3 audio renderer. Once a fault
   // occurs, keep this processor in bit-transparent bypass until the next format
   // configuration, while transport continues uninterrupted.
@@ -35,9 +38,7 @@ class LumaPcmAudioProcessor : BaseAudioProcessor() {
 
   @Synchronized
   override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
-    if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT &&
-      inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT
-    ) {
+    if (bytesPerSampleFor(inputAudioFormat.encoding) == 0) {
       throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat)
     }
     encoding = inputAudioFormat.encoding
@@ -88,18 +89,27 @@ class LumaPcmAudioProcessor : BaseAudioProcessor() {
     }
   }
 
-  @Synchronized
+  // Not @Synchronized: state emission polls these from the main thread every
+  // 250ms and must never block behind a PCM block holding the audio lock.
+  // The fields are volatile and the BPM estimate uses an immutable snapshot.
   fun getEstimatedBpm(): Int? = bpmDetector?.bpm
 
-  @Synchronized
   fun getDecodedAudioFormat(): Map<String, Any?>? {
-    if (decodedSampleRate <= 0 || decodedChannelCount <= 0) return null
-    val isFloat = encoding == C.ENCODING_PCM_FLOAT
+    val sampleRate = decodedSampleRate
+    val channels = decodedChannelCount
+    if (sampleRate <= 0 || channels <= 0) return null
+    val currentEncoding = encoding
     return mapOf(
-      "sampleRateHz" to decodedSampleRate,
-      "channelCount" to decodedChannelCount,
-      "pcmEncoding" to if (isFloat) "PCM_FLOAT" else "PCM_16BIT",
-      "bitDepth" to if (isFloat) 32 else 16
+      "sampleRateHz" to sampleRate,
+      "channelCount" to channels,
+      "pcmEncoding" to when (currentEncoding) {
+        C.ENCODING_PCM_FLOAT -> "PCM_FLOAT"
+        C.ENCODING_PCM_32BIT -> "PCM_32BIT"
+        C.ENCODING_PCM_24BIT -> "PCM_24BIT"
+        C.ENCODING_PCM_8BIT -> "PCM_8BIT"
+        else -> "PCM_16BIT"
+      },
+      "bitDepth" to bytesPerSampleFor(currentEncoding) * 8
     )
   }
 
@@ -114,10 +124,12 @@ class LumaPcmAudioProcessor : BaseAudioProcessor() {
   override fun queueInput(inputBuffer: ByteBuffer) {
     val bytes = inputBuffer.remaining()
     if (bytes == 0) return
-    val bytesPerSample = if (encoding == C.ENCODING_PCM_FLOAT) 4 else 2
-    val sampleCount = bytes / bytesPerSample
+    val bytesPerSample = bytesPerSampleFor(encoding)
     val channels = inputAudioFormat.channelCount
-    if (channels <= 0 || bytes % bytesPerSample != 0 || sampleCount <= 0 || sampleCount % channels != 0) {
+    val sampleCount = if (bytesPerSample > 0) bytes / bytesPerSample else 0
+    if (bytesPerSample == 0 || channels <= 0 || bytes % bytesPerSample != 0 ||
+      sampleCount <= 0 || sampleCount % channels != 0
+    ) {
       // A malformed or unexpected PCM block must not throw on Media3's audio
       // render thread. Preserve the original bytes and disable DSP for this format.
       dspFaulted = true
@@ -127,26 +139,13 @@ class LumaPcmAudioProcessor : BaseAudioProcessor() {
       return
     }
 
-    if (scratch.size < sampleCount) scratch = FloatArray(sampleCount)
     val source = inputBuffer.duplicate().order(ByteOrder.nativeOrder())
     val start = source.position()
-    for (index in 0 until sampleCount) {
-      scratch[index] = if (encoding == C.ENCODING_PCM_FLOAT) {
-        source.getFloat()
-      } else {
-        source.getShort() / 32768f
-      }
-    }
-
-    try {
-      bpmDetector?.accept(scratch, sampleCount, channels)
-    } catch (error: RuntimeException) {
-      // BPM estimation is optional analytics and must never interrupt decoding.
-      bpmDetector = null
-      Log.w(TAG, "BPM analysis failed; continuing audio playback.", error)
-    }
-
     val output = replaceOutputBuffer(bytes).order(ByteOrder.nativeOrder())
+
+    // Decide bypass BEFORE converting: with effects off (the common case)
+    // the old code still converted every sample to float and ran BPM over
+    // it, then copied the original bytes anyway.
     val processor = dsp
     var bypass = dspFaulted || processor == null
     if (!bypass) {
@@ -160,34 +159,97 @@ class LumaPcmAudioProcessor : BaseAudioProcessor() {
     }
 
     if (bypass) {
-      // Preserve the decoder's original bytes when effects are disabled or
-      // the DSP has faulted. Never let a processing failure stop playback.
+      // BPM reads energy straight from the decoder buffer (no float
+      // conversion) and stops once it has a saturated estimate.
+      val detector = bpmDetector
+      if (detector != null && !detector.isSaturated) {
+        try {
+          detector.acceptBuffer(sampleCount / channels, channels) { readSample(source) }
+        } catch (error: RuntimeException) {
+          bpmDetector = null
+          Log.w(TAG, "BPM analysis failed; continuing audio playback.", error)
+        }
+      }
       source.position(start)
       output.put(source)
-    } else {
+      output.flip()
+      inputBuffer.position(start + bytes)
+      return
+    }
+
+    if (scratch.size < sampleCount) scratch = FloatArray(sampleCount)
+    for (index in 0 until sampleCount) {
+      scratch[index] = readSample(source)
+    }
+    val detector = bpmDetector
+    if (detector != null && !detector.isSaturated) {
       try {
-        processor!!.process(scratch, sampleCount)
-        for (index in 0 until sampleCount) {
-          val value = scratch[index]
-          if (encoding == C.ENCODING_PCM_FLOAT) {
-            output.putFloat(value)
-          } else {
-            val pcm = (value.coerceIn(-1f, 1f) * 32768f).roundToInt().coerceIn(-32768, 32767)
-            output.putShort(pcm.toShort())
-          }
-        }
-      } catch (error: Throwable) {
-        // The input buffer is still intact: restore its position and copy the
-        // original decoded PCM rather than propagating an exception into ExoPlayer.
-        dspFaulted = true
-        source.position(start)
-        output.clear()
-        output.put(source)
-        Log.w(TAG, "DSP processing failed; switched to transparent PCM bypass.", error)
+        detector.accept(scratch, sampleCount, channels)
+      } catch (error: RuntimeException) {
+        bpmDetector = null
+        Log.w(TAG, "BPM analysis failed; continuing audio playback.", error)
       }
+    }
+    try {
+      processor!!.process(scratch, sampleCount)
+      for (index in 0 until sampleCount) {
+        writeSample(output, scratch[index])
+      }
+    } catch (error: Throwable) {
+      // The input buffer is still intact: restore its position and copy the
+      // original decoded PCM rather than propagating an exception into ExoPlayer.
+      dspFaulted = true
+      source.position(start)
+      output.clear()
+      output.put(source)
+      Log.w(TAG, "DSP processing failed; switched to transparent PCM bypass.", error)
     }
     output.flip()
     inputBuffer.position(start + bytes)
+  }
+
+  /** One normalized sample from [source] in the configured encoding. */
+  private fun readSample(source: ByteBuffer): Float = when (encoding) {
+    C.ENCODING_PCM_FLOAT -> source.getFloat()
+    C.ENCODING_PCM_32BIT -> source.getInt() / 2147483648f
+    C.ENCODING_PCM_24BIT -> {
+      val b0 = source.get().toInt() and 0xFF
+      val b1 = source.get().toInt() and 0xFF
+      val b2 = source.get().toInt()
+      ((b2 shl 16) or (b1 shl 8) or b0) / 8388608f
+    }
+    C.ENCODING_PCM_8BIT -> ((source.get().toInt() and 0xFF) - 128) / 128f
+    else -> source.getShort() / 32768f
+  }
+
+  private fun writeSample(output: ByteBuffer, value: Float) {
+    val clamped = value.coerceIn(-1f, 1f)
+    when (encoding) {
+      C.ENCODING_PCM_FLOAT -> output.putFloat(value)
+      C.ENCODING_PCM_32BIT -> output.putInt(
+        (clamped.toDouble() * 2147483648.0).toLong().coerceIn(-2147483648L, 2147483647L).toInt()
+      )
+      C.ENCODING_PCM_24BIT -> {
+        val pcm = (clamped * 8388608f).roundToInt().coerceIn(-8388608, 8388607)
+        output.put((pcm and 0xFF).toByte())
+        output.put(((pcm shr 8) and 0xFF).toByte())
+        output.put(((pcm shr 16) and 0xFF).toByte())
+      }
+      C.ENCODING_PCM_8BIT -> output.put(
+        ((clamped * 128f).roundToInt().coerceIn(-128, 127) + 128).toByte()
+      )
+      else -> output.putShort(
+        (clamped * 32768f).roundToInt().coerceIn(-32768, 32767).toShort()
+      )
+    }
+  }
+
+  private fun bytesPerSampleFor(encoding: Int): Int = when (encoding) {
+    C.ENCODING_PCM_8BIT -> 1
+    C.ENCODING_PCM_16BIT -> 2
+    C.ENCODING_PCM_24BIT -> 3
+    C.ENCODING_PCM_32BIT, C.ENCODING_PCM_FLOAT -> 4
+    else -> 0
   }
 
   @Synchronized

@@ -8,7 +8,7 @@ import { Alert, Linking, Modal, Pressable, ScrollView, StyleSheet, Switch, Text,
 import { deleteMuzoApiKey, hasMuzoApiKey, setMuzoApiKey } from "../services/muzoKeyStore";
 import { isPlausibleMuzoKey } from "../services/muzoLossless";
 import { useAudioEngine } from "../providers/AudioPlayerProvider";
-import { usePlayerStore } from "../store/player";
+import { sleepTimerRemainingMinutes, usePlayerStore } from "../store/player";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useCustomizationStore } from "../store/customization";
 import { usePreferencesStore, type AccentTheme, type PlayerStyle, type SurfaceStyle } from "../store/preferences";
@@ -50,7 +50,6 @@ export default function ModulesScreen() {
   const installed = useCustomizationStore((s) => s.installedModules);
   const install = useCustomizationStore((s) => s.installModule);
   const remove = useCustomizationStore((s) => s.removeModule);
-  const move = useCustomizationStore((s) => s.moveModule);
   const customLooks = useCustomizationStore((s) => s.customLooks);
   const saveLook = useCustomizationStore((s) => s.saveLook);
   const deleteLook = useCustomizationStore((s) => s.deleteLook);
@@ -81,6 +80,7 @@ export default function ModulesScreen() {
   const dataSaverEnabled = usePreferencesStore((s) => s.dataSaverEnabled);
   const setDataSaverEnabled = usePreferencesStore((s) => s.setDataSaverEnabled);
   const sleepTimerMinutes = usePlayerStore((s) => s.sleepTimerMinutes);
+  const sleepRemaining = sleepTimerRemainingMinutes(usePlayerStore((s) => s.sleepTimerEndsAt));
   const muzoEnabled = usePreferencesStore((s) => s.muzoEnabled);
   const setMuzoEnabled = usePreferencesStore((s) => s.setMuzoEnabled);
   const muzoWifiOnly = usePreferencesStore((s) => s.muzoWifiOnly);
@@ -120,7 +120,16 @@ export default function ModulesScreen() {
     try {
       const result = await DocumentPicker.getDocumentAsync({ type: ["application/json", "text/json", "text/plain"], copyToCacheDirectory: true, multiple: false });
       if (result.canceled || !result.assets[0]) return;
-      const raw = await FileSystem.readAsStringAsync(result.assets[0].uri);
+      // Bound the read: a manifest is a few hundred bytes; an unbounded
+      // read of an arbitrary picked file could OOM the app.
+      const asset = result.assets[0];
+      if (typeof asset.size === "number" && asset.size > 256 * 1024) {
+        throw new Error("That manifest is too large. Module manifests must be under 256 KB.");
+      }
+      const raw = await FileSystem.readAsStringAsync(asset.uri);
+      if (raw.length > 256 * 1024) {
+        throw new Error("That manifest is too large. Module manifests must be under 256 KB.");
+      }
       const manifest = validateModuleManifest(JSON.parse(raw));
       setPendingManifest(manifest);
       setApprovedPermissions([]);
@@ -195,7 +204,7 @@ export default function ModulesScreen() {
         ))}
         <View style={[styles.featureRow, styles.featureRowLast]}>
           <View style={styles.moduleIcon}><Ionicons name="moon-outline" size={21} color={colors.accent} /></View>
-          <View style={{ flex: 1 }}><Text style={styles.moduleName}>Sleep Timer</Text><Text style={styles.moduleMeta}>{sleepTimerMinutes === null ? "Off" : sleepTimerMinutes === -1 ? "Stops at end of track" : `Stops in ${sleepTimerMinutes} min`}</Text></View>
+          <View style={{ flex: 1 }}><Text style={styles.moduleName}>Sleep Timer</Text><Text style={styles.moduleMeta}>{sleepTimerMinutes === null ? "Off" : sleepTimerMinutes === -1 ? "Stops at end of track" : `Stops in ${sleepRemaining ?? sleepTimerMinutes} min`}</Text></View>
           {[15, 30].map((minutes) => <Pressable key={minutes} onPress={() => setSleepTimer(sleepTimerMinutes === minutes ? null : minutes)} style={[styles.action, sleepTimerMinutes === minutes && styles.actionInstalled]} accessibilityRole="button" accessibilityLabel={`Sleep timer ${minutes} minutes`} accessibilityState={{ selected: sleepTimerMinutes === minutes }}><Text style={[styles.actionText, sleepTimerMinutes === minutes && styles.actionTextInstalled]}>{minutes}m</Text></Pressable>)}
         </View>
       </View>
@@ -217,7 +226,7 @@ export default function ModulesScreen() {
           <View style={{ flexDirection: "row", gap: 10, marginTop: 12 }}>
             <Pressable onPress={saveMuzoKey} style={[styles.action, styles.actionInstalled]} accessibilityRole="button" accessibilityLabel="Save Muzo API key"><Text style={[styles.actionText, styles.actionTextInstalled]}>Save key</Text></Pressable>
             {muzoKeySaved ? <Pressable onPress={removeMuzoKey} style={styles.action} accessibilityRole="button" accessibilityLabel="Remove Muzo API key"><Text style={styles.actionText}>Remove key</Text></Pressable> : null}
-            <Pressable onPress={() => void Linking.openURL("https://data.kouzu.in/console")} style={styles.action} accessibilityRole="button" accessibilityLabel="Get a free Muzo API key"><Text style={styles.actionText}>Get free key</Text></Pressable>
+            <Pressable onPress={() => void Linking.openURL("https://data.kouzu.in/console").catch(() => undefined)} style={styles.action} accessibilityRole="button" accessibilityLabel="Get a free Muzo API key"><Text style={styles.actionText}>Get free key</Text></Pressable>
           </View>
         </View>
       </View>
@@ -234,12 +243,15 @@ export default function ModulesScreen() {
       {catalogOpen ? <>
         <Text style={styles.sectionTitle}>Module Library</Text>
         {catalog.map((item) => {
-          const active = installed.includes(item.id);
+          // "Active" reflects the look actually in effect, not a stale
+          // installed flag that stayed "Added" after the user changed
+          // accent/surface elsewhere.
+          const active = activeAccent === item.accent && activeSurface === item.surface;
           return <View key={item.id} style={[styles.moduleCard, styles.moduleContent]}>
             <View style={styles.moduleIcon}><Ionicons name={item.icon as never} size={21} color={colors.accent} /></View>
             <View style={{ flex: 1 }}><Text style={styles.moduleName}>{item.name}</Text><Text style={styles.moduleMeta}>{item.kind} · {item.detail}</Text></View>
-            <Pressable onPress={() => active ? remove(item.id) : (install(item.id), applyLook(item.accent, item.surface))} style={[styles.action, active && styles.actionInstalled]}>
-              <Text style={[styles.actionText, active && styles.actionTextInstalled]}>{active ? "Added" : "Add"}</Text>
+            <Pressable onPress={() => { if (!installed.includes(item.id)) install(item.id); applyLook(item.accent, item.surface); }} style={[styles.action, active && styles.actionInstalled]} accessibilityRole="button" accessibilityLabel={active ? `${item.name} look is active` : `Apply ${item.name} look`} accessibilityState={{ selected: active }}>
+              <Text style={[styles.actionText, active && styles.actionTextInstalled]}>{active ? "Active" : "Apply"}</Text>
             </Pressable>
           </View>;
         })}
@@ -267,7 +279,7 @@ export default function ModulesScreen() {
       <Text style={styles.sectionTitle}>Core Sources</Text>
       <Text style={styles.comingSoon}>Always on — these power search, playback and your local files.</Text>
       
-      {installed.map((id, index) => {
+      {installed.map((id) => {
         const item = sourceNames[id] ?? catalog.find((entry) => entry.id === id) ?? userModules.find((entry) => entry.id === id);
         if (!item) return null;
         return <View key={id} style={[styles.moduleCard, styles.moduleContent]}>
@@ -279,10 +291,8 @@ export default function ModulesScreen() {
             <Text style={styles.moduleMeta}>{id in sourceNames ? sourceNames[id].status : id.startsWith("user-") ? "On · Your custom module" : "On · Installed locally"}</Text>
             <Text style={styles.moduleFoot}>{id in sourceNames ? sourceNames[id].detail : "detail" in item ? item.detail : "Interface"}  |  {id in sourceNames ? sourceNames[id].version : "v1.0"}</Text>
           </View>
-          <View style={styles.orderControls}>
-            <Pressable onPress={() => move(id, -1)} disabled={index === 0} style={styles.orderButton} accessibilityRole="button" accessibilityLabel={`Move ${item.name} up`}><Ionicons name="chevron-up" size={17} color={index === 0 ? colors.subtle : colors.muted} /></Pressable>
-            <Pressable onPress={() => move(id, 1)} disabled={index === installed.length - 1} style={styles.orderButton} accessibilityRole="button" accessibilityLabel={`Move ${item.name} down`}><Ionicons name="chevron-down" size={17} color={index === installed.length - 1 ? colors.subtle : colors.muted} /></Pressable>
-          </View>
+          {/* No reorder controls: module order affects nothing outside this
+              list, so the old up/down buttons were dead UI. */}
           {id === "youtube-music" || id === "local-library" ? null : <Pressable onPress={() => id.startsWith("user-") ? deleteUserModule(id) : remove(id)} style={styles.removeButton} accessibilityRole="button" accessibilityLabel={`Remove ${item.name}`}><Ionicons name="close" size={17} color={colors.muted} /></Pressable>}
         </View>;
       })}

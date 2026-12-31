@@ -185,8 +185,18 @@ export function scoreLrclibRecord(
   if (trackDuration > 0) {
     if (recordDuration === 0) return -1;
     const difference = Math.abs(recordDuration - trackDuration);
-    if (difference > 8) return -1;
-    durationScore = 1 - difference / 8;
+    if (difference > 8) {
+      // Exact title+artist with synced lyrics can legitimately differ by
+      // more than 8s (video intro/outro vs audio release). Accept it with a
+      // near-zero duration score so any closer record still wins; anything
+      // less than an exact match keeps the strict 8s identity gate.
+      const hasSyncedLyrics = typeof record.syncedLyrics === "string" && record.syncedLyrics.trim().length > 0;
+      const tolerance = Math.max(15, trackDuration * 0.05);
+      if (!(titleScore === 2 && artistScore === 2 && hasSyncedLyrics && difference <= tolerance)) return -1;
+      durationScore = 0;
+    } else {
+      durationScore = 1 - difference / 8;
+    }
   } else {
     if (titleScore < 2 || artistScore < 2) return -1;
     durationScore = 0.5;
