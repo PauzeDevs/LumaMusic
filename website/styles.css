@@ -272,3 +272,29 @@ header.nav.wrap{display:flex;align-items:center;justify-content:space-between;ga
 .legal-page a{color:#ff8fa0;text-decoration:underline}
 .legal-footer{margin-top:64px;padding-top:28px;border-top:1px solid var(--line);
   color:var(--faint);font-size:14px;display:flex;gap:22px;flex-wrap:wrap}
+
+/* ---------- Launch / changelog / reviews (v0.1.0) ---------- */
+.launch-panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:clamp(28px,5vw,56px)}
+.launch-panel h2{font-size:clamp(32px,5vw,52px);line-height:1.05;letter-spacing:-.03em;margin:0 0 16px}
+.launch-cta{justify-content:flex-start}
+.apk-guide{list-style:none;display:flex;flex-wrap:wrap;gap:12px 32px;padding:0;margin:28px 0 0;color:var(--muted)}
+.apk-guide b{color:var(--text)}
+.changelog{margin-top:36px;border-top:1px solid var(--line);padding-top:28px}
+.changelog h3{margin:0 0 16px;font-size:22px;letter-spacing:-.02em}
+.changelog ul{margin:0;padding-left:20px;color:var(--muted);display:grid;gap:8px}
+.coming-soon{margin:28px 0 0;color:var(--muted)}
+.coming-soon b{color:var(--text)}
+.reviews-summary{display:flex;align-items:center;gap:20px;flex-wrap:wrap;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:24px 28px;margin-bottom:24px}
+.reviews-summary p{margin:0;color:var(--muted)}
+.reviews-summary b{color:var(--text)}
+.stars{color:#ffb340;font-size:24px;letter-spacing:4px;margin:0}
+.reviews-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:24px}
+.review-card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:28px}
+.review-card blockquote{margin:16px 0;font-family:var(--font-display);font-size:22px;font-weight:700;letter-spacing:-.02em;line-height:1.35}
+.review-card p{color:var(--muted)}
+.review-card footer{color:var(--faint);font-size:14px}
+.review-card footer b{color:var(--text)}
+@media (max-width:640px){.launch-cta .btn{width:100%}}
+.rating-num{color:var(--text);font-size:16px;letter-spacing:0;font-weight:700}
+.rating-breakdown{list-style:none;margin:16px 0;padding:0;display:grid;gap:8px;color:var(--muted)}
+.rating-breakdown b{color:var(--text);float:right}
