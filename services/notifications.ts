@@ -5,6 +5,7 @@ import { Platform } from "react-native";
 import {
   createSerialQueue,
   isExpoPushToken,
+  removeServerRegistrationBeforeForgettingToken,
   sanitizeNotificationPreferences,
   type NotificationPreferences
 } from "./notificationHelpers";
@@ -184,14 +185,43 @@ async function fetchFreshToken(): Promise<string> {
   return token.trim();
 }
 
-/** Remove this device's registration server-side and forget the local token. */
+/**
+ * Remove this device's registration server-side, then forget the local
+ * token. Throws (keeping the token) when the server removal fails, so the
+ * unregister can be retried instead of orphaning the server row.
+ */
 async function unregisterImpl(): Promise<void> {
   const token = await AsyncStorage.getItem(TOKEN_STORAGE_KEY).catch(() => null);
-  if (token) {
-    await callRpc("unregister_device_push_token", { p_expo_push_token: token });
+  const removed = await removeServerRegistrationBeforeForgettingToken(
+    token,
+    (value) => callRpc("unregister_device_push_token", { p_expo_push_token: value }),
+    () => AsyncStorage.multiRemove([TOKEN_STORAGE_KEY]).then(() => undefined).catch(() => undefined)
+  );
+  if (!removed) {
+    throw new PushUnavailableError(
+      "server_failed",
+      "Could not remove this device's push registration from the notification service. It will be retried."
+    );
   }
-  await AsyncStorage.multiRemove([TOKEN_STORAGE_KEY]).catch(() => undefined);
   await saveStatus({ state: "opted_out", at: Date.now() });
+}
+
+/**
+ * Permission is gone (revoked in system settings, or denied at the prompt):
+ * unregister server-side BEFORE forgetting the token. Deleting the token
+ * first orphaned the server registration — targeted until the server
+ * prune, with no way for the user to unregister it. If the server removal
+ * fails the token is kept so the next launch/sync retries it.
+ */
+async function handlePermissionDenied(): Promise<boolean> {
+  let removed = true;
+  try {
+    await unregisterImpl();
+  } catch {
+    removed = false;
+  }
+  await saveStatus({ state: "permission_denied", at: Date.now() });
+  return removed;
 }
 
 async function registerImpl(
@@ -207,8 +237,7 @@ async function registerImpl(
     const current = await Notifications.getPermissionsAsync();
     const permission = current.granted ? current : await Notifications.requestPermissionsAsync();
     if (!permission.granted) {
-      await AsyncStorage.removeItem(TOKEN_STORAGE_KEY).catch(() => undefined);
-      await saveStatus({ state: "permission_denied", at: Date.now() });
+      await handlePermissionDenied();
       return null;
     }
     await ensureAndroidChannel();
@@ -233,10 +262,16 @@ async function syncImpl(preferences: NotificationPreferences): Promise<void> {
   }
   const permission = await Notifications.getPermissionsAsync();
   if (!permission.granted) {
-    // Permission was revoked: the stored token is stale, drop it instead
-    // of syncing preferences for a device that cannot receive pushes.
-    await AsyncStorage.removeItem(TOKEN_STORAGE_KEY).catch(() => undefined);
-    await saveStatus({ state: "permission_denied", at: Date.now() });
+    // Permission was revoked: unregister server-side first (keeping the
+    // token for a retry if that fails) instead of just dropping it and
+    // orphaning the server registration.
+    const removed = await handlePermissionDenied();
+    if (!removed) {
+      throw new PushUnavailableError(
+        "server_failed",
+        "Notifications are off, but this device's push registration could not be removed from the notification service yet. It will be retried."
+      );
+    }
     return;
   }
   await ensureAndroidChannel();
@@ -306,6 +341,13 @@ export function registerIfAlreadyAllowed(
       return;
     }
     const permission = await Notifications.getPermissionsAsync();
-    if (permission.granted) await registerImpl(safe);
+    if (permission.granted) {
+      await registerImpl(safe);
+    } else {
+      // Permission was revoked while the app was closed: remove the server
+      // registration now (token kept for retry on failure) instead of
+      // leaving the device targeted with no way to unregister.
+      await handlePermissionDenied();
+    }
   });
 }

@@ -55,7 +55,7 @@ export default function ReleaseScreen() {
   return <PageEntrance><SafeAreaView style={styles.safe} edges={["top"]}>
     <FlatList
       data={tracks}
-      keyExtractor={(track) => track.id}
+      keyExtractor={(track, index) => track.id + "-" + index}
       contentContainerStyle={styles.content}
       showsVerticalScrollIndicator={false}
       initialNumToRender={10}

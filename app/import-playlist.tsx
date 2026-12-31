@@ -139,8 +139,9 @@ export default function ImportPlaylistScreen() {
         });
         setProgress(Math.min(entries.length, index + batch.length));
       }
-      const seenIds = new Set<string>();
-      setMatches(found.filter((match) => !seenIds.has(match.track.id) && Boolean(seenIds.add(match.track.id))));
+      // Keep intentional repeats: a playlist that lists a song twice
+      // imports with the song twice.
+      setMatches(found);
       setUnmatched(missing);
       setPreviewed(true);
     } catch (error) {
@@ -191,9 +192,15 @@ export default function ImportPlaylistScreen() {
         const name = playlistName.trim() && playlistName.trim() !== "Imported playlist"
           ? playlistName.trim()
           : "YouTube Music playlist";
-        const createdId = createPlaylistWithTracks(name, tracks);
-        Alert.alert("Playlist imported", `${tracks.length} tracks added to your LumaMusic library.`, [
-          { text: "Open playlist", onPress: () => router.replace({ pathname: "/playlist/[id]", params: { id: createdId, title: name } }) },
+        const created = createPlaylistWithTracks(name, tracks);
+        if (!created) {
+          Alert.alert("Library is full", "You already have 200 playlists, the most LumaMusic stores. Delete a playlist, then import again — nothing was imported.");
+          return;
+        }
+        Alert.alert("Playlist imported", created.droppedCount > 0
+          ? `${created.trackCount.toLocaleString()} tracks added to your LumaMusic library; ${created.droppedCount.toLocaleString()} tracks past the 1,000-track playlist limit were not imported.`
+          : `${created.trackCount} tracks added to your LumaMusic library.`, [
+          { text: "Open playlist", onPress: () => router.replace({ pathname: "/playlist/[id]", params: { id: created.id, title: name } }) },
           { text: "Done", style: "cancel" }
         ]);
       } catch (error) {
@@ -211,10 +218,21 @@ export default function ImportPlaylistScreen() {
   const savePlaylist = () => {
     if (matches.length === 0 || saved || savingRef.current) return;
     savingRef.current = true;
-    setSaved(true);
     const name = playlistName.trim() || "Imported playlist";
-    const createdId = createPlaylistWithTracks(name, matches.map((match) => match.track));
-    router.replace({ pathname: "/playlist/[id]", params: { id: createdId, title: name } });
+    const created = createPlaylistWithTracks(name, matches.map((match) => match.track));
+    if (!created) {
+      savingRef.current = false;
+      Alert.alert("Library is full", "You already have 200 playlists, the most LumaMusic stores. Delete a playlist, then save again — nothing was saved.");
+      return;
+    }
+    setSaved(true);
+    if (created.droppedCount > 0) {
+      Alert.alert("Playlist saved", `${created.trackCount.toLocaleString()} tracks saved; ${created.droppedCount.toLocaleString()} tracks past the 1,000-track playlist limit were not saved.`, [
+        { text: "Open playlist", onPress: () => router.replace({ pathname: "/playlist/[id]", params: { id: created.id, title: name } }) }
+      ]);
+      return;
+    }
+    router.replace({ pathname: "/playlist/[id]", params: { id: created.id, title: name } });
   };
 
   return (

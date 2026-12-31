@@ -1,6 +1,6 @@
 import { Ionicons } from "@react-native-vector-icons/ionicons/static";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Animated, Easing, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Alert, Animated, Easing, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useQuery } from "@tanstack/react-query";
 import { Artwork } from "./Artwork";
 import { searchYouTubeMusicTracks } from "../services/youtubeMusic";
@@ -133,7 +133,16 @@ export function PlaylistRecommendations({ playlist }: Props) {
       ) : query.data?.length ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.cards}>
           {query.data.map((track, index) => (
-            <RecommendationCard key={track.id} track={track} index={index} motionStyle={motionStyle} styles={styles} added={addedIds.has(track.id) || playlistTrackIds.has(track.id)} onAdd={() => { addTrackToPlaylist(playlist.id, track); setAddedIds((prev) => new Set(prev).add(track.id)); }} />
+            <RecommendationCard key={track.id} track={track} index={index} motionStyle={motionStyle} styles={styles} added={addedIds.has(track.id) || playlistTrackIds.has(track.id)} onAdd={() => {
+              const result = addTrackToPlaylist(playlist.id, track);
+              if (result === "full") {
+                Alert.alert("Playlist is full", "This playlist already has 1,000 tracks, the most a playlist holds. The song was not added.");
+                return;
+              }
+              if (result === "added" || result === "duplicate") {
+                setAddedIds((prev) => new Set(prev).add(track.id));
+              }
+            }} />
           ))}
         </ScrollView>
       ) : (
