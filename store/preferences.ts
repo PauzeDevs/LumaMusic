@@ -2,6 +2,8 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import { persistedJSONStorage, STORE_MAX_BYTES } from "./persistedStorage";
 import { clampedNumber, oneOf, PREFERENCE_ENUMS, sanitizePreferences } from "./validation";
+import type { ThemeModuleId } from "../theme/themeModules";
+export type { ThemeModuleId };
 export type ProgressBarStyle = "apple" | "classic" | "waveform";
 export type ReverbPreset = "off" | "room" | "studio" | "hall";
 export type AccentTheme = "red" | "violet" | "blue" | "green" | "amber" | "rose" | "arctic" | "mono";
@@ -15,14 +17,14 @@ export type EqualizerBand = number;
 export type PreferencesState = {
   progressBarStyle: ProgressBarStyle; spatialBalance: number; reverbPreset: ReverbPreset; equalizerEnabled: boolean; equalizerBands: EqualizerBand[]; preampDb: number; limiterEnabled: boolean;
   accentTheme: AccentTheme; appearanceMode: AppearanceMode; motionStyle: MotionStyle; compactRows: boolean;
-  playerStyle: PlayerStyle; surfaceStyle: SurfaceStyle; animationIntensity: number;
+  playerStyle: PlayerStyle; surfaceStyle: SurfaceStyle; themeModule: ThemeModuleId; animationIntensity: number;
   autoCrossfadeEnabled: boolean; crossfadeDurationSeconds: number; dataSaverEnabled: boolean; audioQuality: AudioQualityPreference; lyricsProvider: LyricsProviderPreference; lyricsSyncOffsetMs: number;
   profileName: string; lyricsEnabled: boolean; musicVideoEnabled: boolean; statsEnabled: boolean; muzoEnabled: boolean; muzoWifiOnly: boolean;
   setProgressBarStyle: (style: ProgressBarStyle) => void; setSpatialBalance: (balance: number) => void;
   setEqualizerEnabled: (enabled: boolean) => void; setEqualizerBand: (index: number, gain: number) => void; setEqualizerBands: (bands: number[]) => void; resetEqualizer: () => void; setPreampDb: (gain: number) => void; setLimiterEnabled: (enabled: boolean) => void;
   setReverbPreset: (preset: ReverbPreset) => void; setAccentTheme: (theme: AccentTheme) => void;
   setAppearanceMode: (mode: AppearanceMode) => void; setMotionStyle: (style: MotionStyle) => void; setCompactRows: (compact: boolean) => void;
-  setPlayerStyle: (style: PlayerStyle) => void; setSurfaceStyle: (style: SurfaceStyle) => void; setAnimationIntensity: (intensity: number) => void;
+  setPlayerStyle: (style: PlayerStyle) => void; setSurfaceStyle: (style: SurfaceStyle) => void; setThemeModule: (module: ThemeModuleId) => void; setAnimationIntensity: (intensity: number) => void;
   setAutoCrossfadeEnabled: (enabled: boolean) => void; resetPreferences: () => void; setCrossfadeDurationSeconds: (seconds: number) => void; setDataSaverEnabled: (enabled: boolean) => void; setAudioQuality: (quality: AudioQualityPreference) => void; setLyricsProvider: (provider: LyricsProviderPreference) => void; setLyricsSyncOffsetMs: (offsetMs: number) => void;
   setProfileName: (name: string) => void; setLyricsEnabled: (enabled: boolean) => void; setMusicVideoEnabled: (enabled: boolean) => void; setStatsEnabled: (enabled: boolean) => void; setMuzoEnabled: (enabled: boolean) => void; setMuzoWifiOnly: (enabled: boolean) => void;
 };
@@ -30,13 +32,13 @@ export type PreferencesState = {
 export type PreferencesSnapshot = Pick<PreferencesState,
   | "progressBarStyle" | "spatialBalance" | "reverbPreset" | "equalizerEnabled" | "equalizerBands" | "preampDb" | "limiterEnabled"
   | "accentTheme" | "appearanceMode" | "motionStyle" | "compactRows"
-  | "playerStyle" | "surfaceStyle" | "animationIntensity" | "autoCrossfadeEnabled" | "crossfadeDurationSeconds" | "dataSaverEnabled" | "audioQuality" | "lyricsProvider" | "lyricsSyncOffsetMs"
+  | "playerStyle" | "surfaceStyle" | "themeModule" | "animationIntensity" | "autoCrossfadeEnabled" | "crossfadeDurationSeconds" | "dataSaverEnabled" | "audioQuality" | "lyricsProvider" | "lyricsSyncOffsetMs"
   | "profileName" | "lyricsEnabled" | "musicVideoEnabled" | "statsEnabled" | "muzoEnabled" | "muzoWifiOnly"
 >;
 export const usePreferencesStore = create<PreferencesState>()(persist((set) => ({
   progressBarStyle: "apple", spatialBalance: 0, reverbPreset: "off", equalizerEnabled: false, equalizerBands: [0, 0, 0, 0, 0], preampDb: 0, limiterEnabled: false,
   accentTheme: "red", appearanceMode: "dark", motionStyle: "full", compactRows: false,
-  playerStyle: "standard", surfaceStyle: "matte", animationIntensity: 65,
+  playerStyle: "standard", surfaceStyle: "matte", themeModule: "default", animationIntensity: 65,
   autoCrossfadeEnabled: false, crossfadeDurationSeconds: 5, dataSaverEnabled: false, audioQuality: "standard", lyricsProvider: "auto", lyricsSyncOffsetMs: 0,
   profileName: "", lyricsEnabled: true, musicVideoEnabled: true, statsEnabled: true, muzoEnabled: false, muzoWifiOnly: false,
   setProgressBarStyle: (progressBarStyle) => set({ progressBarStyle: oneOf(progressBarStyle, PREFERENCE_ENUMS.progressBarStyle, "apple") }),
@@ -54,6 +56,7 @@ export const usePreferencesStore = create<PreferencesState>()(persist((set) => (
   setCompactRows: (compactRows) => set({ compactRows: compactRows === true }),
   setPlayerStyle: (playerStyle) => set({ playerStyle: oneOf(playerStyle, PREFERENCE_ENUMS.playerStyle, "standard") }),
   setSurfaceStyle: (surfaceStyle) => set({ surfaceStyle: oneOf(surfaceStyle, PREFERENCE_ENUMS.surfaceStyle, "matte") }),
+  setThemeModule: (themeModule) => set({ themeModule: oneOf(themeModule, PREFERENCE_ENUMS.themeModule, "default") }),
   setAnimationIntensity: (animationIntensity) => { if (Number.isFinite(animationIntensity)) set({ animationIntensity: clampedNumber(animationIntensity, 0, 100, 65) }); },
   setAutoCrossfadeEnabled: (autoCrossfadeEnabled) => set({ autoCrossfadeEnabled: autoCrossfadeEnabled === true }),
   setCrossfadeDurationSeconds: (crossfadeDurationSeconds) => {
@@ -82,7 +85,7 @@ export const usePreferencesStore = create<PreferencesState>()(persist((set) => (
     progressBarStyle: state.progressBarStyle, spatialBalance: state.spatialBalance, reverbPreset: state.reverbPreset,
     equalizerEnabled: state.equalizerEnabled, equalizerBands: state.equalizerBands, preampDb: state.preampDb, limiterEnabled: state.limiterEnabled,
     accentTheme: state.accentTheme, appearanceMode: state.appearanceMode, motionStyle: state.motionStyle, compactRows: state.compactRows,
-    playerStyle: state.playerStyle, surfaceStyle: state.surfaceStyle, animationIntensity: state.animationIntensity,
+    playerStyle: state.playerStyle, surfaceStyle: state.surfaceStyle, themeModule: state.themeModule, animationIntensity: state.animationIntensity,
     autoCrossfadeEnabled: state.autoCrossfadeEnabled, crossfadeDurationSeconds: state.crossfadeDurationSeconds, dataSaverEnabled: state.dataSaverEnabled, audioQuality: state.audioQuality, lyricsProvider: state.lyricsProvider, lyricsSyncOffsetMs: state.lyricsSyncOffsetMs,
     profileName: state.profileName, lyricsEnabled: state.lyricsEnabled, musicVideoEnabled: state.musicVideoEnabled, statsEnabled: state.statsEnabled, muzoEnabled: state.muzoEnabled, muzoWifiOnly: state.muzoWifiOnly
   })

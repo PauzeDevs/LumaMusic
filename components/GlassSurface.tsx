@@ -11,9 +11,12 @@ type Props = { children: ReactNode; style?: StyleProp<ViewStyle>; contentStyle?:
  * separate so the decoration never intercepts touches or covers children.
  */
 export function GlassSurface({ children, style, contentStyle }: Props) {
-  const { colors, isDark, surfaceStyle } = useTheme();
+  const { colors, isDark, surfaceStyle, themeModule, radius, glass } = useTheme();
+  const cornerRadius = radius.card + 6;
 
-  const backgroundColor = surfaceStyle === "matte"
+  const backgroundColor = themeModule.id !== "default"
+    ? (isDark ? glass.materialDark : glass.materialLight)
+    : surfaceStyle === "matte"
     ? colors.surfaceElevated
     : surfaceStyle === "frosted"
       ? (isDark ? "rgba(31,33,40,0.88)" : "rgba(246,248,252,0.86)")
@@ -21,22 +24,22 @@ export function GlassSurface({ children, style, contentStyle }: Props) {
         ? (isDark ? "rgba(24,27,34,0.48)" : "rgba(248,250,255,0.48)")
         : (isDark ? "rgba(20,23,31,0.58)" : "rgba(244,248,255,0.58)");
 
-  const borderColor = surfaceStyle === "liquid"
+  const borderColor = themeModule.id !== "default" ? colors.border : surfaceStyle === "liquid"
     ? (isDark ? "rgba(255,255,255,0.10)" : "rgba(255,255,255,0.42)")
     : surfaceStyle === "clear"
       ? (isDark ? "rgba(255,255,255,0.16)" : "rgba(255,255,255,0.82)")
       : colors.border;
 
   return (
-    <View style={[styles.shell, { borderColor, backgroundColor }, Platform.OS === "android" && styles.androidShell, style]}>
-      {surfaceStyle === "liquid" ? (
-        <LiquidGlassView cornerRadius={22} style={StyleSheet.absoluteFill} />
+    <View style={[styles.shell, { borderColor, backgroundColor, borderRadius: cornerRadius }, Platform.OS === "android" && styles.androidShell, style]}>
+      {surfaceStyle === "liquid" && glass.liquid ? (
+        <LiquidGlassView cornerRadius={cornerRadius} style={StyleSheet.absoluteFill} />
       ) : null}
       {surfaceStyle === "frosted" ? (
         <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.frostedHighlight, { backgroundColor: isDark ? "rgba(255,255,255,0.035)" : "rgba(255,255,255,0.32)" }]} />
       ) : null}
       {surfaceStyle === "clear" ? (
-        <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.clearHighlight, { borderColor: isDark ? "rgba(255,255,255,0.10)" : "rgba(255,255,255,0.68)" }]} />
+        <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.clearHighlight, { borderRadius: cornerRadius - 1, borderColor: isDark ? "rgba(255,255,255,0.10)" : "rgba(255,255,255,0.68)" }]} />
       ) : null}
       <View style={[styles.content, contentStyle]}>{children}</View>
     </View>

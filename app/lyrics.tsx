@@ -1,5 +1,6 @@
 import { Ionicons } from "@react-native-vector-icons/ionicons/static";
 import { goBackOr } from "../components/navigation";
+import { LumaWordmark } from "../components/LumaWordmark";
 import { router } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Alert, Animated, Easing, Image, ImageBackground, Linking, Modal, Pressable, ScrollView, Share, StyleSheet, Text, View } from "react-native";
@@ -265,11 +266,10 @@ export default function LyricsScreen() {
                 <View style={{ flex: 1 }}>
                   <Text style={styles.lyricCardTitle} numberOfLines={1}>{track?.title?.toUpperCase()}</Text>
                   <Text style={styles.lyricCardArtist} numberOfLines={1}>{track?.artist}</Text>
-                  <Text style={styles.lyricCardBrand}>◉ LumaMusic</Text>
                 </View>
               </View>
             </View>
-            <Image source={require("../assets/lumamusic-icon.png")} style={styles.lyricCardLogo} accessibilityLabel="LumaMusic logo" />
+            <View style={styles.lyricCardLogoPill}><LumaWordmark height={21} /></View>
           </ViewShot>
           <View style={styles.shareActions}>
             <Pressable onPress={() => void shareLyricImage()} style={styles.shareLyricsButton} accessibilityRole="button" accessibilityLabel="Share lyric card image"><Ionicons name="share-outline" size={17} color="#FFFFFF" /><Text style={styles.shareLyricsText}>Share image</Text></Pressable>
@@ -327,8 +327,8 @@ function createStyles(colors: ThemePalette) { return StyleSheet.create({
   lyricCardArtwork: { width: 64, height: 64, borderRadius: 8 },
   lyricCardTitle: { color: "#FFFFFF", fontSize: 17, fontWeight: "700" },
   lyricCardArtist: { color: "rgba(255,255,255,0.75)", fontSize: 15, marginTop: 2 },
-  lyricCardBrand: { color: "rgba(255,255,255,0.72)", fontSize: 15, fontWeight: "700", marginTop: 4 },
-  lyricCardLogo: { position: "absolute", right: 18, bottom: 18, width: 40, height: 40, borderRadius: 10 },
+  lyricCardLogoPill: { position: "absolute", right: 18, bottom: 18, borderRadius: 7, overflow: "hidden", backgroundColor: "#EFE0C8" },
+  lyricCardLogo: { width: 104, height: 21 },
   shareActions: { flexDirection: "row", alignItems: "center", gap: 14, marginTop: 20 },
   translatedLine: { color: "rgba(255,255,255,0.55)", fontSize: 17, lineHeight: 23, fontWeight: "500", letterSpacing: 0, textAlign: "left" },
   translationNotice: { color: "rgba(255,255,255,0.52)", fontSize: 10, textAlign: "center", paddingVertical: 8 },

@@ -101,6 +101,14 @@ class LumaPcmAudioProcessor : BaseAudioProcessor() {
     )
   }
 
+  // queueInput runs on Media3's audio render thread while setAudioLab /
+  // onConfigure arrive from the bridge/main thread and onFlush / onReset can
+  // race a block in flight. All of them touch dsp / scratch / encoding, and
+  // onReset nulls the DSP and reallocates scratch — without one shared lock
+  // that could happen mid-block. Synchronizing the three lifecycle entry
+  // points with the already-synchronized configure paths makes each block
+  // atomic; the lock is held only for one PCM block.
+  @Synchronized
   override fun queueInput(inputBuffer: ByteBuffer) {
     val bytes = inputBuffer.remaining()
     if (bytes == 0) return
@@ -180,11 +188,13 @@ class LumaPcmAudioProcessor : BaseAudioProcessor() {
     inputBuffer.position(start + bytes)
   }
 
+  @Synchronized
   override fun onFlush() {
     try { dsp?.reset() } catch (error: RuntimeException) { dspFaulted = true }
     try { bpmDetector?.reset() } catch (error: RuntimeException) { bpmDetector = null }
   }
 
+  @Synchronized
   override fun onReset() {
     dsp = null
     scratch = FloatArray(0)

@@ -174,6 +174,7 @@ export const PREFERENCE_ENUMS = {
   motionStyle: ["full", "subtle", "off"],
   playerStyle: ["standard", "vinyl", "poster", "compact"],
   surfaceStyle: ["liquid", "frosted", "clear", "matte"],
+  themeModule: ["default", "vitroglass", "kanso", "bitglass"],
   audioQuality: ["standard", "high", "very_high", "lossless"],
   lyricsProvider: ["auto", "lrclib", "lyrics-ovh"]
 } as const;
@@ -195,6 +196,7 @@ export function sanitizePreferences(value: unknown) {
     compactRows: state.compactRows === true,
     playerStyle: oneOf(state.playerStyle, PREFERENCE_ENUMS.playerStyle, "standard"),
     surfaceStyle: oneOf(state.surfaceStyle, PREFERENCE_ENUMS.surfaceStyle, "matte"),
+    themeModule: oneOf(state.themeModule, PREFERENCE_ENUMS.themeModule, "default"),
     animationIntensity: clampedNumber(state.animationIntensity, 0, 100, 65),
     autoCrossfadeEnabled: state.autoCrossfadeEnabled === true,
     crossfadeDurationSeconds: clampedNumber(state.crossfadeDurationSeconds, 1, 12, 5),
