@@ -20,7 +20,8 @@ import { usePreferencesStore } from "../../store/preferences";
 
 // There is no artist-following API in the app (see app/notifications.tsx), so
 // the star is a purely local favourite-artist marker persisted on device.
-const FAVOURITE_ARTISTS_KEY = "luma:favouriteArtists:v1";
+// The key lives in store/persistedStorage so clear-local-data removes it.
+import { FAVOURITE_ARTISTS_KEY } from "../../store/persistedStorage";
 
 /** "#RGB" / "#RRGGBB" -> "rgba(r,g,b,alpha)"; anything else passes through. */
 function hexToRgba(hex: string, alpha: number): string {

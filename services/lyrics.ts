@@ -36,6 +36,12 @@ const MAX_LYRICS_BYTES = 2 * 1024 * 1024;
 const cache = new Map<string, { expiresAt: number; value: LyricsState }>();
 const MAX_LYRICS_CACHE_ENTRIES = 32;
 const inFlight = new Map<string, Promise<LyricsState>>();
+
+/** Drop cached lyrics (clear-local-data). */
+export function clearLyricsCache(): void {
+  cache.clear();
+  inFlight.clear();
+}
 const timestampPattern = /\[(\d{1,3}):(\d{2})(?:\.(\d{1,3}))?\]/g;
 const wordTimestampPattern = /<(\d{1,3}):(\d{2})(?:\.(\d{1,3}))?>/g;
 const metadataPattern = /^\[(?:ar|ti|al|by|re|ve|length|kana|la|au|tool):[^\]]*\]$/i;
