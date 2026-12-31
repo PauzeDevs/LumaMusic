@@ -9,10 +9,10 @@ test("builds story cards only from present data", () => {
     topTrack: { title: "Brownie", artist: "Cheema Y", seconds: 1800, plays: 3 },
     topArtist: { name: "Cheema Y", seconds: 3725 }
   });
-  assert.deepEqual(cards.map((c) => c.id), ["minutes", "top-song", "top-artist", "days", "share"]);
-  assert.equal(cards[0].headline, "62");
-  assert.equal(cards[0].eyebrow, "My Minutes Listened");
-  assert.match(cards[0].subline, /1h 2m of music/);
+  assert.deepEqual(cards.map((c) => c.id), ["intro", "minutes", "top-song", "top-artist", "days", "share"]);
+  assert.equal(cards[1].headline, "62");
+  assert.equal(cards[1].eyebrow, "My Minutes Listened");
+  assert.match(cards[1].subline, /1h 2m of music/);
 });
 test("empty period yields no cards and time formats honestly", () => {
   assert.deepEqual(buildRecapCards({ periodLabel: "x", seconds: 0, plays: 0, songs: 0, artists: 0, albums: 0, activeDays: 0, longestStreak: 0 }), []);
