@@ -6,6 +6,8 @@ export type MusicTrack = {
   source: "youtube_music" | "local";
   sourceTrackId?: string; youtubeVideoId?: string; youtubeUrl?: string; localUri?: string;
   isStreamable?: boolean; permalink?: string; genre?: string; playCount?: number; album?: string;
+  /** UC… artist channel id and artist photo, when the source provides them (not song artwork). */
+  artistId?: string; artistArtwork?: string;
 };
 export type MusicPlaylist = {
   id: string; title: string; subtitle: string; artwork: string; trackIds: string[];
