@@ -9,8 +9,13 @@
  *
  * The API key is the user's own (BYOK). It is only ever sent in the
  * X-API-Key header to data.kouzu.in and, because some CDN nodes require it,
- * as an Authorization header on the FLAC request itself. Never logged.
+ * as an Authorization header on the FLAC request itself — and only when
+ * that FLAC URL is on an allowlisted Muzo host (see isTrustedMuzoUrl).
+ * A resolver response pointing anywhere else is rejected outright, so a
+ * compromised/mocked response can never harvest the key. Never logged.
  */
+
+import { readBoundedJson } from "./boundedResponse";
 
 export type MuzoErrorKind = "no-key" | "invalid-key" | "quota" | "not-found" | "network" | "bad-response";
 
@@ -34,6 +39,42 @@ export type MuzoLosslessStream = {
 };
 
 const API_BASE = "https://data.kouzu.in";
+// Hosts a FLAC URL may live on, and the only hosts the API key may be
+// sent to. The API host and its subdomains are Muzo's own. The one
+// workers.dev host is the exact CDN node observed in resolver responses
+// (see tests); *.workers.dev is multi-tenant, so it is deliberately NOT
+// wildcarded — anyone can register a workers.dev subdomain. If Muzo
+// rotates its CDN host, lossless falls back to the standard stream
+// (safe) until the new host is added here; it never leaks the key.
+const TRUSTED_MUZO_HOSTS = new Set(["kouzu.in", "broken-sunset-356a.veltrix620.workers.dev"]);
+const MUZO_TIMEOUT_MS = 6_000;
+const MUZO_MAX_RESPONSE_BYTES = 256 * 1024;
+
+/** True only for https URLs on an allowlisted Muzo host, no credentials. */
+export function isTrustedMuzoUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== "https:" || parsed.username || parsed.password) return false;
+    const host = parsed.hostname.toLowerCase();
+    return TRUSTED_MUZO_HOSTS.has(host) || host.endsWith(".kouzu.in");
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Authorization header for a FLAC request, or undefined when the URL is
+ * not on an allowlisted host — the key must never travel anywhere else,
+ * even if a future caller hands this an unvalidated URL.
+ */
+export function muzoAuthorizationHeaders(
+  rawUrl: string,
+  apiKey: string | null | undefined
+): Record<string, string> | undefined {
+  const key = typeof apiKey === "string" ? apiKey.trim() : "";
+  if (!key || !isTrustedMuzoUrl(rawUrl)) return undefined;
+  return { Authorization: `Bearer ${key}` };
+}
 const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
 // Personal keys are muzo_live_<48 hex>; app-scoped tokens muzo_app_<...>.
 const KEY_SHAPE = /^muzo_(live|app)_[A-Za-z0-9_-]{16,}$/;
@@ -113,16 +154,11 @@ function pickFlacUrl(payload: unknown): string | null {
     if (typeof candidate !== "string" || candidate.length > 4096) continue;
     try {
       const parsed = new URL(candidate);
-      // Only https CDN URLs, no embedded credentials, and the path must
-      // actually be Muzo's FLAC route — never hand the player an arbitrary
+      // Only https URLs on allowlisted Muzo hosts, no embedded
+      // credentials, and the path must actually be Muzo's FLAC route —
+      // never hand the player (or the Authorization header) an arbitrary
       // URL a compromised/mocked response invented.
-      if (parsed.protocol !== "https:" || parsed.username || parsed.password) continue;
-      // Accept Muzo's known FLAC route, and FLAC-looking paths on the
-      // API/CDN hosts the response itself came from. The exact CDN path
-      // shape is unverified against the live API, so requiring only
-      // "/muzo/cdn/flac/" could silently reject every real FLAC URL and
-      // fall back to lossy — but a bare .mp3 on an unknown host (the
-      // mocked/compromised case) is still rejected.
+      if (!isTrustedMuzoUrl(candidate)) continue;
       const path = parsed.pathname.toLowerCase();
       const looksFlac = path.includes("/muzo/cdn/flac/") || path.includes("/flac/") || path.endsWith(".flac");
       if (!looksFlac) continue;
@@ -134,22 +170,93 @@ function pickFlacUrl(payload: unknown): string | null {
   return null;
 }
 
-export type MuzoFetch = (url: string, init: { headers: Record<string, string> }) => Promise<{
+export type MuzoFetch = (
+  url: string,
+  init: { headers: Record<string, string>; signal?: AbortSignal }
+) => Promise<{
   ok: boolean;
   status: number;
   headers: { get(name: string): string | null };
   json(): Promise<unknown>;
+  text?: () => Promise<string>;
+  body?: unknown;
 }>;
 
-const defaultFetch: MuzoFetch = (url, init) => fetch(url, { method: "GET", headers: init.headers });
+const defaultFetch: MuzoFetch = (url, init) =>
+  fetch(url, { method: "GET", headers: init.headers, signal: init.signal });
 
-async function counterpartVideoId(videoId: string, apiKey: string, fetchFn: MuzoFetch): Promise<string | null> {
+/**
+ * One Muzo call bounded by `deadline`: aborts the fetch and, for fetch
+ * implementations that ignore the signal, still rejects at the deadline
+ * so playback falls back instead of hanging on a stalled resolver.
+ */
+async function fetchBeforeDeadline(
+  fetchFn: MuzoFetch,
+  url: string,
+  headers: Record<string, string>,
+  deadline: number
+): Promise<Awaited<ReturnType<MuzoFetch>>> {
+  const remaining = deadline - Date.now();
+  if (remaining <= 0) throw new MuzoError("network", "Muzo Data timed out. Playing the standard stream.");
+  const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
   try {
-    const response = await fetchFn(`${API_BASE}/api/v1/metadata?id=${encodeURIComponent(videoId)}`, {
-      headers: { Accept: "application/json", "X-API-Key": apiKey }
-    });
+    return await Promise.race([
+      fetchFn(url, { headers, signal: controller?.signal }),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          controller?.abort();
+          reject(new MuzoError("network", "Muzo Data timed out. Playing the standard stream."));
+        }, remaining);
+      })
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/** Bounded, deadline-aware JSON read; oversized/slow bodies are rejected. */
+async function readMuzoJson(
+  response: Awaited<ReturnType<MuzoFetch>>,
+  deadline: number
+): Promise<unknown> {
+  const remaining = deadline - Date.now();
+  if (remaining <= 0) throw new MuzoError("network", "Muzo Data timed out. Playing the standard stream.");
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  try {
+    return await Promise.race([
+      // Real responses stream through the bounded reader; test doubles
+      // that only implement json() still get the deadline race.
+      typeof response.text === "function"
+        ? readBoundedJson(response as Response, MUZO_MAX_RESPONSE_BYTES, "Muzo Data")
+        : response.json(),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new MuzoError("network", "Muzo Data timed out. Playing the standard stream.")),
+          remaining
+        );
+      })
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+async function counterpartVideoId(
+  videoId: string,
+  apiKey: string,
+  fetchFn: MuzoFetch,
+  deadline: number
+): Promise<string | null> {
+  try {
+    const response = await fetchBeforeDeadline(
+      fetchFn,
+      `${API_BASE}/api/v1/metadata?id=${encodeURIComponent(videoId)}`,
+      { Accept: "application/json", "X-API-Key": apiKey },
+      deadline
+    );
     if (!response.ok) return null;
-    const payload = (await response.json()) as Record<string, unknown>;
+    const payload = (await readMuzoJson(response, deadline)) as Record<string, unknown>;
     const nested = (payload.data && typeof payload.data === "object" ? payload.data : {}) as Record<string, unknown>;
     // Field names are unverified against the live API; check the plausible
     // spellings at both levels rather than silently never retrying.
@@ -173,13 +280,26 @@ async function counterpartVideoId(videoId: string, apiKey: string, fetchFn: Muzo
   }
 }
 
-async function resolveUncached(videoId: string, apiKey: string, fetchFn: MuzoFetch, isCounterpartRetry = false): Promise<MuzoLosslessStream> {
+async function resolveUncached(
+  videoId: string,
+  apiKey: string,
+  fetchFn: MuzoFetch,
+  isCounterpartRetry = false,
+  // One budget for the whole chain (resolve + metadata + counterpart
+  // retry), so the 404 path cannot stack three unbounded waits ahead of
+  // the already-ready standard-stream fallback.
+  deadline: number = Date.now() + MUZO_TIMEOUT_MS
+): Promise<MuzoLosslessStream> {
   let response: Awaited<ReturnType<MuzoFetch>>;
   try {
-    response = await fetchFn(`${API_BASE}/api/v1/stream/lossless?id=${encodeURIComponent(videoId)}`, {
-      headers: { Accept: "application/json", "X-API-Key": apiKey }
-    });
-  } catch {
+    response = await fetchBeforeDeadline(
+      fetchFn,
+      `${API_BASE}/api/v1/stream/lossless?id=${encodeURIComponent(videoId)}`,
+      { Accept: "application/json", "X-API-Key": apiKey },
+      deadline
+    );
+  } catch (error) {
+    if (error instanceof MuzoError) throw error;
     throw new MuzoError("network", "Muzo Data could not be reached.");
   }
   const remainingHeader = Number(response.headers.get("x-ratelimit-remaining"));
@@ -195,17 +315,22 @@ async function resolveUncached(videoId: string, apiKey: string, fetchFn: MuzoFet
     // Catalog is keyed by one of the ATV (audio) / OMV (music video) pair;
     // our track ID may be the other one. Ask metadata for the counterpart
     // and retry lossless once with that ID before giving up.
-    const counterpart = isCounterpartRetry ? null : await counterpartVideoId(videoId, apiKey, fetchFn);
+    const counterpart = isCounterpartRetry ? null : await counterpartVideoId(videoId, apiKey, fetchFn, deadline);
     if (counterpart && counterpart !== videoId) {
       try {
-        return await resolveUncached(counterpart, apiKey, fetchFn, true);
+        return await resolveUncached(counterpart, apiKey, fetchFn, true, deadline);
       } catch (error) {
         if (!(error instanceof MuzoError) || error.kind !== "not-found") throw error;
       }
     }
     // Free, keyless, quota-exempt: queue both IDs so the FLAC exists next time.
     const ids = counterpart && counterpart !== videoId ? `${videoId},${counterpart}` : videoId;
-    void fetchFn(`${API_BASE}/api/v1/stream/add?id=${encodeURIComponent(ids)}`, { headers: { Accept: "application/json" } }).catch(() => undefined);
+    void fetchBeforeDeadline(
+      fetchFn,
+      `${API_BASE}/api/v1/stream/add?id=${encodeURIComponent(ids)}`,
+      { Accept: "application/json" },
+      Date.now() + MUZO_TIMEOUT_MS
+    ).catch(() => undefined);
     throw new MuzoError("not-found", "No lossless version of this track on Muzo yet — queued for ingest. Playing the standard stream.");
   }
   if (!response.ok) {
@@ -213,8 +338,9 @@ async function resolveUncached(videoId: string, apiKey: string, fetchFn: MuzoFet
   }
   let payload: unknown;
   try {
-    payload = await response.json();
-  } catch {
+    payload = await readMuzoJson(response, deadline);
+  } catch (error) {
+    if (error instanceof MuzoError) throw error;
     throw new MuzoError("bad-response", "Muzo Data sent an unreadable response. Playing the standard stream.");
   }
   const record = (payload ?? {}) as Record<string, unknown>;
@@ -247,7 +373,8 @@ export async function resolveMuzoLossless(
   videoId: string,
   apiKey: string | null | undefined,
   fetchFn: MuzoFetch = defaultFetch,
-  now: () => number = Date.now
+  now: () => number = Date.now,
+  timeoutMs: number = MUZO_TIMEOUT_MS
 ): Promise<MuzoLosslessStream> {
   if (!VIDEO_ID.test(videoId)) {
     throw new MuzoError("not-found", "This track has no YouTube ID, so Muzo cannot look it up.");
@@ -267,7 +394,7 @@ export async function resolveMuzoLossless(
   const pending = inFlight.get(videoId);
   if (pending) return pending;
 
-  const request = resolveUncached(videoId, key, fetchFn)
+  const request = resolveUncached(videoId, key, fetchFn, false, Date.now() + Math.max(1, timeoutMs))
     .then((stream) => {
       remember(videoId, { ok: true, stream, expiresAt: now() + 24 * 60 * 60 * 1000 });
       return stream;

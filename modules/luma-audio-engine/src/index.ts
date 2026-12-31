@@ -28,6 +28,8 @@ type NativeAudioEventMap = {
 type NativeAudioEngineModule = {
   getCapabilities(sourceKind: AudioSourceKind): Promise<AudioEngineCapabilities>;
   setLibraryCatalog(catalog: { likedTracks: Record<string, unknown>[]; recentTracks: Record<string, unknown>[]; localTracks: Record<string, unknown>[]; playlists: Record<string, unknown>[] }): Promise<void>;
+  clearLibraryCatalog?(): Promise<void>;
+  clearWebViewData?(): Promise<void>;
   completeMediaItemRequest(trackId: string): Promise<void>;
   failMediaItemRequest(trackId: string, message: string): Promise<void>;
   getState(): Promise<AudioEngineState>;
@@ -57,6 +59,18 @@ export const isNativeAudioEngineAvailable = Boolean(nativeModule);
 export async function setNativeAudioLibraryCatalog(catalog: { likedTracks: Record<string, unknown>[]; recentTracks: Record<string, unknown>[]; localTracks: Record<string, unknown>[]; playlists: Record<string, unknown>[] }): Promise<void> {
   if (!nativeModule) return;
   return nativeModule.setLibraryCatalog(catalog);
+}
+
+/** Clear-local-data: persisted Android Auto catalog, synchronously. */
+export async function clearNativeAudioLibraryCatalog(): Promise<void> {
+  if (!nativeModule?.clearLibraryCatalog) return;
+  return nativeModule.clearLibraryCatalog();
+}
+
+/** Clear-local-data: WebView cookies, DOM storage and cache. */
+export async function clearNativeWebViewData(): Promise<void> {
+  if (!nativeModule?.clearWebViewData) return;
+  return nativeModule.clearWebViewData();
 }
 
 export async function completeNativeAudioMediaItemRequest(trackId: string): Promise<void> {

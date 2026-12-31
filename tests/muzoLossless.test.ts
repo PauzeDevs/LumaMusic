@@ -126,10 +126,53 @@ test("counterpart retry reads nested/snake_case metadata fields", async () => {
   assert.ok(calls.some((url) => url.includes("/metadata")));
 });
 
-test("FLAC-looking CDN paths are accepted, non-FLAC still rejected", async () => {
+test("FLAC-looking paths on allowlisted hosts are accepted", async () => {
   clearMuzoCache();
-  const altFlac = "https://cdn.example.net/flac/lossless/R-hYM3BqTbA.flac";
+  const altFlac = "https://cdn.kouzu.in/flac/lossless/R-hYM3BqTbA.flac";
   const { fetchFn } = fakeFetch(() => ({ status: 200, body: { url: altFlac } }));
   const stream = await resolveMuzoLossless(ID, KEY, fetchFn);
   assert.equal(stream.url, altFlac);
+});
+
+test("evil-host FLAC URL is rejected, no stream handed out", async () => {
+  clearMuzoCache();
+  const { fetchFn } = fakeFetch(() => ({ status: 200, body: { url: "https://evil.example/flac/track.flac" } }));
+  await assert.rejects(resolveMuzoLossless(ID, KEY, fetchFn), (e: unknown) => e instanceof MuzoError && e.kind === "bad-response");
+});
+
+test("authorization header only for allowlisted Muzo hosts", async () => {
+  const { isTrustedMuzoUrl, muzoAuthorizationHeaders } = await import("../services/muzoLossless");
+  assert.equal(isTrustedMuzoUrl(FLAC), true);
+  assert.equal(isTrustedMuzoUrl("https://data.kouzu.in/muzo/cdn/flac/x"), true);
+  assert.equal(isTrustedMuzoUrl("https://cdn.kouzu.in/flac/x.flac"), true);
+  assert.equal(isTrustedMuzoUrl("https://evil.example/flac/x.flac"), false);
+  // Multi-tenant suffix is not wildcarded.
+  assert.equal(isTrustedMuzoUrl("https://attacker.workers.dev/muzo/cdn/flac/x"), false);
+  assert.equal(isTrustedMuzoUrl("http://data.kouzu.in/flac/x.flac"), false);
+  assert.deepEqual(muzoAuthorizationHeaders(FLAC, KEY), { Authorization: `Bearer ${KEY}` });
+  assert.equal(muzoAuthorizationHeaders("https://evil.example/flac/x.flac", KEY), undefined);
+  assert.equal(muzoAuthorizationHeaders(FLAC, null), undefined);
+});
+
+test("stalled resolver times out as network instead of hanging playback", async () => {
+  clearMuzoCache();
+  const fetchFn: MuzoFetch = () => new Promise(() => undefined);
+  const started = Date.now();
+  await assert.rejects(
+    resolveMuzoLossless(ID, KEY, fetchFn, Date.now, 50),
+    (e: unknown) => e instanceof MuzoError && e.kind === "network"
+  );
+  assert.ok(Date.now() - started < 2000, "timeout fired promptly");
+});
+
+test("oversized resolver body is rejected, not parsed unbounded", async () => {
+  clearMuzoCache();
+  const fetchFn: MuzoFetch = async () => ({
+    ok: true,
+    status: 200,
+    headers: { get: () => null },
+    json: async () => ({ url: FLAC }),
+    text: async () => "x".repeat(300 * 1024)
+  });
+  await assert.rejects(resolveMuzoLossless(ID, KEY, fetchFn), (e: unknown) => e instanceof MuzoError && e.kind === "bad-response");
 });

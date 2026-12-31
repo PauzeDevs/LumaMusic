@@ -1,6 +1,9 @@
 package dev.pauze.lumamusic.audio
 
 import android.net.Uri
+import android.webkit.CookieManager
+import android.webkit.WebStorage
+import android.webkit.WebView
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -272,6 +275,35 @@ class LumaAudioEngineModule : Module() {
           trackId,
           message.ifBlank { "LumaMusic could not play this track." }
         )
+        null
+      }
+    }
+
+    AsyncFunction("clearLibraryCatalog") { promise: Promise ->
+      runOnMain(promise) {
+        val context = appContext.reactContext?.applicationContext
+          ?: throw IllegalStateException("React context is not available.")
+        // Synchronous: the persisted Android Auto catalog must be gone
+        // before clear-local-data reports success, not on a later apply().
+        LumaMediaLibraryService.clearCatalog(context)
+        null
+      }
+    }
+
+    AsyncFunction("clearWebViewData") { promise: Promise ->
+      runOnMain(promise) {
+        val context = appContext.reactContext?.applicationContext
+          ?: throw IllegalStateException("React context is not available.")
+        // Music-video WebView cookies / DOM storage / cache (clear-local-data).
+        CookieManager.getInstance().removeAllCookies(null)
+        CookieManager.getInstance().flush()
+        WebStorage.getInstance().deleteAllData()
+        WebView(context).apply {
+          clearCache(true)
+          clearHistory()
+          clearFormData()
+          destroy()
+        }
         null
       }
     }
@@ -566,6 +598,33 @@ class LumaAudioEngineModule : Module() {
     }
   }
 
+  /**
+   * Same rules as redactCrashText in services/crashLog.ts: signed stream
+   * URLs, API keys/tokens and local paths never reach the shareable log.
+   * ExoPlayer errors routinely embed the full signed googlevideo/Muzo URL.
+   */
+  private fun redactCrashText(text: String): String {
+    var result = Regex("https?://[^\\s\"'<>]+", RegexOption.IGNORE_CASE).replace(text) { match ->
+      val host = try { Uri.parse(match.value.trimEnd(')', ',', '.', ';')).host } catch (_: Exception) { null }
+      if (host.isNullOrBlank()) "[redacted-url]" else "https://$host/[redacted-url]"
+    }
+    result = Regex("\\bmuzo_(?:live|app)_[A-Za-z0-9_-]+").replace(result, "[redacted-key]")
+    result = Regex("\\bBearer\\s+[A-Za-z0-9._~+/=-]+", RegexOption.IGNORE_CASE)
+      .replace(result, "Bearer [redacted]")
+    result = Regex(
+      "\\b(?:api[_-]?key|access[_-]?token|authorization|signature|sig|token|key)\\s*[:=]\\s*[^\\s&,;]+",
+      RegexOption.IGNORE_CASE
+    ).replace(result) { match ->
+      val separator = match.value.indexOfFirst { it == ':' || it == '=' }
+      if (separator < 0) "[redacted]" else match.value.substring(0, separator + 1) + "[redacted]"
+    }
+    result = Regex("(?:/(?:data|storage|sdcard|home|Users|private|var|tmp))/[^\\s\"'<>]+")
+      .replace(result, "[redacted-path]")
+    result = Regex("\\bfile://[^\\s\"'<>]+", RegexOption.IGNORE_CASE)
+      .replace(result, "file://[redacted-path]")
+    return result
+  }
+
   private fun writeCrashLog(filesDir: File, thread: Thread, error: Throwable) {
     val stack = StringWriter().also { writer ->
       PrintWriter(writer).use { error.printStackTrace(it) }
@@ -574,9 +633,11 @@ class LumaAudioEngineModule : Module() {
     val timestamp = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
       .apply { timeZone = TimeZone.getTimeZone("UTC") }
       .format(Date())
-    val entry = "[" + timestamp + "] native: " +
-      error.javaClass.name + ": " + (error.message ?: "(no message)") +
-      " (thread " + thread.name + ")\n" + stack.trimEnd()
+    val entry = redactCrashText(
+      "[" + timestamp + "] native: " +
+        error.javaClass.name + ": " + (error.message ?: "(no message)") +
+        " (thread " + thread.name + ")\n" + stack.trimEnd()
+    )
     val file = File(filesDir, CRASH_LOG_FILENAME)
     val existing = if (file.exists()) file.readText() else ""
     var next = if (existing.isBlank()) entry else existing.trimEnd() + "\n---\n" + entry
@@ -633,7 +694,9 @@ class LumaAudioEngineModule : Module() {
       ?: throw IllegalStateException("React context is not available.")
     val httpFactory = DefaultHttpDataSource.Factory()
       .setUserAgent("LumaMusic/0.1")
-      .setAllowCrossProtocolRedirects(true)
+      // Never downgrade https -> http on redirect: stream requests can
+      // carry an Authorization header (Muzo key) that must not go cleartext.
+      .setAllowCrossProtocolRedirects(false)
       .setDefaultRequestProperties(headers)
     val sourceFactory = DefaultMediaSourceFactory(DefaultDataSource.Factory(context, httpFactory))
     val metadata = MediaMetadata.Builder()

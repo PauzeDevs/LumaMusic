@@ -21,6 +21,35 @@ const ENTRY_SEPARATOR = "\n---\n";
 
 export type CrashKind = "js-fatal" | "unhandled-rejection" | "render" | "native";
 
+/**
+ * Redact anything that must never leave the device in a shared crash log:
+ * signed stream URLs (googlevideo/Muzo query strings are bearer
+ * credentials), API keys/tokens, Authorization headers, and local file
+ * paths. Applied before writing (formatCrashEntry) and again before
+ * sharing, so logs written by older builds are cleaned too. The native
+ * handler in LumaAudioEngineModule.kt applies the same rules.
+ */
+export function redactCrashText(text: string): string {
+  return text
+    // Whole URLs: host + path shape is enough to debug; query/fragment
+    // carry signatures and keys.
+    .replace(/https?:\/\/[^\s"'<>]+/gi, (url) => {
+      try {
+        const parsed = new URL(url.replace(/[),.;]+$/, ""));
+        return `${parsed.protocol}//${parsed.hostname}/[redacted-url]`;
+      } catch {
+        return "[redacted-url]";
+      }
+    })
+    .replace(/\bmuzo_(?:live|app)_[A-Za-z0-9_-]+/g, "[redacted-key]")
+    .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer [redacted]")
+    .replace(/\b(?:api[_-]?key|access[_-]?token|authorization|signature|sig|token|key)\s*[:=]\s*[^\s&,;]+/gi,
+      (match) => match.replace(/[:=].*$/, (tail) => tail[0] + "[redacted]"))
+    // Local paths (Android app dirs, imported-file locations).
+    .replace(/(?:\/(?:data|storage|sdcard|home|Users|private|var|tmp))\/[^\s"'<>]+/g, "[redacted-path]")
+    .replace(/\bfile:\/\/[^\s"'<>]+/gi, "file://[redacted-path]");
+}
+
 export function describeError(error: unknown): { name: string; message: string; stack: string | null } {
   if (error instanceof Error) {
     return {
@@ -59,7 +88,7 @@ export function formatCrashEntry(
   ];
   if (stack) lines.push(stack);
   if (options.componentStack) lines.push("Component stack:" + options.componentStack);
-  return lines.join("\n");
+  return redactCrashText(lines.join("\n"));
 }
 
 /**
@@ -165,6 +194,16 @@ export async function shareCrashLog(): Promise<boolean> {
   try {
     const file = crashLogFile(fs);
     if (!file.exists) return false;
+    // Logs written before redaction existed (or by the native handler)
+    // are cleaned in place before anything leaves the device.
+    try {
+      const contents = file.textSync();
+      const redacted = redactCrashText(contents);
+      if (redacted !== contents) file.write(redacted);
+    } catch {
+      // If we cannot verify the log is clean, do not share it.
+      return false;
+    }
     const Sharing = await import("expo-sharing");
     if (!(await Sharing.isAvailableAsync())) return false;
     await Sharing.shareAsync(file.uri, {
@@ -195,7 +234,7 @@ export async function promptToSharePendingCrashLog(): Promise<boolean> {
     const { Alert } = await import("react-native");
     Alert.alert(
       "LumaMusic crashed last time",
-      "A crash log was saved. Sharing it helps fix the crash — it only contains the error and its stack trace.",
+      "A crash log was saved. Sharing it helps fix the crash. It contains the error and stack trace, with stream URLs, keys and file paths removed — please still check it before sending if that matters to you.",
       [
         { text: "Not now", style: "cancel", onPress: () => void clearCrashLog() },
         { text: "Share crash log", onPress: () => void shareCrashLog() }

@@ -3,6 +3,11 @@ import type { LyricLine } from "./lyrics";
 
 const CACHE_LIMIT = 80;
 const cache = new Map<string, string>();
+
+/** Drop cached lyric translations (clear-local-data). */
+export function clearLyricsTranslationCache(): void {
+  cache.clear();
+}
 // MyMemory's query limit is in bytes. Counting characters undercounted
 // Punjabi/Hindi lines (3 bytes per character in UTF-8) by ~3x.
 const MAX_BATCH_BYTES = 400;

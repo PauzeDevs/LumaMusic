@@ -194,6 +194,9 @@ export const STORE_MAX_BYTES = {
   notificationPreferences: 16_000
 } as const;
 
+/** Favourite-artist markers (app/artist/[id].tsx); not a zustand store. */
+export const FAVOURITE_ARTISTS_KEY = "luma:favouriteArtists:v1";
+
 /** Keys that "clear local data" must remove, including corrupt backups. */
 export const PERSISTED_STORE_KEYS = [
   "lumamusic-library",
@@ -202,5 +205,6 @@ export const PERSISTED_STORE_KEYS = [
   "lumamusic-listening-stats-v1",
   "lumamusic-notification-preferences",
   "lumamusic-expo-push-token",
-  "lumamusic-push-registration-status"
+  "lumamusic-push-registration-status",
+  FAVOURITE_ARTISTS_KEY
 ] as const;
