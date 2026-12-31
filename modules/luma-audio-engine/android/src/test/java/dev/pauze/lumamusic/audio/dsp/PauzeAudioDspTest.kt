@@ -81,6 +81,35 @@ class PauzeAudioDspTest {
     }
 
     @Test
+    fun spatialAudioWidensStereoAndStaysFinite() {
+        val dsp = PauzeAudioDsp(sampleRate = 48_000, channels = 2)
+        dsp.setLimiterEnabled(false)
+        dsp.setAudioEffects("off", 0f, spatialAudio = true)
+        assertTrue(!dsp.isBypassed())
+        // Pure side signal (L = -R): widening must increase its magnitude.
+        var output = FloatArray(4_800) { if (it % 2 == 0) 0.4f else -0.4f }
+        repeat(16) {
+            output = FloatArray(4_800) { if (it % 2 == 0) 0.4f else -0.4f }
+            dsp.process(output)
+        }
+        assertTrue(output.all { it.isFinite() })
+        assertTrue(kotlin.math.abs(output[2_400]) > 0.44f)
+        // Extreme input with spatial on must remain finite.
+        val extreme = FloatArray(9_600) { if (it % 2 == 0) Float.MAX_VALUE else -Float.MAX_VALUE }
+        repeat(3) { dsp.process(extreme) }
+        assertTrue(extreme.all { it.isFinite() })
+    }
+
+    @Test
+    fun spatialAudioOnMonoIsSafeNoOp() {
+        val dsp = PauzeAudioDsp(sampleRate = 48_000, channels = 1)
+        dsp.setAudioEffects("off", 0f, spatialAudio = true)
+        val input = FloatArray(4_800) { 0.25f }
+        repeat(8) { dsp.process(input) }
+        assertTrue(input.all { it.isFinite() })
+    }
+
+    @Test
     fun reverbPresetProducesAStableFiniteTail() {
         val dsp = PauzeAudioDsp(sampleRate = 48_000, channels = 2)
         dsp.setLimiterEnabled(false)

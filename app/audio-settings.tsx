@@ -135,6 +135,8 @@ export default function AudioSettingsScreen() {
   const setSpatialBalance = usePreferencesStore((state) => state.setSpatialBalance);
   const reverbPreset = usePreferencesStore((state) => state.reverbPreset);
   const setReverbPreset = usePreferencesStore((state) => state.setReverbPreset);
+  const spatialAudioEnabled = usePreferencesStore((state) => state.spatialAudioEnabled);
+  const setSpatialAudioEnabled = usePreferencesStore((state) => state.setSpatialAudioEnabled);
   const currentTrack = usePlayerStore((state) => state.currentTrack);
   const streamQuality = usePlayerStore((state) => state.streamQuality);
   const decodedAudioFormat = usePlayerStore((state) => state.decodedAudioFormat);
@@ -232,6 +234,11 @@ export default function AudioSettingsScreen() {
         </View>
         <View style={stylesForScreen.balanceLabels}><Text style={stylesForScreen.balanceLabel}>Left</Text><Text style={stylesForScreen.balanceLabel}>Center</Text><Text style={stylesForScreen.balanceLabel}>Right</Text></View>
         <Pressable disabled={effectsUnavailableForStream} style={[stylesForScreen.resetBalance, effectsUnavailableForStream && { opacity: 0.35 }]} onPress={() => setSpatialBalance(0)}><Text style={stylesForScreen.reset}>Reset balance</Text></Pressable>
+        <View style={stylesForScreen.separator} />
+        <View style={[stylesForScreen.cardHeader, advancedDspUnavailable && { opacity: 0.4 }]}>
+          <View style={{ flex: 1 }}><Text style={stylesForScreen.sectionLabel}>3D Spatial</Text><Text style={stylesForScreen.cardSub}>{advancedDspUnavailable ? "Unavailable on this playback route · Android streaming only." : "Stereo widening with virtual-surround crossfeed. Best on headphones — this is widening, not Dolby Atmos."}</Text></View>
+          <Pressable disabled={advancedDspUnavailable} accessibilityLabel="3D Spatial" accessibilityState={{ disabled: advancedDspUnavailable, checked: spatialAudioEnabled }} onPress={() => setSpatialAudioEnabled(!spatialAudioEnabled)} style={[stylesForScreen.toggle, spatialAudioEnabled && stylesForScreen.toggleOn, advancedDspUnavailable && { opacity: 0.4 }]}><View style={[stylesForScreen.toggleDot, spatialAudioEnabled && stylesForScreen.toggleDotOn]} /></Pressable>
+        </View>
         <Text style={stylesForScreen.sourceNote}>{streamingPlayback && effectsUnavailableForStream ? "Reverb and stereo balance are not available on this streaming route, so these controls are disabled. Your saved preset is kept for supported playback." : streamingPlayback ? "Reverb and stereo balance are applied by the native Android DSP engine." : localPlayback ? "Reverb and stereo balance are applied live to this local track." : "No track is playing, so these effects are not audible right now. They are saved and apply to local playback and native Android streaming."}</Text>
       </View>
 

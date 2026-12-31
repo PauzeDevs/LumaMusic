@@ -56,6 +56,7 @@ class LumaAudioEngineModule : Module() {
   private var audioLabLimiter = false
   private var audioLabReverb = "off"
   private var audioLabBalance = 0f
+  private var audioLabSpatial = false
   private var userVolume = 1f
   private val handler = Handler(Looper.getMainLooper())
   private val released = AtomicBoolean(false)
@@ -324,7 +325,7 @@ class LumaAudioEngineModule : Module() {
         // left the outgoing deck stuck at partial volume.
         cancelCrossfadeInternal()
         val processor = LumaPcmAudioProcessor().apply {
-          setAudioLab(audioLabEnabled, audioLabBands, audioLabPreamp, audioLabLimiter, audioLabReverb, audioLabBalance)
+          setAudioLab(audioLabEnabled, audioLabBands, audioLabPreamp, audioLabLimiter, audioLabReverb, audioLabBalance, audioLabSpatial)
         }
         var next: ExoPlayer? = null
         try {
@@ -463,6 +464,7 @@ class LumaAudioEngineModule : Module() {
         val limiter = configuration["limiterEnabled"] as? Boolean ?: true
         val reverb = configuration["reverbPreset"] as? String ?: "off"
         val balance = (configuration["spatialBalance"] as? Number)?.toFloat() ?: 0f
+        val spatial = configuration["spatialAudioEnabled"] as? Boolean ?: false
         require(preamp.isFinite()) { "Preamp must be finite." }
         require(bands.all { it.isFinite() }) { "EQ gains must be finite." }
         require(preamp in -12f..6f) { "Preamp must be between -12 and +6 dB." }
@@ -475,11 +477,12 @@ class LumaAudioEngineModule : Module() {
         audioLabLimiter = limiter
         audioLabReverb = reverb
         audioLabBalance = balance
+        audioLabSpatial = spatial
         // Config is stored above and applied when a processor is created;
         // throwing here turned every slider move before/without a deck into
         // a rejected bridge call storm.
-        pcmProcessor?.setAudioLab(enabled, bands, preamp, limiter, reverb, balance)
-        incomingPcmProcessor?.setAudioLab(enabled, bands, preamp, limiter, reverb, balance)
+        pcmProcessor?.setAudioLab(enabled, bands, preamp, limiter, reverb, balance, spatial)
+        incomingPcmProcessor?.setAudioLab(enabled, bands, preamp, limiter, reverb, balance, spatial)
         null
       }
     }
@@ -559,11 +562,27 @@ class LumaAudioEngineModule : Module() {
     val context = appContext.reactContext?.applicationContext ?: return
     val intent = Intent(context, LumaMediaLibraryService::class.java)
     try {
+      // The service promotes itself to foreground synchronously in
+      // onStartCommand, satisfying the startForegroundService deadline
+      // (previously Media3 foregrounded lazily and Android crashed the
+      // app with ForegroundServiceDidNotStartInTimeException).
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent)
       else context.startService(intent)
       foregroundPlaybackStarted = true
     } catch (error: Exception) {
-      lastError = "Could not start Android media session service: ${error.message ?: "unknown error"}"
+      // Android 12+ throws ForegroundServiceStartNotAllowedException
+      // (an IllegalStateException) when an FGS is started from the
+      // background without an exemption. Playback itself must not fail
+      // because of that: fall back to a plain start (the service can
+      // still foreground itself once Media3 posts its notification, and
+      // Android Auto binds it directly), and leave the flag unset so a
+      // later foreground play() retries the FGS start.
+      try {
+        context.startService(intent)
+        foregroundPlaybackStarted = true
+      } catch (_: Exception) {
+        lastError = "Could not start Android media session service: ${error.message ?: "unknown error"}"
+      }
     }
   }
 
