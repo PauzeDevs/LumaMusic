@@ -1,17 +1,15 @@
 import { Ionicons } from "@react-native-vector-icons/ionicons/static";
 import { BackButton } from "../components/BackButton";
 import { router } from "expo-router";
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Image, Modal, Pressable, ScrollView, Share, StyleSheet, Text, View, useWindowDimensions } from "react-native";
-import { LinearGradient } from "expo-linear-gradient";
-import ViewShot, { captureRef } from "react-native-view-shot";
-import * as Sharing from "expo-sharing";
+import { Image, Modal, Pressable, ScrollView, Share, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useListeningStatsStore, type ListeningTrackStat } from "../store/listeningStats";
 import { buildListeningRecap } from "../services/listeningRecap";
 import { buildRecapCards, longestStreak } from "../services/recapCards";
 import { createArtistImageResolver } from "../services/recapArtistImage";
+import { RecapStory } from "../components/RecapStory";
 import { getYouTubeMusicArtistHeroImage, searchYouTubeMusicArtists } from "../services/youtubeMusic";
 
 import { useTheme } from "../theme/useTheme";
@@ -54,14 +52,6 @@ export default function ListeningStatsScreen() {
   const [expandedGenre, setExpandedGenre] = useState(false);
   const [expandedTop, setExpandedTop] = useState(false);
   const [storyOpen, setStoryOpen] = useState(false);
-  const [storyIndex, setStoryIndex] = useState(0);
-  const storyCardRef = useRef<never>(null);
-  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
-  // Load state per image URI: sharing waits for this card's artwork (and
-  // its blurred background wash) instead of capturing a blank rectangle.
-  const [storyImageState, setStoryImageState] = useState<Record<string, "loaded" | "failed">>({});
-  const markStoryImage = (uri: string, status: "loaded" | "failed") =>
-    setStoryImageState((previous) => previous[uri] === status ? previous : { ...previous, [uri]: status });
 
   const summary = useMemo(() => {
     const selectedDays = Object.entries(days).filter(([key]) => {
@@ -111,6 +101,10 @@ export default function ListeningStatsScreen() {
         };
       })() : undefined,
       topAlbum: topAlbumEntry ? { name: topAlbumEntry[0], seconds: topAlbumEntry[1], artwork: topTracks.find((track) => track.album === topAlbumEntry[0] && track.artwork)?.artwork } : undefined,
+      topArtists: [...artistSeconds.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([name, artistTotal]) => ({
+        name, seconds: artistTotal,
+        artwork: topTracks.find((track) => track.artist === name && track.artistArtwork)?.artistArtwork || undefined
+      })),
       peakDay: (() => { const peak = selectedDays.filter(([, day]) => day.seconds > 0).sort((a, b) => b[1].seconds - a[1].seconds)[0];
         if (!peak) return undefined; const d = dateParts(peak[0]);
         return { label: `${d.day} ${MONTHS[d.month]}`, minutes: Math.max(1, Math.round(peak[1].seconds / 60)) }; })() };
@@ -155,50 +149,15 @@ export default function ListeningStatsScreen() {
     songs: summary.tracks.length, artists: summary.artists, albums: summary.albums,
     activeDays: summary.activeDayKeys.length, longestStreak: longestStreak(summary.activeDayKeys),
     topTrack: summary.tracks[0] ? { title: summary.tracks[0].title, artist: summary.tracks[0].artist, artwork: summary.tracks[0].artwork, seconds: summary.tracks[0].seconds, plays: summary.tracks[0].plays } : undefined,
-    topArtist: summary.topArtist ? { name: summary.topArtist.name, seconds: summary.topArtist.seconds, artwork: topArtistArtwork, fallbackArtwork: summary.topArtist.fallbackArtwork } : undefined, topAlbum: summary.topAlbum, topGenre: summary.genres[0]?.[0], peakDay: summary.peakDay
-  }), [summary, titlePeriod, topArtistArtwork]);
-  const storyCard = recapCards[Math.min(storyIndex, Math.max(0, recapCards.length - 1))];
-  // Foreground artwork, swapping to the fallback (song cover) if the
-  // artist photo itself fails to load.
-  const storyArtworkUri = storyCard?.artwork && storyImageState[storyCard.artwork] !== "failed"
-    ? storyCard.artwork
-    : storyCard?.fallbackArtwork && storyImageState[storyCard.fallbackArtwork] !== "failed"
-      ? storyCard.fallbackArtwork
-      : undefined;
-  const storyBackgroundUri = storyCard?.backgroundArtwork && storyImageState[storyCard.backgroundArtwork] !== "failed"
-    ? storyCard.backgroundArtwork
-    : undefined;
-  const storyRequiredUris = [...new Set([
-    storyCard?.backgroundArtwork,
-    storyCard?.artwork,
-    storyCard?.artwork && storyImageState[storyCard.artwork] === "failed" ? storyCard?.fallbackArtwork : undefined
-  ].filter((uri): uri is string => Boolean(uri)))];
-  const artistImagePending = artistImageQuery.isFetching && (storyCard?.id === "top-artist" || storyCard?.id === "share");
-  const storyImagesReady = !artistImagePending && storyRequiredUris.every((uri) => storyImageState[uri] !== undefined);
-  // Explicit 9:16 geometry: width-only + maxHeight distorted the capture
-  // on short screens.
-  const storyCardWidth = Math.max(220, Math.min(windowWidth - 32, windowHeight * 0.72 * 9 / 16, 400));
-  const storyCardHeight = storyCardWidth * 16 / 9;
-  const shareStoryImage = async () => {
-    if (!storyImagesReady) return;
-    try {
-      // Belt-and-braces: make sure the card's images are in the cache
-      // before capture, without hanging forever on a dead URL.
-      await Promise.race([
-        Promise.all(storyRequiredUris.map((uri) => Image.prefetch(uri).catch(() => false))),
-        new Promise((resolve) => setTimeout(resolve, 3000))
-      ]);
-      const uri = await captureRef(storyCardRef, { format: "png", quality: 1, result: "tmpfile", width: 1080, height: 1920 });
-      if (await Sharing.isAvailableAsync()) {
-        await Sharing.shareAsync(uri, { mimeType: "image/png", dialogTitle: "Share your LumaMusic Re'cap", UTI: "public.png" });
-        return;
-      }
-      await Share.share({ url: uri, title: "Your LumaMusic Re'cap" });
-    } catch {
-      // Honest fallback: image capture/share unavailable -> share the text recap.
-      await shareRecap();
-    }
-  };
+    topTracks: summary.tracks.slice(0, 5).map((track) => ({ title: track.title, artist: track.artist, artwork: track.artwork, seconds: track.seconds })),
+    topArtist: summary.topArtist ? { name: summary.topArtist.name, seconds: summary.topArtist.seconds, artwork: topArtistArtwork, fallbackArtwork: summary.topArtist.fallbackArtwork } : undefined,
+    // The resolved top-artist photo also heads the Top 5 artists list.
+    topArtists: summary.topArtists.map((artist) => artist.name === summary.topArtist?.name && topArtistArtwork ? { ...artist, artwork: topArtistArtwork } : artist),
+    topAlbum: summary.topAlbum,
+    // Genre share is of genre-tagged listening only, labelled as such on the card.
+    topGenre: summary.genres[0] ? { name: summary.genres[0][0], sharePercent: totalGenreSeconds ? (summary.genres[0][1] / totalGenreSeconds) * 100 : undefined } : undefined,
+    peakDay: summary.peakDay
+  }), [summary, titlePeriod, topArtistArtwork, totalGenreSeconds]);
 
   return (
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
@@ -213,7 +172,7 @@ export default function ListeningStatsScreen() {
         </View>
         <Text style={styles.title}>Stats</Text>
         <Text style={styles.subtitle}>{titlePeriod} Re’cap</Text>
-        {recapCards.length ? <Pressable onPress={() => { setStoryIndex(0); setStoryOpen(true); }} style={styles.recapButton} accessibilityRole="button" accessibilityLabel="Play your Re'cap story">
+        {recapCards.length ? <Pressable onPress={() => setStoryOpen(true)} style={styles.recapButton} accessibilityRole="button" accessibilityLabel="Play your Re'cap story">
           <Ionicons name="play-circle" size={22} color={colors.onAccent} />
           <Text style={styles.recapButtonText}>Play your Re'cap</Text>
           <Text style={styles.recapButtonSub}>{recapCards.length} cards · shareable</Text>
@@ -279,40 +238,14 @@ export default function ListeningStatsScreen() {
       </ScrollView>
 
 
-      <Modal visible={storyOpen && Boolean(storyCard)} animationType="fade" onRequestClose={() => setStoryOpen(false)}>
-        <View style={styles.storyRoot}>
-          <ViewShot ref={storyCardRef} options={{ format: "png", quality: 1 }} style={[styles.storyCard, { width: storyCardWidth, height: storyCardHeight }]}>
-            <LinearGradient colors={storyCard?.id === "minutes" ? ["#FF5A3C", "#FF4B33", "#E83A26"] : ["#FA2D48", "#7A1030", "#12060B"]} locations={[0, 0.55, 1]} style={StyleSheet.absoluteFill} />
-            {storyBackgroundUri ? <>
-              <Image source={{ uri: storyBackgroundUri }} style={StyleSheet.absoluteFill} resizeMode="cover" blurRadius={40}
-                onLoad={() => markStoryImage(storyBackgroundUri, "loaded")} onError={() => markStoryImage(storyBackgroundUri, "failed")} />
-              <LinearGradient colors={["rgba(0,0,0,0.30)", "rgba(0,0,0,0.68)"]} locations={[0, 1]} style={StyleSheet.absoluteFill} />
-            </> : null}
-            <View style={styles.storyBlobA} /><View style={styles.storyBlobB} />
-            {storyArtworkUri ? <Image source={{ uri: storyArtworkUri }} style={[styles.storyArtwork, (storyCard?.id === "top-artist" || storyCard?.id === "share") && styles.storyArtworkRound]}
-              onLoad={() => markStoryImage(storyArtworkUri, "loaded")} onError={() => markStoryImage(storyArtworkUri, "failed")} />
-              : <View style={styles.storyArtworkFallback}><Ionicons name="musical-notes" size={54} color="#FFFFFF" /></View>}
-            <View style={styles.storyChip}><Text style={styles.storyEyebrow}>{storyCard?.eyebrow}</Text></View>
-            <Text style={[styles.storyHeadline, storyCard?.id === "minutes" && styles.storyNumber]} numberOfLines={3} adjustsFontSizeToFit minimumFontScale={0.55}>{storyCard?.headline}</Text>
-            <Text style={styles.storySubline}>{storyCard?.subline}</Text>
-            <Text style={styles.storyBrand}>◉ LumaMusic</Text>
-          </ViewShot>
-          <View style={styles.storySegments}>
-            {recapCards.map((card, index) => <View key={card.id} style={[styles.storySegment, index <= storyIndex && styles.storySegmentActive]} />)}
-          </View>
-          <Pressable style={styles.storyTapLeft} onPress={() => setStoryIndex((i) => Math.max(0, i - 1))} accessibilityRole="button" accessibilityLabel="Previous card" />
-          <Pressable style={styles.storyTapRight} onPress={() => storyIndex >= recapCards.length - 1 ? setStoryOpen(false) : setStoryIndex(storyIndex + 1)} accessibilityRole="button" accessibilityLabel={storyIndex >= recapCards.length - 1 ? "Close Re'cap" : "Next card"} />
-          <View style={styles.storyActions}>
-            <Pressable onPress={() => void shareStoryImage()} disabled={!storyImagesReady} style={[styles.storyShare, !storyImagesReady && { opacity: 0.5 }]} accessibilityRole="button" accessibilityLabel="Share this Re'cap card as an image" accessibilityState={{ disabled: !storyImagesReady }}>
-              <Ionicons name="share-outline" size={19} color="#FFFFFF" /><Text style={styles.storyShareText}>{storyImagesReady ? "Share to Stories" : "Loading artwork…"}</Text>
-            </Pressable>
-            <Pressable onPress={() => setStoryOpen(false)} style={styles.storyClose} accessibilityRole="button" accessibilityLabel="Close Re'cap">
-              <Ionicons name="close" size={22} color="#FFFFFF" />
-            </Pressable>
-          </View>
-          <Text style={styles.storyHint}>Tap right for next · left to go back · shares as a 9:16 image</Text>
-        </View>
-      </Modal>
+      <RecapStory
+        visible={storyOpen && recapCards.length > 0}
+        cards={recapCards}
+        periodLabel={titlePeriod + " Re'cap"}
+        onClose={() => setStoryOpen(false)}
+        onShareFallback={shareRecap}
+        artistImagePending={artistImageQuery.isFetching}
+      />
       <Modal visible={sheetOpen} transparent animationType="slide" onRequestClose={() => setSheetOpen(false)}>
         <Pressable style={styles.scrim} onPress={() => setSheetOpen(false)} accessibilityRole="button" accessibilityLabel="Close period picker" />
         <View style={styles.sheet} accessibilityViewIsModal accessibilityLabel="Choose recap period">
@@ -399,29 +332,6 @@ function makeStyles(c: ThemePalette) { return StyleSheet.create({
   recapButton: { flexDirection: "row", alignItems: "center", gap: 9, backgroundColor: c.accent, borderRadius: 16, paddingHorizontal: 16, minHeight: 56, marginBottom: 24 },
   recapButtonText: { color: c.onAccent, fontSize: 17, fontWeight: "700" },
   recapButtonSub: { color: c.onAccent, fontSize: 13, opacity: 0.85, marginLeft: "auto" },
-  storyRoot: { flex: 1, backgroundColor: "#000000", alignItems: "center", justifyContent: "center", paddingHorizontal: 16 },
-  storyCard: { borderRadius: 28, overflow: "hidden", padding: 28, justifyContent: "flex-end" },
-  storyArtwork: { position: "absolute", top: 64, alignSelf: "center", width: 220, height: 220, borderRadius: 18 },
-  storyArtworkRound: { borderRadius: 110 },
-  storyArtworkFallback: { position: "absolute", top: 64, alignSelf: "center", width: 220, height: 220, borderRadius: 18, backgroundColor: "rgba(255,255,255,0.14)", alignItems: "center", justifyContent: "center" },
-  storyChip: { alignSelf: "flex-start", backgroundColor: "rgba(0,0,0,0.88)", paddingHorizontal: 10, paddingVertical: 5 },
-  storyEyebrow: { color: "#FFFFFF", fontSize: 15, fontWeight: "800" },
-  storyBlobA: { position: "absolute", top: -70, right: -60, width: 230, height: 230, borderRadius: 115, borderWidth: 26, borderColor: "rgba(0,0,0,0.85)" },
-  storyBlobB: { position: "absolute", bottom: 90, left: -90, width: 210, height: 210, borderRadius: 105, borderWidth: 22, borderColor: "rgba(57,255,120,0.75)" },
-  storyNumber: { fontSize: 84, lineHeight: 88, color: "#000000", letterSpacing: -3 },
-  storyHeadline: { color: "#FFFFFF", fontSize: 44, lineHeight: 48, fontWeight: "800", letterSpacing: -1, marginTop: 8 },
-  storySubline: { color: "rgba(255,255,255,0.88)", fontSize: 17, lineHeight: 22, marginTop: 10 },
-  storyBrand: { color: "rgba(255,255,255,0.75)", fontSize: 13, fontWeight: "700", marginTop: 28 },
-  storySegments: { flexDirection: "row", gap: 5, marginTop: 18, width: "100%", maxWidth: 400 },
-  storySegment: { flex: 1, height: 3, borderRadius: 2, backgroundColor: "rgba(255,255,255,0.28)" },
-  storySegmentActive: { backgroundColor: "#FFFFFF" },
-  storyTapLeft: { position: "absolute", left: 0, top: 0, bottom: 120, width: "32%" },
-  storyTapRight: { position: "absolute", right: 0, top: 0, bottom: 120, width: "68%" },
-  storyActions: { flexDirection: "row", alignItems: "center", gap: 12, marginTop: 18, zIndex: 2 },
-  storyShare: { flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: c.accent, borderRadius: 999, paddingHorizontal: 20, minHeight: 48 },
-  storyShareText: { color: "#FFFFFF", fontSize: 16, fontWeight: "700" },
-  storyClose: { width: 48, height: 48, borderRadius: 24, backgroundColor: "rgba(255,255,255,0.16)", alignItems: "center", justifyContent: "center" },
-  storyHint: { color: "rgba(255,255,255,0.65)", fontSize: 12, marginTop: 12 },
   footnote: { color: c.muted, fontSize: 13, lineHeight: 18, textAlign: "center", marginTop: 20 },
   scrim: { flex: 1, backgroundColor: "rgba(0,0,0,0.68)" },
   sheet: { backgroundColor: c.surfaceElevated, borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingHorizontal: 20, paddingTop: 10, paddingBottom: 30 },
