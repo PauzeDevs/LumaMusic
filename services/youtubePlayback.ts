@@ -416,12 +416,17 @@ export async function resolveYouTubeMusicAudio(track: MusicTrack, forceRefresh =
   const dataSaverEnabled = preferences.dataSaverEnabled;
   // Lossless is a Muzo FLAC attempt first; the YouTube route underneath is
   // always the Very High lossy stream, labelled as such on fallback.
-  const wantsLossless = preferences.audioQuality === "lossless" && preferences.muzoEnabled && !dataSaverEnabled;
+  // Selecting Lossless quality is the opt-in; do not also require the
+  // Modules toggle, or a key entered + quality set silently never tries Muzo.
+  const wantsLossless = preferences.audioQuality === "lossless" && !dataSaverEnabled;
   const quality = preferences.audioQuality === "lossless" ? "very_high" : preferences.audioQuality;
   const cacheKey = `${videoId}:${dataSaverEnabled ? "data-saver" : wantsLossless ? "lossless" : quality}`;
   if (wantsLossless && !forceRefresh) {
     const cachedLossless = getCachedStream(cacheKey);
-    if (cachedLossless) return cachedLossless;
+    // Only a real FLAC entry may satisfy a lossless request. A lossy
+    // fallback cached under this key (older builds) must not poison it.
+    if (cachedLossless?.isLossless) return cachedLossless;
+    if (cachedLossless) streamCache.delete(cacheKey);
   }
   let fallbackNote: string | undefined;
   if (wantsLossless) {
@@ -456,7 +461,7 @@ export async function resolveYouTubeMusicAudio(track: MusicTrack, forceRefresh =
     streamCache.delete(cacheKey);
   } else {
     const cached = getCachedStream(cacheKey);
-    if (cached) return cached;
+    if (cached && (!wantsLossless || cached.isLossless)) return cached;
     const pending = inFlightResolutions.get(cacheKey);
     if (pending) return pending;
   }
@@ -467,7 +472,10 @@ export async function resolveYouTubeMusicAudio(track: MusicTrack, forceRefresh =
     .then((resolved) => {
       const stream = fallbackNote ? { ...resolved, fallbackNote } : resolved;
       if (resolutionVersions.get(cacheKey) === version) {
-        cacheStream(cacheKey, stream);
+        // Never cache a lossy fallback under the lossless key: one Muzo
+        // miss (quota/key/catalog) would block FLAC for hours even after
+        // the cause is fixed. Cache it as the Very High stream it is.
+        cacheStream(wantsLossless ? `${videoId}:very_high` : cacheKey, stream);
         resolutionVersions.delete(cacheKey);
       }
       return stream;

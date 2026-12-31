@@ -820,6 +820,7 @@ export default function NowPlayingScreen() {
             <View style={styles.stylePickerHandle} />
             <Text style={styles.stylePickerTitle} numberOfLines={1}>{track.title}</Text>
             <Text style={styles.stylePickerSubtitle}>{track.artist}{streamQuality && streamQuality.label !== "Unknown" ? " · " + streamQuality.label + (streamQuality.bitrateKbps ? " " + streamQuality.bitrateKbps + " kbps" : "") : ""}</Text>
+            {streamQuality?.note ? <Text style={styles.stylePickerSubtitle}>{streamQuality.note}</Text> : null}
             {([
               { icon: "shuffle", label: "Shuffle", value: isShuffled ? "On" : "Off", active: isShuffled, action: () => toggleShuffle() },
               { icon: "repeat", label: "Repeat", value: repeatMode === "off" ? "Off" : repeatMode === "one" ? "One" : "All", active: repeatMode !== "off", action: () => cycleRepeat() },
