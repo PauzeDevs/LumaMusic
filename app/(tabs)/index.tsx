@@ -6,6 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useTheme } from "../../theme/useTheme";
 import { ScreenHeader } from "../../components/ScreenHeader";
+import { LumaWordmark } from "../../components/LumaWordmark";
 import { useSiriRefresh, SiriRefreshOverlay } from "../../components/SiriRefresh";
 import { pushOnce } from "../../components/navigation";
 import { useAudioEngine } from "../../providers/AudioPlayerProvider";
@@ -166,7 +167,7 @@ export default function ListenScreen() {
                       {[0, 1, 2, 3, 4, 5].map((n) => <View key={n} style={[styles.editorialDiamond, { backgroundColor: item.palette[1] }]} />)}
                     </View>
                   )}
-                  <View style={styles.editorialLogoPill}><Image source={require("../../assets/lumamusic-wordmark.png")} style={styles.editorialLogo} accessibilityLabel="LumaMusic" /></View>
+                  <View style={styles.editorialLogoPill}><LumaWordmark height={15} /></View>
                   <Text style={styles.editorialCoverTitle} numberOfLines={2}>{item.cover}</Text>
                 </View>
                 <Text numberOfLines={1} style={styles.cardTitle}>{item.title}</Text>

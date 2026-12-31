@@ -1,5 +1,6 @@
 import { Ionicons } from "@react-native-vector-icons/ionicons/static";
 import { goBackOr } from "../components/navigation";
+import { LumaWordmark } from "../components/LumaWordmark";
 import { router } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Alert, Animated, Easing, Image, ImageBackground, Linking, Modal, Pressable, ScrollView, Share, StyleSheet, Text, View } from "react-native";
@@ -186,7 +187,7 @@ export default function LyricsScreen() {
 
   return (
     <PageEntrance>
-    <ImageBackground source={track?.artwork ? { uri: track.artwork } : require("../assets/lumamusic-wordmark.png")} style={styles.backdrop} imageStyle={styles.backdropImage} blurRadius={34}>
+    <ImageBackground source={track?.artwork ? { uri: track.artwork } : require("../assets/lumamusic-icon.png")} style={styles.backdrop} imageStyle={styles.backdropImage} blurRadius={34}>
       <View pointerEvents="none" style={styles.backdropScrim} />
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
       <View style={styles.topBar}>
@@ -268,7 +269,7 @@ export default function LyricsScreen() {
                 </View>
               </View>
             </View>
-            <View style={styles.lyricCardLogoPill}><Image source={require("../assets/lumamusic-wordmark.png")} style={styles.lyricCardLogo} accessibilityLabel="LumaMusic logo" /></View>
+            <View style={styles.lyricCardLogoPill}><LumaWordmark height={21} /></View>
           </ViewShot>
           <View style={styles.shareActions}>
             <Pressable onPress={() => void shareLyricImage()} style={styles.shareLyricsButton} accessibilityRole="button" accessibilityLabel="Share lyric card image"><Ionicons name="share-outline" size={17} color="#FFFFFF" /><Text style={styles.shareLyricsText}>Share image</Text></Pressable>
