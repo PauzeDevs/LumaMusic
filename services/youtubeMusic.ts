@@ -2,7 +2,7 @@ import { Linking } from "react-native";
 import type { MusicArtist, MusicPlaylist, MusicTrack } from "../types/music";
 import { readBoundedText } from "./boundedResponse";
 import { rankTracksForQuery } from "./searchRanking";
-import { collectSearchPages } from "./searchPagination";
+import { appendPageWithBoundaryDedupe, collectSearchPages } from "./searchPagination";
 import {
   artistHandle,
   continuationTokens,
@@ -123,7 +123,7 @@ async function browseTracksWithContinuation(
   limit: number,
   releaseMetadata?: { artist?: string; artwork?: string }
 ): Promise<MusicTrack[]> {
-  const collected: MusicTrack[] = [];
+  let collected: MusicTrack[] = [];
   const seenTokens = new Set<string>();
   let payload = initialPayload;
   for (let page = 0; page < 12; page += 1) {
@@ -133,23 +133,33 @@ async function browseTracksWithContinuation(
     if (!section) break;
     const pageTracks = shelfRows(section)
       .map(mapTrack)
-      .filter((item): item is MusicTrack => Boolean(item));
-    collected.push(...pageTracks.map((track) => ({
-      ...track,
-      // Keep ALL credited artists: release metadata may name only the
-      // profile artist the album was opened from.
-      artist: track.artist && track.artist !== "Unknown Artist" && (!releaseMetadata?.artist || track.artist.length >= releaseMetadata.artist.length)
-        ? track.artist
-        : releaseMetadata?.artist || track.artist,
-      artwork: releaseMetadata?.artwork || track.artwork
-    })));
+      .filter((item): item is MusicTrack => Boolean(item))
+      .map((track) => ({
+        ...track,
+        // Keep ALL credited artists: release metadata may name only the
+        // profile artist the album was opened from.
+        artist: track.artist && track.artist !== "Unknown Artist" && (!releaseMetadata?.artist || track.artist.length >= releaseMetadata.artist.length)
+          ? track.artist
+          : releaseMetadata?.artist || track.artist,
+        artwork: releaseMetadata?.artwork || track.artwork
+      }));
+    // Only page-boundary overlap is deduped: a playlist that intentionally
+    // lists a song twice keeps both copies (global uniqueById dropped
+    // them, and could also stop pagination early by undercounting).
+    collected = appendPageWithBoundaryDedupe(collected, pageTracks);
     if (collected.length >= limit) break;
     const token = continuationTokens(section).find((candidate) => !seenTokens.has(candidate));
     if (!token) break;
     seenTokens.add(token);
-    payload = await innerTubePost(BROWSE_URL, { continuation: token });
+    try {
+      payload = await innerTubePost(BROWSE_URL, { continuation: token });
+    } catch {
+      // A later page failing (e.g. 429) must not discard the tracks
+      // already gathered; return the partial tracklist.
+      break;
+    }
   }
-  return uniqueById(collected).slice(0, limit);
+  return collected.slice(0, limit);
 }
 
 function uniqueById<T extends { id: string }>(items: T[]): T[] {
@@ -509,7 +519,12 @@ export async function getYouTubeMusicArtistReleases(artistId: string, limit = 30
     const token = continuationTokens(payload).find((candidate) => !seenTokens.has(candidate));
     if (!token) break;
     seenTokens.add(token);
-    payload = await innerTubePost(BROWSE_URL, { continuation: token });
+    try {
+      payload = await innerTubePost(BROWSE_URL, { continuation: token });
+    } catch {
+      // Keep the releases already gathered instead of failing the page.
+      break;
+    }
   }
 
   return uniqueById(collected).slice(0, safe);

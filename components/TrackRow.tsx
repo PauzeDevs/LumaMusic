@@ -9,6 +9,7 @@ import { usePreferencesStore } from "../store/preferences";
 import { Artwork } from "./Artwork";
 import { usePlayerStore } from "../store/player";
 import { useLibraryStore } from "../store/library";
+import { LIMITS } from "../store/validation";
 import { useAudioEngine } from "../providers/AudioPlayerProvider";
 
 type Props = { track: MusicTrack; index?: number; showIndex?: boolean; queue?: MusicTrack[]; playlistId?: string };
@@ -40,7 +41,10 @@ export const TrackRow = memo(function TrackRow({ track, index, showIndex = false
   };
 
   const handlePlay = () => {
-    playTrack(track, queue ?? [track]).catch((error: unknown) => {
+    // Pass the row's position so a long queue (liked/playlists past the
+    // 500-track queue cap) windows around this track instead of playing
+    // it ahead of track #1 with the wrong Next context.
+    playTrack(track, queue ?? [track], queue ? index : 0).catch((error: unknown) => {
       Alert.alert("Couldn't open this track", error instanceof Error ? error.message : "Please try again.");
     });
   };
@@ -49,7 +53,7 @@ export const TrackRow = memo(function TrackRow({ track, index, showIndex = false
     if (playlistId) {
       Alert.alert("Remove from playlist?", "This only removes the track from this local playlist.", [
         { text: "Cancel", style: "cancel" },
-        { text: "Remove", style: "destructive", onPress: () => removeTrackFromPlaylist(playlistId, track.id) }
+        { text: "Remove", style: "destructive", onPress: () => removeTrackFromPlaylist(playlistId, track.id, index) }
       ]);
       return;
     }
@@ -85,7 +89,11 @@ export const TrackRow = memo(function TrackRow({ track, index, showIndex = false
         <Pressable hitSlop={10} style={styles.more} onPress={handleCollectionAction} accessibilityRole="button" accessibilityLabel={playlistId ? `Remove ${track.title} from playlist` : `Add ${track.title} to playlist`}>
           <Ionicons name={playlistId ? "remove-circle-outline" : "add-circle-outline"} size={20} color={colors.muted} />
         </Pressable>
-        <Pressable hitSlop={10} style={styles.more} onPress={() => toggleLike(track)} accessibilityRole="button" accessibilityLabel={isLiked ? `Unlike ${track.title}` : `Like ${track.title}`} accessibilityState={{ selected: isLiked }}>
+        <Pressable hitSlop={10} style={styles.more} onPress={() => {
+          if (toggleLike(track) === "full") {
+            Alert.alert("Liked Songs is full", `You have ${LIMITS.likedTracks.toLocaleString()} liked songs, the most LumaMusic stores. Unlike a song to make room — nothing was removed.`);
+          }
+        }} accessibilityRole="button" accessibilityLabel={isLiked ? `Unlike ${track.title}` : `Like ${track.title}`} accessibilityState={{ selected: isLiked }}>
           <Ionicons name={isLiked ? "heart" : "heart-outline"} size={19} color={isLiked ? colors.accent : colors.muted} />
         </Pressable>
         <Modal visible={pickerPlaylists !== null} transparent animationType="fade" onRequestClose={closePicker}>
@@ -97,23 +105,28 @@ export const TrackRow = memo(function TrackRow({ track, index, showIndex = false
               <ScrollView style={styles.playlistOptions} keyboardShouldPersistTaps="handled">
                 {(pickerPlaylists ?? []).map((playlist) => {
                   const alreadyAdded = playlist.tracks.some((item) => item.id === track.id);
+                  const playlistFull = !alreadyAdded && playlist.tracks.length >= LIMITS.tracksPerPlaylist;
                   return (
                     <Pressable
                       key={playlist.id}
-                      style={[styles.playlistOption, alreadyAdded && styles.playlistOptionAdded]}
-                      disabled={alreadyAdded}
+                      style={[styles.playlistOption, (alreadyAdded || playlistFull) && styles.playlistOptionAdded]}
+                      disabled={alreadyAdded || playlistFull}
                       accessibilityRole="button"
-                      accessibilityLabel={alreadyAdded ? `${playlist.name}, already contains this track` : `Add to ${playlist.name}`}
-                      accessibilityState={{ disabled: alreadyAdded, selected: alreadyAdded }}
+                      accessibilityLabel={alreadyAdded ? `${playlist.name}, already contains this track` : playlistFull ? `${playlist.name}, full` : `Add to ${playlist.name}`}
+                      accessibilityState={{ disabled: alreadyAdded || playlistFull, selected: alreadyAdded }}
                       onPress={() => {
-                        addTrackToPlaylist(playlist.id, track);
+                        const result = addTrackToPlaylist(playlist.id, track);
+                        if (result === "full") {
+                          Alert.alert("Playlist is full", `"${playlist.name}" already has ${LIMITS.tracksPerPlaylist.toLocaleString()} tracks, the most a playlist holds. The song was not added.`);
+                          return;
+                        }
                         closePicker();
                       }}
                     >
                       <Ionicons name="albums-outline" size={18} color={colors.accent} />
                       <View style={styles.playlistCopy}>
                         <Text numberOfLines={1} style={styles.playlistName}>{playlist.name}</Text>
-                        <Text style={styles.playlistCount}>{alreadyAdded ? "Already in this playlist" : `${playlist.tracks.length} tracks`}</Text>
+                        <Text style={styles.playlistCount}>{alreadyAdded ? "Already in this playlist" : playlistFull ? `Full · ${playlist.tracks.length.toLocaleString()} tracks` : `${playlist.tracks.length} tracks`}</Text>
                       </View>
                       <Ionicons name={alreadyAdded ? "checkmark" : "add"} size={18} color={alreadyAdded ? colors.accent : colors.muted} />
                     </Pressable>

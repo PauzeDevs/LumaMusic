@@ -12,6 +12,28 @@ export function sanitizeSleepTimerMinutes(minutes: number | null): number | null
 }
 
 const safeSeconds = (value: number) => (Number.isFinite(value) && value > 0 ? value : 0);
+
+/** Largest context sanitised before windowing (liked cap is 2,000). */
+const MAX_QUEUE_CONTEXT = 5_000;
+/** History kept ahead of the selected track when windowing a long queue. */
+const QUEUE_HISTORY_WINDOW = 100;
+
+/**
+ * Window a long queue to the queue cap around the selected track, keeping
+ * some history for Previous and the rest ahead for Next. Short queues pass
+ * through untouched.
+ */
+export function windowQueue<T>(queue: T[], selectedIndex: number): { queue: T[]; index: number } {
+  if (queue.length <= LIMITS.queueTracks) return { queue, index: selectedIndex };
+  const start = Math.max(
+    0,
+    Math.min(selectedIndex - QUEUE_HISTORY_WINDOW, queue.length - LIMITS.queueTracks)
+  );
+  return {
+    queue: queue.slice(start, start + LIMITS.queueTracks),
+    index: selectedIndex - start
+  };
+}
 import type { MusicTrack } from "../types/music";
 import type { DecodedAudioFormat } from "../services/audioEngine/types";
 
@@ -79,14 +101,23 @@ export const usePlayerStore = create<PlayerState>((set) => ({
     const cleanTrack = sanitizeTrack(track);
     if (!cleanTrack) return;
     track = cleanTrack;
-    const cleanedQueue = sanitizeTrackList(queue, LIMITS.queueTracks);
-    const nextQueue = cleanedQueue.length > 0 ? cleanedQueue : [track];
-    const matchingIndex = nextQueue.findIndex((item) => item.id === track.id);
-    if (matchingIndex < 0) nextQueue.unshift(track);
-    const resolvedIndex = queueIndex !== undefined && Number.isInteger(queueIndex) &&
-      queueIndex >= 0 && queueIndex < nextQueue.length && nextQueue[queueIndex]?.id === track.id
+    // Sanitise the FULL context first (liked lists run to 2,000 and
+    // playlists to 1,000, both past the 500-track queue cap), keeping
+    // intentional repeats, then window the queue around the selected
+    // track. Truncating to the first 500 first made every track past
+    // #500 unreachable in context: tapping #700 unshifted it ahead of
+    // #1 and Next played the wrong song.
+    const fullQueue = sanitizeTrackList(queue, MAX_QUEUE_CONTEXT, { allowDuplicates: true });
+    if (fullQueue.length === 0) fullQueue.push(track);
+    let selectedIndex = queueIndex !== undefined && Number.isInteger(queueIndex) &&
+      queueIndex >= 0 && queueIndex < fullQueue.length && fullQueue[queueIndex]?.id === track.id
       ? queueIndex
-      : Math.max(0, nextQueue.findIndex((item) => item.id === track.id));
+      : fullQueue.findIndex((item) => item.id === track.id);
+    if (selectedIndex < 0) {
+      fullQueue.unshift(track);
+      selectedIndex = 0;
+    }
+    const { queue: nextQueue, index: resolvedIndex } = windowQueue(fullQueue, selectedIndex);
     return set({
       currentTrack: track,
       currentQueueIndex: resolvedIndex,

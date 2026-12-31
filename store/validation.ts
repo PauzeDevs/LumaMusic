@@ -28,7 +28,8 @@ export const LIMITS = {
   installedModules: 100,
   statsDays: 365,
   statsTracksPerDay: 500,
-  queueTracks: 500
+  queueTracks: 500,
+  favouriteArtists: 200
 } as const;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -105,18 +106,51 @@ export function sanitizeTrack(value: unknown): MusicTrack | null {
   return track;
 }
 
-export function sanitizeTrackList(value: unknown, limit: number): MusicTrack[] {
+export function sanitizeTrackList(
+  value: unknown,
+  limit: number,
+  options?: { allowDuplicates?: boolean }
+): MusicTrack[] {
   if (!Array.isArray(value)) return [];
   const seen = new Set<string>();
   const tracks: MusicTrack[] = [];
   for (const entry of value) {
     if (tracks.length >= limit) break;
     const track = sanitizeTrack(entry);
-    if (!track || seen.has(track.id)) continue;
-    seen.add(track.id);
+    if (!track) continue;
+    // Playlists and queues may intentionally contain the same track more
+    // than once; liked/local/recent lists are sets and stay deduped.
+    if (!options?.allowDuplicates) {
+      if (seen.has(track.id)) continue;
+      seen.add(track.id);
+    }
     tracks.push(track);
   }
   return tracks;
+}
+
+export type SanitizedFavouriteArtist = { id: string; name: string; artwork: string };
+
+export function sanitizeFavouriteArtists(value: unknown): SanitizedFavouriteArtist[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const artists: SanitizedFavouriteArtist[] = [];
+  for (const entry of value) {
+    if (artists.length >= LIMITS.favouriteArtists) break;
+    // Legacy builds stored bare artist-id strings; accept them so the
+    // one-time migration can merge them instead of dropping favourites.
+    const record = typeof entry === "string" ? { id: entry } : entry;
+    if (!isRecord(record)) continue;
+    const id = boundedString(record.id, 300).trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    artists.push({
+      id,
+      name: boundedString(record.name, 300).trim(),
+      artwork: safeArtwork(record.artwork)
+    });
+  }
+  return artists;
 }
 
 export type SanitizedPlaylist = {
@@ -142,7 +176,7 @@ export function sanitizePlaylists(value: unknown): SanitizedPlaylist[] {
     const playlist: SanitizedPlaylist = {
       id,
       name,
-      tracks: sanitizeTrackList(entry.tracks, LIMITS.tracksPerPlaylist),
+      tracks: sanitizeTrackList(entry.tracks, LIMITS.tracksPerPlaylist, { allowDuplicates: true }),
       createdAt: clampedNumber(entry.createdAt, 0, Date.now() + 86_400_000, 0)
     };
     const description = boundedString(entry.description, 100);
@@ -162,7 +196,8 @@ export function sanitizeLibrary(value: unknown) {
     localTracks: sanitizeTrackList(state.localTracks, LIMITS.localTracks).filter(
       (track) => track.source === "local"
     ),
-    playlists: sanitizePlaylists(state.playlists)
+    playlists: sanitizePlaylists(state.playlists),
+    favouriteArtists: sanitizeFavouriteArtists(state.favouriteArtists)
   };
 }
 

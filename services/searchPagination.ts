@@ -3,19 +3,34 @@ export type SearchPage<T> = {
   continuationTokens: string[];
 };
 
+export type CollectedSearchPages<T> = {
+  items: T[];
+  /**
+   * True when a later page failed and `items` holds only what was gathered
+   * before the failure. Callers can show the partial results (and say so)
+   * instead of discarding good results for a full-screen error.
+   */
+  partial: boolean;
+};
+
 /**
  * Collect items across InnerTube continuation pages until `limit` unique
  * items are gathered or pages run out. Limits are sanitised: a NaN limit
  * or page cap must not silently return nothing or loop forever.
+ *
+ * A failure fetching a later page returns what was already collected with
+ * `partial: true` — page 1's good results are never thrown away because
+ * page 2 rate-limited. (The first page is supplied by the caller, so its
+ * failure still surfaces there.)
  */
-export async function collectSearchPages<T extends { id: string }>(
+export async function collectSearchPagesDetailed<T extends { id: string }>(
   initialPage: SearchPage<T>,
   limit: number,
   fetchPage: (continuation: string) => Promise<SearchPage<T>>,
   maxPages = 6
-): Promise<T[]> {
+): Promise<CollectedSearchPages<T>> {
   const safeLimit = Number.isFinite(limit) ? Math.max(0, Math.min(1000, Math.floor(limit))) : 0;
-  if (safeLimit === 0) return [];
+  if (safeLimit === 0) return { items: [], partial: false };
   const pageLimit = Number.isFinite(maxPages)
     ? Math.max(1, Math.min(12, Math.floor(maxPages)))
     : 6;
@@ -30,7 +45,7 @@ export async function collectSearchPages<T extends { id: string }>(
       if (!item?.id || seenIds.has(item.id)) continue;
       seenIds.add(item.id);
       collected.push(item);
-      if (collected.length >= safeLimit) return collected;
+      if (collected.length >= safeLimit) return { items: collected, partial: false };
     }
     if (pagesProcessed + 1 >= pageLimit) break;
     const tokens = Array.isArray(page.continuationTokens) ? page.continuationTokens : [];
@@ -43,8 +58,54 @@ export async function collectSearchPages<T extends { id: string }>(
     );
     if (!token) break;
     seenTokens.add(token);
-    page = await fetchPage(token);
+    try {
+      page = await fetchPage(token);
+    } catch {
+      return { items: collected, partial: true };
+    }
   }
 
-  return collected;
+  return { items: collected, partial: false };
+}
+
+export async function collectSearchPages<T extends { id: string }>(
+  initialPage: SearchPage<T>,
+  limit: number,
+  fetchPage: (continuation: string) => Promise<SearchPage<T>>,
+  maxPages = 6
+): Promise<T[]> {
+  const { items } = await collectSearchPagesDetailed(initialPage, limit, fetchPage, maxPages);
+  return items;
+}
+
+/**
+ * Append a playlist/album page, dropping only page-boundary overlap.
+ *
+ * Continuation pages sometimes repeat the tail of the previous page at
+ * their head; that repeated run is overlap, not content. Intentional
+ * repeats elsewhere — the same song twice in one page, or again later in
+ * the playlist — are preserved. The overlap is the longest run where the
+ * collected tail equals the new page's head.
+ */
+export function appendPageWithBoundaryDedupe<T extends { id: string }>(
+  collected: T[],
+  pageItems: T[]
+): T[] {
+  if (collected.length === 0 || pageItems.length === 0) return [...collected, ...pageItems];
+  const maxOverlap = Math.min(collected.length, pageItems.length);
+  let overlap = 0;
+  for (let size = maxOverlap; size > 0; size -= 1) {
+    let matches = true;
+    for (let offset = 0; offset < size; offset += 1) {
+      if (collected[collected.length - size + offset].id !== pageItems[offset].id) {
+        matches = false;
+        break;
+      }
+    }
+    if (matches) {
+      overlap = size;
+      break;
+    }
+  }
+  return [...collected, ...pageItems.slice(overlap)];
 }

@@ -202,5 +202,8 @@ export const PERSISTED_STORE_KEYS = [
   "lumamusic-listening-stats-v1",
   "lumamusic-notification-preferences",
   "lumamusic-expo-push-token",
-  "lumamusic-push-registration-status"
+  "lumamusic-push-registration-status",
+  // Legacy favourite-artists key (pre-library-store builds): clear-data
+  // must remove it too, or favourites resurrect on the next launch.
+  "luma:favouriteArtists:v1"
 ] as const;

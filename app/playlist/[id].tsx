@@ -90,8 +90,14 @@ export default function PlaylistScreen() {
   ));
   const saveToLibrary = () => {
     if (localPlaylist || remoteTracks.length === 0 || savedCopy) return;
-    createPlaylistWithTracks(remoteTitle, remoteTracks, remoteArtwork || undefined);
-    Alert.alert("Saved to Library", `"${remoteTitle}" is now in your playlists.`);
+    const created = createPlaylistWithTracks(remoteTitle, remoteTracks, remoteArtwork || undefined);
+    if (!created) {
+      Alert.alert("Library is full", "You already have 200 playlists, the most LumaMusic stores. Delete a playlist to save this one — nothing was saved.");
+      return;
+    }
+    Alert.alert("Saved to Library", created.droppedCount > 0
+      ? `"${remoteTitle}" is now in your playlists with its first ${created.trackCount.toLocaleString()} tracks; ${created.droppedCount.toLocaleString()} tracks past the 1,000-track playlist limit were not saved.`
+      : `"${remoteTitle}" is now in your playlists.`);
   };
 
 
@@ -267,7 +273,7 @@ export default function PlaylistScreen() {
     <PageEntrance><SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
       <FlatList<MusicTrack>
         data={visibleTracks}
-        keyExtractor={(track) => track.id}
+        keyExtractor={(track, index) => track.id + "-" + index}
         renderItem={({ item }) => (
           <View style={styles.inner}>
             <TrackRow track={item} index={tracks.indexOf(item)} showIndex queue={tracks} playlistId={localPlaylist?.id} />

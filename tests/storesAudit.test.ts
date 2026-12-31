@@ -106,7 +106,7 @@ test("notification preferences never re-opt-in from corrupt data", () => {
   );
 });
 
-test("library sanitization drops junk, dedupes and caps", () => {
+test("library sanitization drops junk, dedupes sets and caps", () => {
   const many = Array.from({ length: LIMITS.likedTracks + 50 }, (_, i) => track({ id: "t" + i }));
   const clean = sanitizeLibrary({
     likedTracks: [track(), track(), { id: "" }, null, "x", ...many],
@@ -128,7 +128,8 @@ test("library sanitization drops junk, dedupes and caps", () => {
   assert.equal(clean.localTracks[0].localUri, "music/a.mp3");
   assert.equal(clean.playlists.length, 1);
   assert.equal(clean.playlists[0].name, "Mix");
-  assert.equal(clean.playlists[0].tracks.length, 1);
+  // Playlist tracks may intentionally repeat; sanitization keeps both copies.
+  assert.equal(clean.playlists[0].tracks.length, 2);
   assert.equal(clean.playlists[0].coverUri, "playlist-covers/c.jpg");
 });
 
