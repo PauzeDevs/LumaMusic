@@ -77,3 +77,18 @@ test("hasPendingCrashLog only prompts for a non-empty log", () => {
   assert.equal(hasPendingCrashLog("  \n"), false);
   assert.equal(hasPendingCrashLog("[2026-12-31] js-fatal: Error: boom\n"), true);
 });
+
+test("crash entries redact signed URLs, keys and local paths", async () => {
+  const { redactCrashText } = await import("../services/crashLog");
+  const signed = "https://rr1---sn-x.googlevideo.com/videoplayback?expire=1&sig=SECRET&key=abc";
+  const entry = formatCrashEntry(
+    "native",
+    new Error(`ExoPlayer failed ${signed} Authorization: Bearer muzo_live_${"a".repeat(48)} at /data/user/0/dev.pauze/files/music/song.flac`),
+    { timestamp: new Date("2026-12-31T05:30:00.000Z") }
+  );
+  assert.ok(!entry.includes("SECRET"), "signature gone");
+  assert.ok(!entry.includes("muzo_live_"), "key gone");
+  assert.ok(!entry.includes("/data/user"), "path gone");
+  assert.match(entry, /googlevideo\.com\/\[redacted-url\]/);
+  assert.equal(redactCrashText("plain decoder error"), "plain decoder error");
+});

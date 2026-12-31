@@ -9,7 +9,7 @@ import { boundedExpiry, safeBitrate, safeDuration, validateStreamUrl } from "./y
 import { getMuzoApiKey } from "./muzoKeyStore";
 import { searchYouTubeMusicTracks } from "./youtubeMusic";
 import { classifyStreamFailure, friendlyStreamError } from "./streamError";
-import { invalidateMuzoCache, MuzoError, resolveMuzoLossless } from "./muzoLossless";
+import { invalidateMuzoCache, muzoAuthorizationHeaders, MuzoError, resolveMuzoLossless } from "./muzoLossless";
 import {
   isStreamSourceFailed,
   isVerifiedAlternateCandidate,
@@ -50,6 +50,13 @@ const streamCache = new Map<string, ResolvedYouTubeAudio>();
 const MAX_STREAM_CACHE_ENTRIES = 24;
 // Coalesce playlist prefetch and foreground playback requests for the same video.
 const inFlightResolutions = new Map<string, Promise<ResolvedYouTubeAudio>>();
+
+/** Drop every cached signed stream URL (clear-local-data). */
+export function clearStreamCache(): void {
+  streamCache.clear();
+  inFlightResolutions.clear();
+  resolutionVersions.clear();
+}
 const resolutionVersions = new Map<string, number>();
 
 // --- Extraction latency budget (code constants, not device measurements) ---
@@ -622,7 +629,8 @@ export async function resolveYouTubeMusicAudio(
       isLossless: true,
       bitDepth: muzo.bitDepth,
       sampleRateHz: muzo.sampleRateHz,
-      headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : undefined
+      // Key only ever travels to an allowlisted Muzo host.
+      headers: muzoAuthorizationHeaders(muzo.url, apiKey)
     };
     cacheStream(cacheKey, stream);
     logResolveTiming("lossless", startedAt);

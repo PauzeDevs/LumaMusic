@@ -284,6 +284,26 @@ class LumaMediaLibraryService : MediaLibraryService() {
       }
     }
 
+    /**
+     * Clear-local-data: drop the in-memory catalog AND its persisted copy
+     * synchronously (commit, not apply), so Android Auto cannot resurrect
+     * liked/recent/local tracks after the user cleared their data — even
+     * if the process dies before the next debounced catalog sync.
+     */
+    fun clearCatalog(context: Context? = null) {
+      catalog = emptyMap()
+      val storageContext = context?.applicationContext ?: appContext
+      storageContext?.getSharedPreferences(CATALOG_PREFERENCES, Context.MODE_PRIVATE)
+        ?.edit()?.remove(CATALOG_KEY)?.commit()
+      activeSession?.let { session ->
+        session.notifyChildrenChanged(ROOT_ID, 4, null)
+        session.notifyChildrenChanged(LIKED_ID, 0, null)
+        session.notifyChildrenChanged(RECENT_ID, 0, null)
+        session.notifyChildrenChanged(LOCAL_ID, 0, null)
+        session.notifyChildrenChanged(PLAYLISTS_ID, 0, null)
+      }
+    }
+
     private fun restoreCatalog(context: Context) {
       val serialized = context.getSharedPreferences(CATALOG_PREFERENCES, Context.MODE_PRIVATE)
         .getString(CATALOG_KEY, null) ?: return

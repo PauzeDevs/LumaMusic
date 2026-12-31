@@ -292,3 +292,9 @@ test("instant skips do not count as plays; sustained listening does, once", () =
   assert.ok(days.reduce((sum, day) => sum + day.seconds, 0) >= 55);
   store.clearStats();
 });
+
+test("clear-local-data key list includes favourite artists", async () => {
+  const { FAVOURITE_ARTISTS_KEY, PERSISTED_STORE_KEYS } = await import("../store/persistedStorage");
+  assert.equal(FAVOURITE_ARTISTS_KEY, "luma:favouriteArtists:v1");
+  assert.ok((PERSISTED_STORE_KEYS as readonly string[]).includes(FAVOURITE_ARTISTS_KEY));
+});

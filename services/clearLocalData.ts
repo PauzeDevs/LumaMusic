@@ -12,6 +12,17 @@ import {
 import { usePreferencesStore } from "../store/preferences";
 import { unregisterPushNotifications } from "./notifications";
 import { deleteMuzoApiKey } from "./muzoKeyStore";
+import { clearCrashLog } from "./crashLog";
+import { clearLyricsCache } from "./lyrics";
+import { clearLyricsTranslationCache } from "./lyricsTranslation";
+import { clearMuzoCache } from "./muzoLossless";
+import { clearFailedStreamSources } from "./streamRecovery";
+import { clearStreamCache } from "./youtubePlayback";
+import { clearMusicVideoMatchCache } from "./youtubeMusicVideoMatch";
+import {
+  clearNativeAudioLibraryCatalog,
+  clearNativeWebViewData
+} from "../modules/luma-audio-engine/src";
 
 export type ClearLocalDataReport = {
   /** True when the server registration was removed (or none existed). */
@@ -25,8 +36,11 @@ export type ClearLocalDataReport = {
  * "Clear local data" actually clears local data:
  * library, history, stats, preferences, customization/extensions,
  * notification preferences (turned off, never reset to opted-in), the push
- * token + its server registration, corrupt-data backups, and every file in
- * the managed music/ and playlist-covers/ folders.
+ * token + its server registration, corrupt-data backups, favourite
+ * artists, the crash log, the persisted Android Auto catalog, WebView
+ * cookies/DOM storage, in-memory caches (signed stream URLs, lyrics,
+ * translations, video matches), and every file in the managed music/ and
+ * playlist-covers/ folders.
  *
  * What it cannot remove is reported, not hidden: original audio files
  * outside LumaMusic's folders, the server row if the device is offline, and
@@ -54,6 +68,28 @@ export async function clearAllLocalData(): Promise<ClearLocalDataReport> {
   await flushPersistedStores();
   // The Muzo key lives in the platform keystore, outside AsyncStorage.
   await deleteMuzoApiKey();
+  // Crash log (may hold error text), persisted Android Auto catalog
+  // (synchronous native clear so liked/recent cannot resurrect), and
+  // music-video WebView cookies/DOM storage/cache.
+  await clearCrashLog().catch(() => undefined);
+  try {
+    await clearNativeAudioLibraryCatalog();
+  } catch {
+    warnings.push("The Android Auto library copy could not be cleared.");
+  }
+  try {
+    await clearNativeWebViewData();
+  } catch {
+    warnings.push("WebView cookies and site data could not be cleared.");
+  }
+  // In-memory caches: signed stream URLs and everything derived from the
+  // library/history being cleared must not outlive it in this session.
+  clearStreamCache();
+  clearMuzoCache();
+  clearLyricsCache();
+  clearLyricsTranslationCache();
+  clearMusicVideoMatchCache();
+  clearFailedStreamSources();
 
   const keys = PERSISTED_STORE_KEYS.flatMap((key) => [key, key + CORRUPT_BACKUP_SUFFIX]);
   try {
