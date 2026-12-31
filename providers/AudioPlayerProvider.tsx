@@ -10,6 +10,7 @@ import {
   addNativeAudioMediaItemRequestedListener,
   addNativeAudioTransportControlListener,
   completeNativeAudioMediaItemRequest,
+  failNativeAudioMediaItemRequest,
   setNativeAudioLibraryCatalog,
   cancelNativeAudioCrossfade,
   isNativeAudioEngineAvailable,
@@ -35,9 +36,14 @@ import * as FileSystem from "expo-file-system/legacy";
 import { resolveManagedUri } from "../services/localStorage";
 import { sanitizeSleepTimerMinutes } from "../store/player";
 import {
+  consumePendingSeek,
+  crossfadeNextSelection,
   earlyEndInfo,
+  emptyRecoveryWindow,
   isCachedNextValid,
   manualRetryPlan,
+  noteHealthyPlayback,
+  noteUnhealthyPlayback,
   radioFetchOutcome,
   reconcileNativeIntent,
   shouldShowRnaaNotification,
@@ -48,8 +54,12 @@ import {
   resolvePreviousTrack,
   shouldPreloadNextTrack,
   shouldStartCrossfade,
-  toggleAction
+  spendRecoveryAttempt,
+  toggleAction,
+  type PendingSeek,
+  type RecoveryWindow
 } from "../services/playbackLogic";
+import { buildMediaCatalog, mediaCatalogFingerprint } from "../services/mediaCatalog";
 
 /** Stored localUri values are relative managed paths; resolve before IO. */
 const resolveLocalTrackUri = (track: LocalMusicTrack): string =>
@@ -183,7 +193,10 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
   const androidAutoSessionActive = useRef(false);
   const handledFinishedState = useRef(false);
   const fetchingAutoplayQueue = useRef(false);
-  const automaticRecovery = useRef<{ trackId: string | null; attempts: number }>({ trackId: null, attempts: 0 });
+  const automaticRecovery = useRef<RecoveryWindow>(emptyRecoveryWindow());
+  // Seek tapped while a stream is still resolving; consumed as the start
+  // position when a source loads instead of being silently dropped.
+  const pendingSeek = useRef<PendingSeek | null>(null);
   const earlyEndRecovery = useRef<{ trackId: string | null; attempts: number }>({ trackId: null, attempts: 0 });
   const audioRef = useRef<AudioTagHandle>(null);
   const nativePlaybackActive = useRef(false);
@@ -266,8 +279,13 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
    * The next track, rolled once and cached. Status ticks, preload checks and
    * a manual Next all see the same choice until it is invalidated.
    */
-  const chosenNext = useCallback((state: PlayerStoreState, manual: boolean, externalOnly = false) => {
-    const playable = externalOnly ? isExternalTrack : isPlayable;
+  // Always the TRUE next track (local tracks included). Crossfade used to
+  // ask for the next *external* track, scanning past locals and poisoning
+  // the shared cached-next so manual Next/shuffle skipped them too; now
+  // crossfade simply does not happen when the true next is local
+  // (crossfadeNextSelection at the call site).
+  const chosenNext = useCallback((state: PlayerStoreState, manual: boolean) => {
+    const playable = isPlayable;
     while (forwardHistory.current.length > 0) {
       const forwardId = forwardHistory.current[forwardHistory.current.length - 1];
       const forwardIndex = state.queue.findIndex((track) => track.id === forwardId);
@@ -276,8 +294,6 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
         continue;
       }
       if (!playable(state.queue[forwardIndex])) {
-        // A local forward track cannot crossfade; keep it for manual Next.
-        if (externalOnly) return null;
         forwardHistory.current.pop();
         continue;
       }
@@ -344,7 +360,7 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
           currentTrackId: state.currentTrack?.id,
           isShuffled: state.isShuffled,
           repeatMode: state.repeatMode,
-          isPlayable: isExternalTrack
+          isPlayable
         }));
     if (!stillValid) cancelCrossfadePreload();
   }, [cancelCrossfadePreload]);
@@ -385,6 +401,7 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
   const currentTrack = usePlayerStore((state) => state.currentTrack);
   const storeIsBuffering = usePlayerStore((state) => state.isBuffering);
   const playbackRate = usePlayerStore((state) => state.playbackRate);
+  const volume = usePlayerStore((state) => state.volume);
   const spatialBalance = usePreferencesStore((state) => state.spatialBalance);
   const reverbPreset = usePreferencesStore((state) => state.reverbPreset);
   const equalizerEnabled = usePreferencesStore((state) => state.equalizerEnabled);
@@ -549,6 +566,9 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
     const element = audioRef.current;
     const latestTrack = usePlayerStore.getState().currentTrack;
     if (sourceInstance !== localSourceSequence.current || latestTrack?.id !== trackId) return;
+    // Stored volume applies to the element route too (it used to be
+    // native-only and dropped entirely when native was not active).
+    try { element?.setVolume(usePlayerStore.getState().volume); } catch { /* volume prop also set */ }
     if (!context || !element || graphRef.current) return;
 
     let source: MediaElementAudioSourceNode | null = null;
@@ -665,6 +685,9 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
     // Ignore late status events from an audio element that has already been replaced.
     if (sourceInstance !== localSourceSequence.current || latestTrack?.id !== trackId) return;
     const active = playbackState === "playing";
+    if (active) {
+      automaticRecovery.current = noteHealthyPlayback(automaticRecovery.current, trackId, Date.now());
+    }
     if (active && startupTimeoutRef.current) {
       clearTimeout(startupTimeoutRef.current);
       startupTimeoutRef.current = null;
@@ -708,6 +731,7 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
 
   const playTrack = useCallback(async (track: MusicTrack, nextQueue?: MusicTrack[], queueIndex?: number, resumePosition?: number, forceStreamRefresh = false, androidAutoRequest = false, preferAlternateSource = false) => {
     if (androidAutoRequest) androidAutoSessionActive.current = true;
+    pendingSeek.current = null;
     pendingResumePositionRef.current = Number.isFinite(resumePosition) && resumePosition !== undefined && resumePosition > 0 ? resumePosition : null;
     if (!isExternalTrack(track) && !isLocalTrack(track)) throw new Error("This track has no supported playback source.");
     const requestId = ++playbackRequestSequence.current;
@@ -758,11 +782,17 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
         const stream = await resolveYouTubeMusicAudio(track, forceStreamRefresh, { preferAlternate: preferAlternateSource });
         // Ignore stale resolver results before they can update metadata for a newer selection.
         if (requestId !== playbackRequestSequence.current) return;
+        // A seek tapped while resolving wins over the original resume
+        // position; it used to be dropped and playback started from 0.
+        const seek = consumePendingSeek(pendingSeek.current, track.id, resumePosition);
+        pendingSeek.current = seek.pending;
+        const startPosition = seek.startSeconds;
+        pendingResumePositionRef.current = startPosition > 0 ? startPosition : null;
         streamDuration.current = { trackId: track.id, seconds: stream.durationSeconds };
         if (!usePlayerStore.getState().playbackIntent) {
           // Paused while resolving: stay paused with nothing loaded. The
           // next Play re-resolves (URL cache makes this cheap).
-          usePlayerStore.getState().setPlaybackStatus({ isPlaying: false, isBuffering: false, playbackPosition: resumePosition ?? 0, playbackDuration: stream.durationSeconds, playbackError: null });
+          usePlayerStore.getState().setPlaybackStatus({ isPlaying: false, isBuffering: false, playbackPosition: startPosition, playbackDuration: stream.durationSeconds, playbackError: null });
           return;
         }
         usePlayerStore.getState().setStreamQuality(streamQualityFor(stream));
@@ -794,7 +824,8 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
               sourceKind: "youtube_music"
               // Intent at load time arms (or not) the deck: a pause during
               // resolution must not burst audibly when the stream is ready.
-            }, resumePosition ?? 0, usePlayerStore.getState().playbackIntent);
+              // startPosition folds in any seek tapped while resolving.
+            }, startPosition, usePlayerStore.getState().playbackIntent);
             if (!isCurrentRequest()) { abandonStaleNativeLoad(); return; }
             // DSP preferences must never be a prerequisite for starting audio.
             // If the native effect bridge is unavailable on a device/build, keep
@@ -803,13 +834,15 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
             if (!isCurrentRequest()) { abandonStaleNativeLoad(); return; }
             await setNativeAudioPlaybackRate(usePlayerStore.getState().playbackRate).catch(() => undefined);
             if (!isCurrentRequest()) { abandonStaleNativeLoad(); return; }
+            await setNativeAudioVolume(usePlayerStore.getState().volume).catch(() => undefined);
+            if (!isCurrentRequest()) { abandonStaleNativeLoad(); return; }
             nativePlaybackActive.current = true;
             nativeActivationRequest.current = requestId;
             nativeEndedHandled.current = false;
             usePlayerStore.getState().setPlaybackStatus({
               isPlaying: false,
               isBuffering: true,
-              playbackPosition: resumePosition ?? 0,
+              playbackPosition: startPosition,
               playbackDuration: stream.durationSeconds,
               playbackError: null
             });
@@ -820,7 +853,7 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
             } else {
               // Explicit pause during load wins over the armed deck.
               await pauseNativeAudio().catch(() => undefined);
-              usePlayerStore.getState().setPlaybackStatus({ isPlaying: false, isBuffering: false, playbackPosition: resumePosition ?? 0, playbackDuration: stream.durationSeconds, playbackError: null });
+              usePlayerStore.getState().setPlaybackStatus({ isPlaying: false, isBuffering: false, playbackPosition: startPosition, playbackDuration: stream.durationSeconds, playbackError: null });
             }
             if (!isCurrentRequest()) { abandonStaleNativeLoad(); return; }
             usingNativePlayback = true;
@@ -864,7 +897,7 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
             // Element route from here: RNAA owns the media card again.
             elementFallbackTrackId.current = track.id;
             void pauseNativeAudio().catch(() => undefined);
-            const resumeAt = Math.max(resumePosition ?? 0, latest.playbackPosition);
+            const resumeAt = Math.max(startPosition, latest.playbackPosition);
             pendingResumePositionRef.current = resumeAt;
             ensureAudioContext();
             latest.setPlaybackStatus({
@@ -910,7 +943,7 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
       } catch (error) {
         if (!isCurrentRequest()) return;
         if (!usePlayerStore.getState().playbackIntent) {
-          usePlayerStore.getState().setPlaybackStatus({ isPlaying: false, isBuffering: false, playbackPosition: resumePosition ?? 0, playbackDuration: Math.max(0, track.durationMs / 1000), playbackError: null });
+          usePlayerStore.getState().setPlaybackStatus({ isPlaying: false, isBuffering: false, playbackPosition: Math.max(resumePosition ?? 0, usePlayerStore.getState().playbackPosition), playbackDuration: Math.max(0, track.durationMs / 1000), playbackError: null });
           return;
         }
         nativePlaybackActive.current = false;
@@ -949,11 +982,17 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
             ...(track.artwork ? { artworkUri: track.artwork } : {}),
             durationSeconds: Math.max(0, track.durationMs / 1000),
             sourceKind: "local"
-          }, 0, usePlayerStore.getState().playbackIntent);
+          }, resumePosition ?? 0, usePlayerStore.getState().playbackIntent);
           if (!isCurrentRequest()) { abandonStaleNativeLoad(); return; }
           await setNativeAudioLab(nativeLabConfig()).catch(() => undefined);
           if (!isCurrentRequest()) { abandonStaleNativeLoad(); return; }
           await setNativeAudioPlaybackRate(usePlayerStore.getState().playbackRate).catch(() => undefined);
+          if (!isCurrentRequest()) { abandonStaleNativeLoad(); return; }
+          await setNativeAudioVolume(usePlayerStore.getState().volume).catch(() => undefined);
+          // Seek tapped while the local file was loading.
+          const localSeek = consumePendingSeek(pendingSeek.current, track.id, undefined);
+          pendingSeek.current = localSeek.pending;
+          if (localSeek.startSeconds > 0) await seekNativeAudio(localSeek.startSeconds).catch(() => undefined);
           if (!isCurrentRequest()) { abandonStaleNativeLoad(); return; }
           nativePlaybackActive.current = true;
           nativeActivationRequest.current = requestId;
@@ -1005,19 +1044,20 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
 
   useEffect(() => {
     const track = currentTrack;
-    if (automaticRecovery.current.trackId !== (track?.id ?? null)) {
-      automaticRecovery.current = { trackId: track?.id ?? null, attempts: 0 };
-    }
     if (!status.error || !isExternalTrack(track) || status.isBuffering || storeIsBuffering) return;
     if (!usePlayerStore.getState().playbackIntent) return;
-    if (automaticRecovery.current.attempts >= 2) return;
 
-    // Two bounded strategies, then stop (no infinite loop): first a forced
-    // fresh resolve of the same source (dead/403 URL), then a verified
-    // alternate upload — retrying the same blocked/age-restricted source
-    // again is what left 505/18+ tracks stuck on a source error.
-    automaticRecovery.current.attempts += 1;
-    const preferAlternate = automaticRecovery.current.attempts >= 2;
+    // Two bounded strategies per recovery window, then stop (no infinite
+    // loop): first a forced fresh resolve of the same source (dead/403
+    // URL), then a verified alternate upload — retrying the same
+    // blocked/age-restricted source again is what left 505/18+ tracks
+    // stuck on a source error. The budget only refills after ~30s of
+    // sustained playback (or a long quiet window), so a stream that
+    // plays 1s and errors cannot loop recovery forever.
+    const spent = spendRecoveryAttempt(automaticRecovery.current, track.id, Date.now());
+    if (!spent) return;
+    automaticRecovery.current = spent.window;
+    const preferAlternate = spent.attempt >= 2;
     if (preferAlternate) markStreamSourceFailed(extractYouTubeVideoId(track));
     ignoreRejection(playTrackSafely(track, usePlayerStore.getState().queue, usePlayerStore.getState().currentQueueIndex, usePlayerStore.getState().playbackPosition, true, false, preferAlternate));
   }, [status.error, status.isBuffering, storeIsBuffering, currentTrack?.id, playTrackSafely]);
@@ -1025,37 +1065,52 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
   useEffect(() => {
     if (Platform.OS !== "android" || !isNativeAudioEngineAvailable) return;
 
-    const toCatalogTrack = (track: MusicTrack) => ({
-      id: track.id,
-      title: track.title,
-      artist: track.artist,
-      artwork: track.artwork,
-      durationMs: track.durationMs,
-      source: track.source,
-      ...(isLocalTrack(track) ? { localUri: resolveLocalTrackUri(track) } : {})
-    });
+    // Catalog sync only on a real catalog change: build (deduped/capped),
+    // fingerprint, and skip the native call when nothing catalog-visible
+    // changed. Previously the whole library was bridge-serialized and
+    // natively JSON-persisted on the main thread ~750ms after every track
+    // start (addRecentTrack touches the library store).
+    let lastCatalogFingerprint: string | null = null;
     const syncCatalog = () => {
       const library = useLibraryStore.getState();
-      void setNativeAudioLibraryCatalog({
-        likedTracks: library.likedTracks.filter((track) => isExternalTrack(track) || isLocalTrack(track)).map(toCatalogTrack),
-        recentTracks: library.recentTracks.filter((track) => isExternalTrack(track) || isLocalTrack(track)).map(toCatalogTrack),
-        localTracks: library.localTracks.filter(isLocalTrack).map(toCatalogTrack),
-        playlists: library.playlists.map((playlist) => ({
-          id: playlist.id,
-          name: playlist.name,
-          coverUri: playlist.coverUri ? resolveManagedUri(playlist.coverUri, FileSystem.documentDirectory) ?? "" : "",
-          tracks: playlist.tracks.filter((track) => isExternalTrack(track) || isLocalTrack(track)).map(toCatalogTrack)
-        }))
-      }).catch(() => undefined);
+      const catalog = buildMediaCatalog({
+        likedTracks: library.likedTracks,
+        recentTracks: library.recentTracks,
+        localTracks: library.localTracks,
+        playlists: library.playlists,
+        isPlayable,
+        isLocal: isLocalTrack,
+        resolveLocalUri: (track) => isLocalTrack(track) ? resolveLocalTrackUri(track) : "",
+        resolveCoverUri: (coverUri) => resolveManagedUri(coverUri, FileSystem.documentDirectory) ?? ""
+      });
+      const fingerprint = mediaCatalogFingerprint(catalog);
+      if (fingerprint === lastCatalogFingerprint) return;
+      lastCatalogFingerprint = fingerprint;
+      void setNativeAudioLibraryCatalog(catalog).catch(() => {
+        // Allow a later change to retry the sync that failed.
+        lastCatalogFingerprint = null;
+      });
     };
 
     syncCatalog();
     let catalogTimer: ReturnType<typeof setTimeout> | null = null;
-    const scheduleCatalogSync = () => {
+    const scheduleCatalogSync = (delayMs: number) => {
       if (catalogTimer) clearTimeout(catalogTimer);
-      catalogTimer = setTimeout(() => { catalogTimer = null; syncCatalog(); }, 750);
+      catalogTimer = setTimeout(() => { catalogTimer = null; syncCatalog(); }, delayMs);
     };
-    const unsubscribeLibrary = useLibraryStore.subscribe(scheduleCatalogSync);
+    const unsubscribeLibrary = useLibraryStore.subscribe((state, previous) => {
+      const structuralChange =
+        state.likedTracks !== previous.likedTracks ||
+        state.localTracks !== previous.localTracks ||
+        state.playlists !== previous.playlists;
+      const recentChange = state.recentTracks !== previous.recentTracks;
+      if (!structuralChange && !recentChange) return;
+      // Recent-only changes happen on every track start; coalesce them
+      // over a longer window (skipping through tracks = one sync, and
+      // Android Auto's Recently Played lagging a few seconds is fine).
+      // Structural changes (like/import/playlist edit) sync promptly.
+      scheduleCatalogSync(structuralChange ? 750 : 10_000);
+    });
     const requestSubscription = addNativeAudioMediaItemRequestedListener(({ trackId }) => {
       const library = useLibraryStore.getState();
       const playerState = usePlayerStore.getState();
@@ -1074,7 +1129,12 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
         ...library.playlists.flatMap((item) => item.tracks)
       ];
       const track = candidates.find((item) => item.id === trackId && isAutoPlayable(item));
-      if (!track) return;
+      if (!track) {
+        // Every non-success path must complete the pending native future;
+        // returning silently left Android Auto hanging until its timeout.
+        ignoreRejection(failNativeAudioMediaItemRequest(trackId, "This track is no longer in your LumaMusic library."));
+        return;
+      }
       const previousId = playerState.currentTrack?.id;
       if (previousId && previousId !== track.id) {
         playbackHistory.current = pushPlaybackHistory(playbackHistory.current, previousId);
@@ -1084,6 +1144,10 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
       const queueIndex = Math.max(0, selectedQueue.findIndex((item) => item.id === trackId));
       void playTrack(track, selectedQueue, queueIndex, undefined, false, true)
         .then(() => completeNativeAudioMediaItemRequest(track.id))
+        .catch((error: unknown) => failNativeAudioMediaItemRequest(
+          track.id,
+          error instanceof Error ? error.message : "LumaMusic could not play this track."
+        ))
         .catch(() => undefined);
     });
 
@@ -1135,7 +1199,7 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
         : false
     });
     if (plan.resetRecoveryCounters) {
-      automaticRecovery.current = { trackId: state.currentTrack.id, attempts: 0 };
+      automaticRecovery.current = emptyRecoveryWindow(state.currentTrack.id);
       earlyEndRecovery.current = { trackId: state.currentTrack.id, attempts: 0 };
     }
     ignoreRejection(playTrackSafely(
@@ -1365,13 +1429,23 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
   const setVolume = useCallback((volume: number) => {
     if (!Number.isFinite(volume)) return;
     const safe = Math.max(0, Math.min(1, volume));
+    // Store first: the slider reads it back on remount (it used to reset
+    // to 100% while actual volume stayed wherever it was), and every
+    // route applies it — native even when not currently active (the
+    // native side remembers userVolume for the next load), the Audio
+    // element for local/fallback, and the expo player for legacy tracks.
+    // It used to be forwarded only if native was active and stored
+    // nowhere, so it was silently dropped on other routes.
+    usePlayerStore.getState().setVolume(safe);
+    try { audioRef.current?.setVolume(safe); } catch { /* applied on load */ }
+    try { player.volume = safe; } catch { /* legacy route only */ }
     if (!volumeCallRef.current) {
       volumeCallRef.current = createCoalescedCall<number>((next) => {
-        if (nativePlaybackActive.current) void setNativeAudioVolume(next).catch(() => undefined);
+        void setNativeAudioVolume(next).catch(() => undefined);
       }, 60);
     }
     volumeCallRef.current.push(safe);
-  }, []);
+  }, [player]);
 
   const setSleepTimer = useCallback((minutes: number | null) => {
     const clean = sanitizeSleepTimerMinutes(minutes);
@@ -1398,6 +1472,21 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
       const track = state.currentTrack;
       const target = Math.max(0, state.playbackDuration > 0 ? Math.min(seconds, state.playbackDuration) : seconds);
       if (isLocalTrack(track) || isExternalTrack(track)) {
+        if (!sourceReady.current) {
+          // Still resolving/loading: nothing to seek yet. Keep the target
+          // (consumed as the start position on source-ready) and reflect
+          // it in the UI instead of silently dropping the seek.
+          pendingSeek.current = { trackId: track.id, seconds: target };
+          pendingResumePositionRef.current = target > 0 ? target : null;
+          state.setPlaybackStatus({
+            isPlaying: state.isPlaying,
+            isBuffering: state.isBuffering,
+            playbackPosition: target,
+            playbackDuration: state.playbackDuration,
+            playbackError: state.playbackError
+          });
+          return;
+        }
         if (nativePlaybackActive.current) {
           // Seeking invalidates a prepared/starting fade (native seek also
           // cancels it and restores volume); the cached next choice is kept
@@ -1591,20 +1680,22 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
         playbackError: nativeState.error ?? null
       });
       if (nativeState.isPlaying && !nativeState.error) {
-        // Healthy playback earns a fresh recovery window for a later error.
-        if (automaticRecovery.current.trackId === track.id) {
-          automaticRecovery.current = { trackId: track.id, attempts: 0 };
-        }
+        // Only *sustained* healthy playback (~30s) earns a fresh recovery
+        // budget; resetting on any isPlaying tick let a play-1s-then-error
+        // stream loop recovery (and re-extraction) forever.
+        automaticRecovery.current = noteHealthyPlayback(automaticRecovery.current, track.id, Date.now());
+      } else if (nativeState.error || !nativeState.isPlaying) {
+        automaticRecovery.current = noteUnhealthyPlayback(automaticRecovery.current, track.id);
       }
       if (nativeState.error && latest.playbackIntent && !nativeState.isPlaying) {
         // Source error (e.g. Coach, 505, 18+): strategy 1 is a forced
         // fresh resolve (dead/403 URL, all caches invalidated); strategy 2
         // marks this videoId as a failed source and resolves a verified
         // alternate upload instead of re-extracting the same blocked one.
-        if (automaticRecovery.current.trackId !== track.id) automaticRecovery.current = { trackId: track.id, attempts: 0 };
-        if (automaticRecovery.current.attempts < 2) {
-          automaticRecovery.current.attempts += 1;
-          const preferAlternate = automaticRecovery.current.attempts >= 2;
+        const spent = spendRecoveryAttempt(automaticRecovery.current, track.id, Date.now());
+        if (spent) {
+          automaticRecovery.current = spent.window;
+          const preferAlternate = spent.attempt >= 2;
           if (preferAlternate) markStreamSourceFailed(extractYouTubeVideoId(track));
           nativePlaybackActive.current = false;
           ignoreRejection(playTrackSafely(track, latest.queue, latest.currentQueueIndex, Math.max(0, nativeState.positionSeconds), true, false, preferAlternate));
@@ -1621,7 +1712,7 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
       invalidateStaleNext(latest);
       const next = crossfadePrefs.autoCrossfadeEnabled &&
           latest.playbackIntent && latest.sleepTimerMinutes !== -1 && latest.repeatMode !== "one"
-        ? chosenNext(latest, false, true)
+        ? crossfadeNextSelection(chosenNext(latest, false), isExternalTrack)
         : null;
       const validNext = next && next.track.id !== track.id ? next : null;
       // Delay preloading (which buffers the whole next song) until near the
@@ -1697,6 +1788,7 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
         durationSeconds: duration,
         positionSeconds: nativeState.positionSeconds,
         crossfadeDurationSeconds: crossfadePrefs.crossfadeDurationSeconds,
+        playbackRate: latest.playbackRate,
         preparedTrackId: prepared.track.id,
         nextTrackId: validNext?.track.id,
         nextStillInQueue: latest.queue.some((item) => item.id === prepared.track.id)
@@ -1818,6 +1910,7 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
             context={audioContextRef.current ?? undefined}
             controls={false}
             playbackRate={playbackRate}
+            volume={volume}
             onLoad={() => onLocalAudioLoad(localSource.instance, currentTrack?.id ?? "")}
             onError={(error) => {
               const latest = usePlayerStore.getState();

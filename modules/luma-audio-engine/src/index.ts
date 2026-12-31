@@ -29,6 +29,7 @@ type NativeAudioEngineModule = {
   getCapabilities(sourceKind: AudioSourceKind): Promise<AudioEngineCapabilities>;
   setLibraryCatalog(catalog: { likedTracks: Record<string, unknown>[]; recentTracks: Record<string, unknown>[]; localTracks: Record<string, unknown>[]; playlists: Record<string, unknown>[] }): Promise<void>;
   completeMediaItemRequest(trackId: string): Promise<void>;
+  failMediaItemRequest(trackId: string, message: string): Promise<void>;
   getState(): Promise<AudioEngineState>;
   load(track: AudioEngineTrack, startPositionSeconds?: number, autoPlay?: boolean): Promise<void>;
   pauseIfCurrentTrack(trackId: string): Promise<void>;
@@ -61,6 +62,13 @@ export async function setNativeAudioLibraryCatalog(catalog: { likedTracks: Recor
 export async function completeNativeAudioMediaItemRequest(trackId: string): Promise<void> {
   if (!nativeModule) throw new Error("Native audio engine is not installed in this build.");
   return nativeModule.completeMediaItemRequest(trackId);
+}
+
+/** Fail a pending Android Auto request immediately instead of letting the
+ * native side hang until its timeout when resolution fails / track missing. */
+export async function failNativeAudioMediaItemRequest(trackId: string, message: string): Promise<void> {
+  if (!nativeModule) return;
+  return nativeModule.failMediaItemRequest(trackId, message);
 }
 
 export async function getNativeAudioEngineCapabilities(sourceKind: AudioSourceKind): Promise<AudioEngineCapabilities> {
