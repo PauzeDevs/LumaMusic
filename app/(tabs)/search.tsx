@@ -184,13 +184,13 @@ export default function SearchScreen() {
               ref={inputRef}
               value={query}
               onChangeText={setQuery}
-              placeholder="Artists, songs, lyrics and more"
+              placeholder="Songs, artists, albums and playlists"
               placeholderTextColor={colors.subtle}
               style={styles.input}
               returnKeyType="search"
               autoCorrect={false}
               autoCapitalize="none"
-              accessibilityLabel="Search tracks, albums, lyrics, artists, playlists and videos"
+              accessibilityLabel="Search songs, artists, albums and playlists"
             />
             {query.length > 0 ? (
               <Pressable onPress={() => { setQuery(""); setActiveFilter("All"); inputRef.current?.focus(); }} hitSlop={10} accessibilityRole="button" accessibilityLabel="Clear search">

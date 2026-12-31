@@ -197,7 +197,14 @@ export const usePlayerStore = create<PlayerState>((set) => ({
     else if (from > currentQueueIndex && to <= currentQueueIndex) currentQueueIndex += 1;
     return { queue, currentQueueIndex };
   }),
-  clearQueue: () => set((state) => ({ queue: state.currentTrack ? [state.currentTrack] : [], currentQueueIndex: 0 })),
+  // "Clear" removes everything after the current track only. History
+  // (tracks before the current index) stays, so Previous still works and
+  // the queue copy ("keeps the current track, removes everything after
+  // it") is true.
+  clearQueue: () => set((state) => state.queue.length === 0 ? state : {
+    queue: state.queue.slice(0, state.currentQueueIndex + 1),
+    currentQueueIndex: state.currentQueueIndex
+  }),
   toggleShuffle: () => set((state) => ({ isShuffled: !state.isShuffled })),
   cycleRepeat: () => set((state) => ({
     repeatMode: state.repeatMode === "off" ? "all" : state.repeatMode === "all" ? "one" : "off"

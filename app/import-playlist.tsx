@@ -16,6 +16,9 @@ import { BackButton } from "../components/BackButton";
 
 type Match = { entry: ImportedPlaylistEntry; track: MusicTrack };
 
+/** Same cap as the export-file picker, so a giant paste cannot freeze the screen. */
+const MAX_PASTE_CHARS = 512 * 1024;
+
 function normalize(value: string): string {
   return value.normalize("NFKC").toLocaleLowerCase().replace(/[\u0300-\u036f]/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 }
@@ -42,12 +45,17 @@ export default function ImportPlaylistScreen() {
   const [isMatching, setIsMatching] = useState(false);
   const [progress, setProgress] = useState(0);
   const [matches, setMatches] = useState<Match[]>([]);
+  const [duplicateCount, setDuplicateCount] = useState(0);
   const [unmatched, setUnmatched] = useState<string[]>([]);
   const [previewed, setPreviewed] = useState(false);
   const createPlaylistWithTracks = useLibraryStore((state) => state.createPlaylistWithTracks);
   // Guards against double-taps creating duplicate playlists while async
   // state updates are still in flight.
   const savingRef = useRef(false);
+  // Generation token: editing the paste/link (or starting a new preview)
+  // invalidates any in-flight matching, so stale results for the old text
+  // can never land as if they matched the new text.
+  const generationRef = useRef(0);
   const [saved, setSaved] = useState(false);
 
   const importExportFile = async () => {
@@ -69,7 +77,8 @@ export default function ImportPlaylistScreen() {
         Alert.alert("No tracks found", "LumaMusic couldn't find track names and artists in this file. Try a CSV, JSON, M3U, PLS, or text export.");
         return;
       }
-      setRawText(contents);
+      generationRef.current += 1;
+      setRawText(contents.slice(0, MAX_PASTE_CHARS));
       setPreviewed(false);
       setSaved(false);
       if (playlistName.trim() === "Imported playlist") {
@@ -104,9 +113,12 @@ export default function ImportPlaylistScreen() {
       return;
     }
     if (isMatching) return;
+    const generation = ++generationRef.current;
+    const isCurrent = () => generationRef.current === generation;
     setIsMatching(true);
     setSaved(false);
     setMatches([]);
+    setDuplicateCount(0);
     setUnmatched([]);
     setPreviewed(false);
     setProgress(0);
@@ -133,14 +145,19 @@ export default function ImportPlaylistScreen() {
             return null;
           }
         }));
+        if (!isCurrent()) return; // paste edited mid-match: drop stale results
         results.forEach((result, batchIndex) => {
           if (result) found.push(result);
           else missing.push(batch[batchIndex].artist ? `${batch[batchIndex].title} — ${batch[batchIndex].artist}` : batch[batchIndex].title);
         });
         setProgress(Math.min(entries.length, index + batch.length));
       }
+      if (!isCurrent()) return;
       const seenIds = new Set<string>();
-      setMatches(found.filter((match) => !seenIds.has(match.track.id) && Boolean(seenIds.add(match.track.id))));
+      const deduped = found.filter((match) => !seenIds.has(match.track.id) && Boolean(seenIds.add(match.track.id)));
+      setMatches(deduped);
+      // Duplicates used to collapse silently; report how many were skipped.
+      setDuplicateCount(found.length - deduped.length);
       setUnmatched(missing);
       setPreviewed(true);
     } catch (error) {
@@ -163,9 +180,11 @@ export default function ImportPlaylistScreen() {
 
     const link = parsePlaylistLink(value);
     if (link && link.provider !== "youtube") {
+      const generation = ++generationRef.current;
       setIsImportingLink(true);
       try {
         const { name, entries } = await fetchPlaylistLinkEntries(link);
+        if (generationRef.current !== generation) return; // link edited mid-fetch
         if (!entries.length) {
           Alert.alert("No tracks found", "This playlist may be private, unavailable, or its page didn't list tracks. Try making it public, or load an export file below.");
           return;
@@ -179,27 +198,28 @@ export default function ImportPlaylistScreen() {
     }
     const playlistId = link?.provider === "youtube" ? link.id : null;
     if (playlistId) {
-      if (savingRef.current) return;
-      savingRef.current = true;
+      // Same preview-before-saving flow as every other link: this used to
+      // save straight to the library, contradicting the helper copy.
+      const generation = ++generationRef.current;
       setIsImportingLink(true);
       try {
         const tracks = await getYouTubeMusicPlaylistTracks(playlistId);
+        if (generationRef.current !== generation) return; // link edited mid-fetch
         if (tracks.length === 0) {
           Alert.alert("No tracks found", "This playlist may be private, unavailable, or empty. Try a public YouTube Music playlist.");
           return;
         }
-        const name = playlistName.trim() && playlistName.trim() !== "Imported playlist"
-          ? playlistName.trim()
-          : "YouTube Music playlist";
-        const createdId = createPlaylistWithTracks(name, tracks);
-        Alert.alert("Playlist imported", `${tracks.length} tracks added to your LumaMusic library.`, [
-          { text: "Open playlist", onPress: () => router.replace({ pathname: "/playlist/[id]", params: { id: createdId, title: name } }) },
-          { text: "Done", style: "cancel" }
-        ]);
+        if (playlistName.trim() === "Imported playlist") setPlaylistName("YouTube Music playlist");
+        const seenIds = new Set<string>();
+        const deduped = tracks.filter((track) => !seenIds.has(track.id) && Boolean(seenIds.add(track.id)));
+        setMatches(deduped.map((track) => ({ entry: { title: track.title, artist: track.artist }, track })));
+        setDuplicateCount(tracks.length - deduped.length);
+        setUnmatched([]);
+        setSaved(false);
+        setPreviewed(true);
       } catch (error) {
         Alert.alert("Import failed", error instanceof Error ? error.message : "Couldn't read this playlist. Please try again.");
       } finally {
-        savingRef.current = false;
         setIsImportingLink(false);
       }
       return;
@@ -238,7 +258,7 @@ export default function ImportPlaylistScreen() {
         <Text style={styles.label}>Paste a playlist link</Text>
         <TextInput
           value={playlistUrl}
-          onChangeText={setPlaylistUrl}
+          onChangeText={(value) => { generationRef.current += 1; setPlaylistUrl(value.slice(0, 2048)); }}
           placeholder="Spotify / Apple Music / YouTube Music playlist link" accessibilityLabel="Playlist link"
           placeholderTextColor={colors.subtle}
           style={styles.nameInput}
@@ -255,7 +275,8 @@ export default function ImportPlaylistScreen() {
         <Text style={styles.label}>Playlist export</Text>
         <TextInput
           value={rawText}
-          onChangeText={(value) => { setRawText(value); setPreviewed(false); setSaved(false); }}
+          onChangeText={(value) => { generationRef.current += 1; setRawText(value.slice(0, MAX_PASTE_CHARS)); setPreviewed(false); setSaved(false); }}
+          maxLength={MAX_PASTE_CHARS}
           multiline
           textAlignVertical="top"
           accessibilityLabel="Playlist export contents" placeholder={'Paste CSV contents or one track per line:\nSong Title - Artist\nAnother Song - Another Artist'}
@@ -267,7 +288,7 @@ export default function ImportPlaylistScreen() {
           <Ionicons name="document-attach-outline" size={17} color={colors.accent} />
           <Text style={styles.secondaryText}>Choose CSV, JSON, M3U, PLS or text file</Text>
         </Pressable>
-        <Text style={styles.helper}>Supports common exports from Spotify, Apple Music and Tidal. LumaMusic matches track metadata; it doesn't copy account access or audio. Up to 100 tracks per import.</Text>
+        <Text style={styles.helper}>Supports common exports from Spotify, Apple Music and Tidal. LumaMusic matches track metadata; it doesn't copy account access or audio. Up to 100 tracks per import; pasted text is capped at 512 KB.</Text>
         <Pressable style={[styles.primaryButton, (!rawText.trim() || isMatching) && styles.disabledButton]} disabled={!rawText.trim() || isMatching} onPress={() => void previewMatches()}>
           {isMatching ? <ActivityIndicator color={colors.accent} /> : <Ionicons name="search" size={17} color={colors.accent} />}
           <Text style={styles.primaryText}>{isMatching ? "Matching " + progress + " tracks…" : "Preview track matches"}</Text>
@@ -275,7 +296,7 @@ export default function ImportPlaylistScreen() {
 
         {previewed ? (
           <View style={styles.results}>
-            <Text style={styles.resultTitle}>{matches.length} matched · {unmatched.length} not found</Text>
+            <Text style={styles.resultTitle}>{matches.length} matched · {unmatched.length} not found{duplicateCount > 0 ? ` · ${duplicateCount} duplicate${duplicateCount === 1 ? "" : "s"} skipped` : ""}</Text>
             {matches.slice(0, 12).map((match, index) => (
               <View key={match.track.id + "-" + index} style={styles.resultRow}>
                 <Ionicons name="checkmark-circle" size={16} color={colors.mint} />

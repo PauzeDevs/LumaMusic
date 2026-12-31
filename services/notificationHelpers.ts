@@ -14,7 +14,8 @@ export function sanitizeNotificationPreferences(
 ): NotificationPreferences {
   return {
     newMusic: value?.newMusic === true,
-    artistReleases: value?.artistReleases === true,
+    // No followed-artist feature yet: never sync this category as opted-in.
+    artistReleases: false,
     appAnnouncements: value?.appAnnouncements === true
   };
 }
