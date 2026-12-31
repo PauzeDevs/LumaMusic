@@ -49,6 +49,7 @@ export default function ArtistScreen() {
   const favouriteArtists = useLibraryStore((state) => state.favouriteArtists);
   const favouriteArtistsReady = useLibraryStore((state) => state.favouriteArtistsReady);
   const toggleFavouriteArtist = useLibraryStore((state) => state.toggleFavouriteArtist);
+  const refreshFavouriteArtist = useLibraryStore((state) => state.refreshFavouriteArtist);
   const isFavourite = Boolean(artistId) && favouriteArtists.some((artist) => artist.id === artistId);
 
   const toggleFavourite = () => {
@@ -65,6 +66,17 @@ export default function ArtistScreen() {
       Alert.alert("Favourite artists is full", "You already have 200 favourite artists, the most LumaMusic stores. Remove one to add another.");
     }
   };
+
+  // Legacy migrated favourites carry only an id; fill in the name/artwork
+  // the first time the artist page is opened so the Library shelf is useful.
+  useEffect(() => {
+    if (!artistId || !favouriteArtistsReady || !isFavourite) return;
+    refreshFavouriteArtist({
+      id: artistId,
+      name: displayName === "Artist" ? "" : displayName,
+      artwork: artistArtwork ?? ""
+    });
+  }, [artistId, artistArtwork, displayName, favouriteArtistsReady, isFavourite, refreshFavouriteArtist]);
 
   const tracksQuery = useQuery({
     queryKey: ["youtubeMusic", "artist", artistId],

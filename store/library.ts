@@ -58,6 +58,8 @@ type LibraryState = {
    */
   removeTrackFromPlaylist: (playlistId: string, trackId: string, occurrenceIndex?: number) => void;
   toggleFavouriteArtist: (artist: FavouriteArtist) => ToggleFavouriteArtistResult;
+  /** Fill in name/artwork for an existing favourite (legacy entries have neither). */
+  refreshFavouriteArtist: (artist: FavouriteArtist) => void;
 };
 type PersistedLibraryState = Pick<LibraryState, "likedTracks" | "recentTracks" | "localTracks" | "playlists" | "favouriteArtists">;
 
@@ -218,6 +220,19 @@ export const useLibraryStore = create<LibraryState>()(
         return { favouriteArtists: [...state.favouriteArtists, clean] };
       });
       return result;
+    },
+    refreshFavouriteArtist: (artist) => {
+      const [clean] = sanitizeFavouriteArtists([artist]);
+      if (!clean || (!clean.name && !clean.artwork)) return;
+      set((state) => {
+        const existing = state.favouriteArtists.find((item) => item.id === clean.id);
+        if (!existing || (existing.name === clean.name && existing.artwork === clean.artwork)) return state;
+        return {
+          favouriteArtists: state.favouriteArtists.map((item) => item.id === clean.id
+            ? { id: item.id, name: clean.name || item.name, artwork: clean.artwork || item.artwork }
+            : item)
+        };
+      });
     }
   }), {
     name: "lumamusic-library",
