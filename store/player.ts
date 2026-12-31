@@ -79,6 +79,9 @@ type PlayerState = {
   clearQueue: () => void;
   toggleShuffle: () => void;
   cycleRepeat: () => void;
+  /** Explicit setters for media-session repeat/shuffle commands. */
+  setShuffle: (isShuffled: boolean) => void;
+  setRepeatMode: (repeatMode: RepeatMode) => void;
 };
 
 export const usePlayerStore = create<PlayerState>((set) => ({
@@ -229,5 +232,9 @@ export const usePlayerStore = create<PlayerState>((set) => ({
   toggleShuffle: () => set((state) => ({ isShuffled: !state.isShuffled })),
   cycleRepeat: () => set((state) => ({
     repeatMode: state.repeatMode === "off" ? "all" : state.repeatMode === "all" ? "one" : "off"
-  }))
+  })),
+  setShuffle: (isShuffled) => set({ isShuffled: isShuffled === true }),
+  setRepeatMode: (repeatMode) => set({
+    repeatMode: repeatMode === "all" || repeatMode === "one" ? repeatMode : "off"
+  })
 }));
