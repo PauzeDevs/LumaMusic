@@ -148,3 +148,21 @@ footer{background:var(--bg-tint);color:var(--ink-2);font-size:13px;padding:28px 
   .legal{padding:40px 0 64px}
   .legal h2{margin-top:36px;padding-top:24px}
 }
+
+/* Daytona announcement */
+.daytona-pill{margin:0 0 22px}
+.daytona-pill a{display:inline-block;padding:7px 16px;border:1px solid var(--hairline);border-radius:980px;
+  background:var(--bg-tint);color:var(--ink);font-size:14px;font-weight:600;letter-spacing:-.01em}
+.daytona-pill a:hover{text-decoration:none;border-color:var(--ink-3)}
+.daytona .daytona-lede{color:var(--ink-dark-2)}
+.daytona .daytona-lede strong{color:var(--ink-dark);font-weight:600}
+.countdown{display:flex;justify-content:center;gap:14px;margin-top:44px;flex-wrap:wrap}
+.countdown div{min-width:92px;padding:20px 10px 16px;border-radius:var(--radius);
+  background:#1d1d1f;border:1px solid rgba(255,255,255,.14)}
+.countdown strong{display:block;font-size:44px;line-height:1;font-weight:700;letter-spacing:-.03em;
+  font-variant-numeric:tabular-nums;color:var(--ink-dark)}
+.countdown span{display:block;margin-top:8px;font-size:13px;color:var(--ink-dark-2)}
+.daytona-fine{color:#6e6e73}
+.btn-light{background:#f5f5f7;color:#1d1d1f}
+.btn-light:hover{background:#fff}
+@media(max-width:720px){.countdown{gap:10px}.countdown div{min-width:70px;padding:16px 6px 12px}.countdown strong{font-size:32px}}
