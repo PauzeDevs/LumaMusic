@@ -7,6 +7,8 @@ import { DATA_SAVER_CAP, selectBestYouTubeAudioFormat } from "./youtubeAudioForm
 import { extractYouTubeVideoId, isValidVideoId } from "./youtubeMusicParsing";
 import { boundedExpiry, safeBitrate, safeDuration, validateStreamUrl } from "./youtubeStreamValidation";
 import { getMuzoApiKey } from "./muzoKeyStore";
+import { searchYouTubeMusicTracks } from "./youtubeMusic";
+import { friendlyStreamError } from "./streamError";
 import { MuzoError, resolveMuzoLossless } from "./muzoLossless";
 
 export { extractYouTubeVideoId };
@@ -127,15 +129,15 @@ const INNERTUBE_PLAYER_CLIENTS = [
     name: "IOS",
     clientId: "5",
     userAgent:
-      "com.google.ios.youtube/19.45.4 (iPhone16,2; U; CPU iOS 18_1_0 like Mac OS X;)",
+      "com.google.ios.youtube/21.26.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
     context: {
       client: {
         clientName: "IOS",
-        clientVersion: "19.45.4",
+        clientVersion: "21.26.4",
         deviceMake: "Apple",
         deviceModel: "iPhone16,2",
         osName: "iPhone",
-        osVersion: "18.1.0.22B83",
+        osVersion: "18.3.2.22D82",
         hl: "en",
         gl: "US"
       }
@@ -145,19 +147,66 @@ const INNERTUBE_PLAYER_CLIENTS = [
     name: "ANDROID_VR",
     clientId: "28",
     userAgent:
-      "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 14; en_US; Quest 3; Build/UP1A.231005.007.A1; Cronet/132.0.6808.3)",
+      "com.google.android.apps.youtube.vr.oculus/1.65.10 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
     context: {
       client: {
         clientName: "ANDROID_VR",
-        clientVersion: "1.60.19",
-        androidSdkVersion: 34,
+        clientVersion: "1.65.10",
+        androidSdkVersion: 32,
         osName: "Android",
-        osVersion: "14",
+        osVersion: "12L",
         deviceMake: "Oculus",
         deviceModel: "Quest 3",
         hl: "en",
         gl: "US"
       }
+    }
+  },
+  {
+    // Embedded player: no PO-token requirement (embeddable videos only),
+    // which is exactly the bot-check escape hatch when VR/VisionOS get
+    // "Sign in to confirm you're not a bot".
+    name: "WEB_EMBEDDED",
+    clientId: "56",
+    userAgent:
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    context: {
+      client: {
+        clientName: "WEB_EMBEDDED_PLAYER",
+        clientVersion: "1.20240723.01.00",
+        hl: "en",
+        gl: "US"
+      },
+      thirdParty: { embedUrl: "https://www.youtube.com/" }
+    }
+  },
+  {
+    name: "MWEB",
+    clientId: "2",
+    userAgent:
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_3_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.3 Mobile/15E148 Safari/604.1",
+    context: {
+      client: {
+        clientName: "MWEB",
+        clientVersion: "2.20250121.01.00",
+        hl: "en",
+        gl: "US"
+      }
+    }
+  },
+  {
+    name: "TV_EMBEDDED",
+    clientId: "85",
+    userAgent:
+      "Mozilla/5.0 (SMART-TV; Linux; Tizen 6.5) AppleWebkit/538.1 (KHTML, like Gecko) SamsungBrowser/4.0 TV Safari/538.1",
+    context: {
+      client: {
+        clientName: "TVHTML5_SIMPLY_EMBEDDED_PLAYER",
+        clientVersion: "2.0",
+        hl: "en",
+        gl: "US"
+      },
+      thirdParty: { embedUrl: "https://www.youtube.com/" }
     }
   },
   {
@@ -180,35 +229,55 @@ const INNERTUBE_PLAYER_CLIENTS = [
 ] as const;
 
 
+
+export const INNERTUBE_CLIENT_NAMES = INNERTUBE_PLAYER_CLIENTS.map((client) => client.name);
+
+async function tryAlternateVideoId(
+  track: MusicTrack,
+  originalVideoId: string,
+  quality: "standard" | "high" | "very_high",
+  dataSaverEnabled: boolean
+): Promise<ResolvedYouTubeAudio | null> {
+  const results = await searchYouTubeMusicTracks(`${track.title} ${track.artist}`, 10);
+  const trackSeconds = (track.durationMs || 0) / 1000;
+  const candidates: string[] = [];
+  for (const result of results) {
+    const candidateId = extractYouTubeVideoId(result);
+    if (!isValidVideoId(candidateId) || candidateId === originalVideoId || candidates.includes(candidateId)) continue;
+    const candidateSeconds = (result.durationMs || 0) / 1000;
+    if (trackSeconds > 0 && candidateSeconds > 0 && Math.abs(candidateSeconds - trackSeconds) > 20) continue;
+    candidates.push(candidateId);
+    if (candidates.length >= 2) break;
+  }
+  for (const candidateId of candidates) {
+    try {
+      return await resolveYouTubeMusicAudioUncached(track, candidateId, quality, dataSaverEnabled, 1);
+    } catch {
+      // Try the next candidate; the caller reports the friendly error.
+    }
+  }
+  return null;
+}
+
 /**
  * Resolves a playable YouTube audio stream. Android uses NewPipe first so signed
  * and throttled URLs are deciphered; InnerTube client profiles remain fallback.
  */
-async function resolveYouTubeMusicAudioUncached(track: MusicTrack, videoId: string, quality: "standard" | "high" | "very_high", dataSaverEnabled: boolean): Promise<ResolvedYouTubeAudio> {
+async function resolveYouTubeMusicAudioUncached(track: MusicTrack, videoId: string, quality: "standard" | "high" | "very_high", dataSaverEnabled: boolean, alternateDepth = 0): Promise<ResolvedYouTubeAudio> {
   const errors: string[] = [];
   const effectiveQuality = dataSaverEnabled ? "standard" : quality;
 
   // Give NewPipe a short head start. On timeout, abort the native extraction
   // so its active HTTP connections are disconnected before InnerTube fallback.
-  const newPipeController = new AbortController();
-  let newPipeTimer: ReturnType<typeof setTimeout> | undefined;
-  const newPipeAttempt = resolveNewPipeStream(videoId, track, newPipeController.signal, effectiveQuality, dataSaverEnabled);
-  const boundedNewPipeAttempt = Promise.race([
+  const newPipeAttempt = resolveNewPipeStream(videoId, track, undefined, effectiveQuality, dataSaverEnabled)
+    .catch((error) => {
+      errors.push(error instanceof Error ? `NewPipe: ${error.message}` : `NewPipe: ${String(error)}`);
+      return null;
+    });
+  const earlyNewPipe = await Promise.race([
     newPipeAttempt,
-    new Promise<null>((resolve) => {
-      newPipeTimer = setTimeout(() => {
-        newPipeController.abort();
-        resolve(null);
-      }, 3000);
-    })
-  ]).then((stream) => stream ?? null).catch((error) => {
-    errors.push(error instanceof Error ? `NewPipe: ${error.message}` : `NewPipe: ${String(error)}`);
-    return null;
-  }).finally(() => {
-    if (newPipeTimer) clearTimeout(newPipeTimer);
-  });
-
-  const earlyNewPipe = await boundedNewPipeAttempt;
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), 3000))
+  ]);
   if (earlyNewPipe) return earlyNewPipe;
 
   // InnerTube remains the fallback when native extraction is unavailable.
@@ -309,9 +378,23 @@ async function resolveYouTubeMusicAudioUncached(track: MusicTrack, videoId: stri
     return resolvedStream;
   }
 
-  throw new Error(
-    `Could not stream "${track.title}". (${errors.join(" | ") || "No playable stream"})`
-  );
+  // InnerTube failed (bot check / unavailable): NewPipe may still be
+  // extracting — give it a bounded second window before alternates.
+  const lateNewPipe = await Promise.race([
+    newPipeAttempt,
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), 7000))
+  ]);
+  if (lateNewPipe) return lateNewPipe;
+
+  // Last resort: the same song under a different videoId (Topic/audio
+  // uploads are often embeddable and not bot-blocked when the official
+  // video is). One level only, duration-matched, max two candidates.
+  if (alternateDepth === 0) {
+    const alternate = await tryAlternateVideoId(track, videoId, quality, dataSaverEnabled).catch(() => null);
+    if (alternate) return alternate;
+  }
+
+  throw new Error(friendlyStreamError(track.title, errors));
 }
 
 /**
