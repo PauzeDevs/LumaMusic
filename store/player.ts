@@ -12,6 +12,12 @@ export function sanitizeSleepTimerMinutes(minutes: number | null): number | null
 }
 
 const safeSeconds = (value: number) => (Number.isFinite(value) && value > 0 ? value : 0);
+
+/** Player volume 0–1; non-finite input is rejected, out-of-range clamped. */
+export function sanitizeVolume(volume: number): number | undefined {
+  if (typeof volume !== "number" || !Number.isFinite(volume)) return undefined;
+  return Math.max(0, Math.min(1, volume));
+}
 import type { MusicTrack } from "../types/music";
 import type { DecodedAudioFormat } from "../services/audioEngine/types";
 
@@ -37,6 +43,8 @@ type PlayerState = {
   streamQuality: StreamQuality | null;
   decodedAudioFormat: DecodedAudioFormat | null;
   playbackRate: number;
+  /** User volume 0–1, shared by every playback route and the slider. */
+  volume: number;
   sleepTimerMinutes: number | null;
   queue: MusicTrack[];
   isShuffled: boolean;
@@ -50,6 +58,7 @@ type PlayerState = {
   setStreamQuality: (quality: StreamQuality | null) => void;
   setDecodedAudioFormat: (format: DecodedAudioFormat | null) => void;
   setPlaybackRate: (rate: number) => void;
+  setVolume: (volume: number) => void;
   setSleepTimerMinutes: (minutes: number | null) => void;
   removeFromQueue: (trackId: string) => void;
   removeQueueItemAt: (index: number) => void;
@@ -74,6 +83,7 @@ export const usePlayerStore = create<PlayerState>((set) => ({
   streamQuality: null,
   decodedAudioFormat: null,
   playbackRate: 1,
+  volume: 1,
   sleepTimerMinutes: null,
   queue: [],
   isShuffled: false,
@@ -165,6 +175,10 @@ export const usePlayerStore = create<PlayerState>((set) => ({
   setPlaybackRate: (playbackRate) => {
     if (!Number.isFinite(playbackRate)) return;
     set({ playbackRate: Math.max(0.5, Math.min(2, playbackRate)) });
+  },
+  setVolume: (volume) => {
+    const clean = sanitizeVolume(volume);
+    if (clean !== undefined) set({ volume: clean });
   },
   setSleepTimerMinutes: (sleepTimerMinutes) => {
     const clean = sanitizeSleepTimerMinutes(sleepTimerMinutes);
