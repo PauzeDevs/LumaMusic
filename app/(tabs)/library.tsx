@@ -18,6 +18,7 @@ import type { ThemePalette } from "../../theme/colors";
 import { useTheme } from "../../theme/useTheme";
 import { SiriRefreshOverlay, useSiriRefresh } from "../../components/SiriRefresh";
 import { useLibraryStore } from "../../store/library";
+import { LIMITS } from "../../store/validation";
 import { safeFileExtension } from "../../services/localStorage";
 
 export default function LibraryScreen() {
@@ -29,6 +30,7 @@ export default function LibraryScreen() {
   const localTracks = useLibraryStore((s) => s.localTracks);
   const addLocalTracks = useLibraryStore((s) => s.addLocalTracks);
   const localPlaylists = useLibraryStore((s) => s.playlists);
+  const favouriteArtists = useLibraryStore((s) => s.favouriteArtists);
   const createPlaylist = useLibraryStore((s) => s.createPlaylist);
   const [createVisible, setCreateVisible] = useState(false);
   const [playlistName, setPlaylistName] = useState("");
@@ -46,9 +48,15 @@ export default function LibraryScreen() {
       if (!documentDirectory) throw new Error("LumaMusic could not access its permanent storage directory.");
       const musicDirectory = documentDirectory + "music/";
       await FileSystem.makeDirectoryAsync(musicDirectory, { intermediates: true });
-      const knownIds = new Set(useLibraryStore.getState().localTracks.map((track) => track.id));
+      const existingLocal = useLibraryStore.getState().localTracks;
+      const knownIds = new Set(existingLocal.map((track) => track.id));
+      // Never copy files the library has no room for: copied-but-unlisted
+      // audio would sit orphaned in managed storage.
+      const room = Math.max(0, LIMITS.localTracks - existingLocal.length);
       const tracks = [];
+      const copiedByTrackId = new Map<string, string>();
       let duplicates = 0;
+      let skippedFull = 0;
       for (const asset of result.assets) {
         if (typeof asset.size === "number" && asset.size > 1024 * 1024 * 1024) {
           throw new Error(`"${asset.name}" is larger than 1 GB and was not imported.`);
@@ -67,12 +75,14 @@ export default function LibraryScreen() {
         const stableName = sourceInfo.md5.toLowerCase() + extension;
         const id = "local:" + stableName;
         if (knownIds.has(id)) { duplicates += 1; continue; }
+        if (tracks.length >= room) { skippedFull += 1; continue; }
         knownIds.add(id);
         const destinationUri = musicDirectory + stableName;
         const existing = await FileSystem.getInfoAsync(destinationUri);
         if (!existing.exists) {
           await FileSystem.copyAsync({ from: asset.uri, to: destinationUri });
           copiedDestinations.push(destinationUri);
+          copiedByTrackId.set(id, destinationUri);
         }
         tracks.push({
           id,
@@ -87,12 +97,29 @@ export default function LibraryScreen() {
           isStreamable: true
         });
       }
-      addLocalTracks(tracks);
-      Alert.alert(
-        "Audio imported",
-        tracks.length + (tracks.length === 1 ? " file is" : " files are") + " ready in your local library." +
-          (duplicates ? ` ${duplicates} duplicate${duplicates === 1 ? " was" : "s were"} skipped.` : "")
-      );
+      const inserted = addLocalTracks(tracks);
+      if (inserted < tracks.length) {
+        // The library filled up between picking and inserting: remove the
+        // copies made for tracks that did not land instead of orphaning them.
+        const orphaned = tracks.slice(inserted)
+          .map((track) => copiedByTrackId.get(track.id))
+          .filter((uri): uri is string => Boolean(uri));
+        await Promise.all(orphaned.map((uri) =>
+          FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => undefined)
+        ));
+        skippedFull += tracks.length - inserted;
+      }
+      const skippedNote =
+        (duplicates ? ` ${duplicates} duplicate${duplicates === 1 ? " was" : "s were"} skipped.` : "") +
+        (skippedFull ? ` ${skippedFull} file${skippedFull === 1 ? " was" : "s were"} not imported because your local library is full (${LIMITS.localTracks.toLocaleString()} tracks).` : "");
+      if (inserted === 0 && skippedFull > 0) {
+        Alert.alert("Local library is full", `Your local library already holds ${LIMITS.localTracks.toLocaleString()} tracks, the most LumaMusic stores. Nothing was imported.` + (duplicates ? ` ${duplicates} duplicate${duplicates === 1 ? " was" : "s were"} skipped.` : ""));
+      } else {
+        Alert.alert(
+          "Audio imported",
+          inserted + (inserted === 1 ? " file is" : " files are") + " ready in your local library." + skippedNote
+        );
+      }
     } catch (error) {
       // Roll back files copied for a batch that ultimately failed, so a
       // failed import never leaves orphaned audio eating storage.
@@ -133,6 +160,9 @@ export default function LibraryScreen() {
       localTracks.forEach((track, index) => items.push({ kind: "track", id: "local:" + track.id, track, index, queue: localTracks as typeof likedTracks }));
     }
     items.push({ kind: "content", id: "playlists", content: <View style={styles.section}><SectionHeading title="Your playlists" action="Create" onPress={() => setCreateVisible(true)} /><PlaylistStack items={localPlaylists.map((playlist) => ({ id: playlist.id, title: playlist.name, subtitle: playlist.tracks.length + " tracks · On this device", artwork: playlist.tracks[0]?.artwork, onPress: () => pushOnce({ pathname: "/playlist/[id]", params: { id: playlist.id, title: playlist.name } }) }))} emptyText="Build your own collections. They stay on this device." /></View> });
+    if (favouriteArtists.length) {
+      items.push({ kind: "content", id: "favourite-artists", content: <View style={styles.section}><SectionHeading title="Favourite artists" /><PlaylistStack items={favouriteArtists.map((artist) => ({ id: artist.id, title: artist.name || "Favourite artist", subtitle: "Favourite artist", artwork: artist.artwork || undefined, onPress: () => pushOnce({ pathname: "/artist/[id]", params: { id: artist.id, name: artist.name, artwork: artist.artwork } }) }))} /></View> });
+    }
     items.push({ kind: "content", id: "discovery", content: <View style={styles.section}><SectionHeading title="Discover playlists" action="Search" onPress={() => router.navigate("/(tabs)/search")} />{playlistsLoading ? <Text style={styles.note}>Finding playlists…</Text> : null}{playlistsError ? <Text style={styles.note}>Could not load playlists right now.</Text> : null}{!playlistsLoading && !playlistsError && playlists.length === 0 ? <Text style={styles.note}>No public playlists are available right now.</Text> : null}<PlaylistStack items={playlists.map((playlist) => ({ id: playlist.id, title: playlist.title, subtitle: playlist.subtitle, artwork: playlist.artwork, onPress: () => playlist.sourcePlaylistId ? pushOnce({ pathname: "/playlist/[id]", params: { id: playlist.sourcePlaylistId, title: playlist.title, artwork: playlist.artwork } }) : undefined }))} emptyText="No public playlists are available right now." /></View> });
     items.push({ kind: "content", id: "liked-heading", content: <View style={styles.section}><SectionHeading title="Liked songs" /></View> });
     likedTracks.forEach((track, index) => items.push({ kind: "track", id: "liked:" + track.id, track, index, queue: likedTracks }));
@@ -140,7 +170,7 @@ export default function LibraryScreen() {
     recentTracks.forEach((track, index) => items.push({ kind: "track", id: "recent:" + track.id, track, index, queue: recentTracks as typeof likedTracks }));
     if (!recentTracks.length) items.push({ kind: "content", id: "recent-empty", content: <Text style={styles.note}>Tracks you play will appear here.</Text> });
     return items;
-  }, [localTracks, recentTracks, likedTracks, localPlaylists, playlists, playlistsLoading, playlistsError, styles]);
+  }, [localTracks, recentTracks, likedTracks, localPlaylists, favouriteArtists, playlists, playlistsLoading, playlistsError, styles]);
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
       <Animated.FlatList
@@ -170,7 +200,7 @@ export default function LibraryScreen() {
             <Text style={styles.modalHint}>Your playlist is stored locally on this device.</Text>
             <View style={styles.modalActions}>
               <Pressable onPress={() => { setCreateVisible(false); setPlaylistName(""); }} style={styles.modalCancel} accessibilityRole="button" accessibilityLabel="Cancel"><Text style={styles.modalCancelText}>Cancel</Text></Pressable>
-              <Pressable disabled={!playlistName.trim()} accessibilityState={{ disabled: !playlistName.trim() }} onPress={() => { const name = playlistName.trim(); if (!name) return; createPlaylist(name); setPlaylistName(""); setCreateVisible(false); }} style={[styles.modalCreate, !playlistName.trim() && { opacity: 0.45 }]} accessibilityRole="button" accessibilityLabel="Create playlist"><Text style={styles.modalCreateText}>Create playlist</Text></Pressable>
+              <Pressable disabled={!playlistName.trim()} accessibilityState={{ disabled: !playlistName.trim() }} onPress={() => { const name = playlistName.trim(); if (!name) return; if (!createPlaylist(name)) { Alert.alert("Library is full", `You already have ${LIMITS.playlists} playlists, the most LumaMusic stores. Delete a playlist to create another.`); return; } setPlaylistName(""); setCreateVisible(false); }} style={[styles.modalCreate, !playlistName.trim() && { opacity: 0.45 }]} accessibilityRole="button" accessibilityLabel="Create playlist"><Text style={styles.modalCreateText}>Create playlist</Text></Pressable>
             </View>
           </View>
         </View>

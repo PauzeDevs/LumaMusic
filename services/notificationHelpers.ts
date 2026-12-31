@@ -43,3 +43,33 @@ export function createSerialQueue() {
     return run;
   };
 }
+
+/**
+ * Remove the server registration BEFORE forgetting the local token.
+ *
+ * The token is the only handle the server accepts for unregistering, so
+ * deleting it first (e.g. when notification permission was revoked)
+ * orphans the server row: it keeps being targeted until the server-side
+ * prune, and the user can never unregister it later. On failure the token
+ * is kept, so a later launch/sync can retry the unregister.
+ *
+ * Returns true when there is no registration left to remove (no token, or
+ * the server confirmed removal and the token was forgotten).
+ */
+export async function removeServerRegistrationBeforeForgettingToken(
+  token: string | null,
+  unregister: (token: string) => Promise<void>,
+  forgetToken: () => Promise<void>
+): Promise<boolean> {
+  if (!token) {
+    await forgetToken();
+    return true;
+  }
+  try {
+    await unregister(token);
+  } catch {
+    return false;
+  }
+  await forgetToken();
+  return true;
+}

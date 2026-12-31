@@ -75,6 +75,18 @@ export default function LyricsScreen() {
     return active;
   }, [lyrics, activeIndex, adjustedPosition]);
 
+  // Selection/share state is index-based into the previous track's lines;
+  // carrying it across a track change would share lines from the new song
+  // that the user never picked. Reset everything track-scoped on change.
+  useEffect(() => {
+    setSelectionAnchor(null);
+    setSelectedLines([]);
+    setSharePreviewOpen(false);
+    setTranslatedLines(null);
+    setTranslationError(false);
+    lineOffsets.current = [];
+  }, [track?.id]);
+
   useEffect(() => {
     const requestId = ++lyricsRequestId.current;
     if (!track) {

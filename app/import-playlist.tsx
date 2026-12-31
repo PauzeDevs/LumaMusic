@@ -153,11 +153,10 @@ export default function ImportPlaylistScreen() {
         setProgress(Math.min(entries.length, index + batch.length));
       }
       if (!isCurrent()) return;
-      const seenIds = new Set<string>();
-      const deduped = found.filter((match) => !seenIds.has(match.track.id) && Boolean(seenIds.add(match.track.id)));
-      setMatches(deduped);
-      // Duplicates used to collapse silently; report how many were skipped.
-      setDuplicateCount(found.length - deduped.length);
+      // Keep intentional repeats: a playlist that lists a song twice
+      // imports with the song twice, so nothing is skipped as a duplicate.
+      setMatches(found);
+      setDuplicateCount(0);
       setUnmatched(missing);
       setPreviewed(true);
     } catch (error) {
@@ -210,10 +209,10 @@ export default function ImportPlaylistScreen() {
           return;
         }
         if (playlistName.trim() === "Imported playlist") setPlaylistName("YouTube Music playlist");
-        const seenIds = new Set<string>();
-        const deduped = tracks.filter((track) => !seenIds.has(track.id) && Boolean(seenIds.add(track.id)));
-        setMatches(deduped.map((track) => ({ entry: { title: track.title, artist: track.artist }, track })));
-        setDuplicateCount(tracks.length - deduped.length);
+        // Preview before saving (batch E flow); intentional repeats are
+        // kept, and the playlist-cap check happens in savePlaylist.
+        setMatches(tracks.map((track) => ({ entry: { title: track.title, artist: track.artist }, track })));
+        setDuplicateCount(0);
         setUnmatched([]);
         setSaved(false);
         setPreviewed(true);
@@ -231,10 +230,21 @@ export default function ImportPlaylistScreen() {
   const savePlaylist = () => {
     if (matches.length === 0 || saved || savingRef.current) return;
     savingRef.current = true;
-    setSaved(true);
     const name = playlistName.trim() || "Imported playlist";
-    const createdId = createPlaylistWithTracks(name, matches.map((match) => match.track));
-    router.replace({ pathname: "/playlist/[id]", params: { id: createdId, title: name } });
+    const created = createPlaylistWithTracks(name, matches.map((match) => match.track));
+    if (!created) {
+      savingRef.current = false;
+      Alert.alert("Library is full", "You already have 200 playlists, the most LumaMusic stores. Delete a playlist, then save again — nothing was saved.");
+      return;
+    }
+    setSaved(true);
+    if (created.droppedCount > 0) {
+      Alert.alert("Playlist saved", `${created.trackCount.toLocaleString()} tracks saved; ${created.droppedCount.toLocaleString()} tracks past the 1,000-track playlist limit were not saved.`, [
+        { text: "Open playlist", onPress: () => router.replace({ pathname: "/playlist/[id]", params: { id: created.id, title: name } }) }
+      ]);
+      return;
+    }
+    router.replace({ pathname: "/playlist/[id]", params: { id: created.id, title: name } });
   };
 
   return (
