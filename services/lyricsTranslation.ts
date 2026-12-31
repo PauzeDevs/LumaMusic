@@ -13,6 +13,12 @@ export function clearLyricsTranslationCache(): void {
 const MAX_BATCH_BYTES = 400;
 const MAX_BATCH_LINES = 8;
 const MAX_RESPONSE_BYTES = 512 * 1024;
+const BATCH_TIMEOUT_MS = 10_000;
+// Record-separator line between lyric lines. Joining with plain newlines
+// misaligned every line after one whose translation contained (or lost)
+// a newline; a delimiter token keeps lines aligned, with newline-split
+// as fallback when a provider mangles the token.
+const LINE_DELIMITER = "\u241e";
 
 function decodeEntities(value: string): string {
   return value
@@ -65,26 +71,46 @@ export function splitLineByBytes(line: string, maxBytes = MAX_BATCH_BYTES): stri
 }
 
 async function translateBatch(lines: string[], language: string, signal?: AbortSignal): Promise<string[]> {
-  const source = lines.join("\n");
+  const source = lines.join(`\n${LINE_DELIMITER}\n`);
   const params = new URLSearchParams({ q: source, langpair: `auto|${language}` });
-  const response = await fetch(`https://api.mymemory.translated.net/get?${params.toString()}`, {
-    headers: { Accept: "application/json" },
-    signal
-  });
-  if (!response.ok) throw new Error(`Translation service returned ${response.status}.`);
-  const payload = await readBoundedJson<{
-    responseStatus?: number | string;
-    responseData?: { translatedText?: unknown };
-  }>(response, MAX_RESPONSE_BYTES, "Translation service");
-  const translated = payload?.responseData?.translatedText;
-  if (Number(payload?.responseStatus) !== 200 || typeof translated !== "string") {
-    throw new Error("Translation service could not translate this section.");
+  // Per-batch timeout: one hung request used to stall the whole
+  // translation forever (only caller cancellation could end it).
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), BATCH_TIMEOUT_MS);
+  const onCallerAbort = () => controller.abort();
+  if (signal?.aborted) controller.abort();
+  else signal?.addEventListener("abort", onCallerAbort, { once: true });
+  try {
+    const response = await fetch(`https://api.mymemory.translated.net/get?${params.toString()}`, {
+      headers: { Accept: "application/json" },
+      signal: controller.signal
+    });
+    if (!response.ok) throw new Error(`Translation service returned ${response.status}.`);
+    const payload = await readBoundedJson<{
+      responseStatus?: number | string;
+      responseData?: { translatedText?: unknown };
+    }>(response, MAX_RESPONSE_BYTES, "Translation service");
+    const translated = payload?.responseData?.translatedText;
+    if (Number(payload?.responseStatus) !== 200 || typeof translated !== "string") {
+      throw new Error("Translation service could not translate this section.");
+    }
+    const decoded = decodeEntities(translated);
+    let result = decoded.split(new RegExp(`\\s*${LINE_DELIMITER}\\s*`));
+    if (result.length !== lines.length) {
+      const byNewline = decoded.split(/\r?\n/).filter((part) => part.trim() !== LINE_DELIMITER);
+      if (byNewline.length >= result.length) result = byNewline;
+    }
+    // A missing/short result line falls back to that line's original text.
+    return lines.map((line, index) => result[index]?.trim() || line);
+  } catch (error) {
+    if (controller.signal.aborted && !signal?.aborted) {
+      throw new Error("Translation service timed out.");
+    }
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", onCallerAbort);
   }
-  const result = decodeEntities(translated).split(/\r?\n/);
-  // A missing/short result line falls back to that line's original text.
-  // Previously every missing line was filled with the entire translated
-  // batch repeated.
-  return lines.map((line, index) => result[index]?.trim() || line);
 }
 
 /** Translates lyric lines in small batches; original timestamps and word timing remain untouched. */
@@ -117,6 +143,8 @@ export async function translateLyricLines(
   });
 
   const pending = [...pendingByText.entries()].map(([text, indexes]) => ({ text, indexes }));
+  let anyBatchSucceeded = false;
+  let anyBatchFailed = false;
 
   for (let start = 0; start < pending.length;) {
     if (signal?.aborted) throw new Error("Translation cancelled.");
@@ -141,6 +169,7 @@ export async function translateLyricLines(
     // A single line split into chunks may itself exceed the byte budget
     // across chunks; translate chunk groups within budget.
     const translatedChunks: string[] = [];
+    const chunkSucceeded: boolean[] = [];
     for (let chunkStart = 0; chunkStart < flatChunks.length;) {
       const group: string[] = [];
       let groupBytes = 0;
@@ -152,14 +181,28 @@ export async function translateLyricLines(
         groupBytes += chunkBytes;
         chunkStart += 1;
       }
-      translatedChunks.push(...await translateBatch(group, language, signal));
+      try {
+        const translated = await translateBatch(group, language, signal);
+        translatedChunks.push(...translated);
+        for (let i = 0; i < group.length; i++) chunkSucceeded.push(true);
+        anyBatchSucceeded = true;
+      } catch (error) {
+        if (signal?.aborted) throw error;
+        // Partial failure: keep the lines that did translate; this group
+        // falls back to the original text instead of discarding everything.
+        anyBatchFailed = true;
+        translatedChunks.push(...group);
+        for (let i = 0; i < group.length; i++) chunkSucceeded.push(false);
+      }
     }
 
     let cursor = 0;
     for (const item of batch) {
       const value = translatedChunks.slice(cursor, cursor + item.chunks.length).join(" ").trim() || item.text;
+      const succeeded = chunkSucceeded.slice(cursor, cursor + item.chunks.length).every(Boolean);
       cursor += item.chunks.length;
       for (const index of item.indexes) output[index] = value;
+      if (!succeeded) continue; // never cache a fallback as a translation
       cache.set(`${language}::${item.text}`, value);
       while (cache.size > CACHE_LIMIT) {
         const oldest = cache.keys().next().value;
@@ -167,6 +210,11 @@ export async function translateLyricLines(
         cache.delete(oldest);
       }
     }
+  }
+  // Everything failed: surface the error so the UI can say so, instead of
+  // silently presenting the original as a "translation".
+  if (anyBatchFailed && !anyBatchSucceeded && pending.length > 0) {
+    throw new Error("Translation service could not translate these lyrics.");
   }
   return output;
 }

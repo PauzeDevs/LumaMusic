@@ -8,6 +8,9 @@ export type PlaylistLink =
 export function parsePlaylistLink(raw: string): PlaylistLink | null {
   let url: URL;
   try { url = new URL(raw.trim()); } catch { return null; }
+  // http links are accepted as input but never fetched as-is: every
+  // fetchUrl below is rebuilt as https from the validated ID, so pasted
+  // credentials/query strings can never ride along to the provider.
   if (url.protocol !== "https:" && url.protocol !== "http:") return null;
   const host = url.hostname.toLowerCase().replace(/^www\./, "");
   const parts = url.pathname.split("/").filter(Boolean);
@@ -20,8 +23,13 @@ export function parsePlaylistLink(raw: string): PlaylistLink | null {
     return null;
   }
   if (host === "music.apple.com") {
-    const id = parts.find((part) => /^pl\.[A-Za-z0-9]+$/.test(part));
-    if (id) return { provider: "apple", id, fetchUrl: url.toString() };
+    // User playlists are pl.u-XXXX (with _ and -); the old alphanumeric-only
+    // pattern rejected every one of them.
+    const id = parts.find((part) => /^pl\.[A-Za-z0-9_-]+$/.test(part));
+    if (id) {
+      const storefront = /^[a-z]{2}$/.test(parts[0] ?? "") ? parts[0] : "us";
+      return { provider: "apple", id, fetchUrl: `https://music.apple.com/${storefront}/playlist/${id}` };
+    }
     return null;
   }
   if (host === "music.youtube.com" || host === "youtube.com" || host === "m.youtube.com") {
@@ -44,7 +52,7 @@ export function extractSpotifyEmbed(html: string): { name: string; entries: Impo
     const trackList = Array.isArray(entity?.trackList) ? entity.trackList : [];
     return {
       name: clean(entity?.name ?? entity?.title),
-      entries: trackList
+      entries: trackList.slice(0, 1000)
         .map((track: Record<string, unknown>) => ({ title: clean(track?.title), artist: clean(track?.subtitle) }))
         .filter((entry: ImportedPlaylistEntry) => entry.title)
     };
@@ -63,7 +71,9 @@ export function extractApplePlaylist(html: string): { name: string; entries: Imp
     while (stack.length && visited < 50_000) {
       const current = stack.pop(); visited += 1;
       if (!current || typeof current !== "object") continue;
-      if (Array.isArray(current)) { stack.push(...current); continue; }
+      // Loop-push: spreading a huge array into push() throws RangeError
+      // (call-stack argument limit) on large serialized payloads.
+      if (Array.isArray(current)) { for (const item of current) stack.push(item); continue; }
       const record = current as Record<string, unknown>;
       const title = clean(record.name ?? record.title);
       const artist = clean(record.artistName ?? record.artist);
@@ -80,13 +90,52 @@ export function extractApplePlaylist(html: string): { name: string; entries: Imp
   return { name, entries };
 }
 
+const MAX_PLAYLIST_PAGE_BYTES = 2_000_000;
+
+/**
+ * Bounded streaming read: download at most maxBytes, then cancel. The old
+ * code downloaded the whole (unbounded) body and sliced afterwards, so a
+ * huge or endless page was fully buffered in memory first. Extraction
+ * works on the prefix, exactly as the old slice did.
+ */
+export async function readPlaylistPageText(response: Response, maxBytes = MAX_PLAYLIST_PAGE_BYTES): Promise<string> {
+  const body = (response as { body?: { getReader?: () => { read: () => Promise<{ done: boolean; value?: Uint8Array }>; cancel: () => Promise<void> | void } } | null }).body;
+  const reader = typeof body?.getReader === "function" ? body.getReader() : null;
+  if (!reader) return (await response.text()).slice(0, maxBytes);
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (!value || value.length === 0) continue;
+    if (total + value.length > maxBytes) {
+      chunks.push(value.subarray(0, maxBytes - total));
+      total = maxBytes;
+      try { await reader.cancel(); } catch { /* best effort */ }
+      break;
+    }
+    chunks.push(value);
+    total += value.length;
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { merged.set(chunk, offset); offset += chunk.length; }
+  const Decoder = (globalThis as { TextDecoder?: typeof TextDecoder }).TextDecoder;
+  if (Decoder) return new Decoder("utf-8").decode(merged);
+  let binary = "";
+  for (let index = 0; index < merged.length; index += 0x8000) {
+    binary += String.fromCharCode(...merged.subarray(index, index + 0x8000));
+  }
+  try { return decodeURIComponent(escape(binary)); } catch { return binary; }
+}
+
 export async function fetchPlaylistLinkEntries(link: Exclude<PlaylistLink, { provider: "youtube" }>): Promise<{ name: string; entries: ImportedPlaylistEntry[] }> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 15_000);
   try {
     const response = await fetch(link.fetchUrl, { signal: controller.signal, headers: { Accept: "text/html" } });
     if (!response.ok) throw new Error(`Playlist page returned ${response.status}. It may be private or unavailable.`);
-    const html = (await response.text()).slice(0, 2_000_000);
+    const html = await readPlaylistPageText(response);
     return link.provider === "spotify" ? extractSpotifyEmbed(html) : extractApplePlaylist(html);
   } finally { clearTimeout(timer); }
 }

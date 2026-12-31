@@ -1273,6 +1273,10 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
   }, [pausePlayback, player, retryCurrentTrackManually, setIntent]);
 
   const restartCurrentTrack = useCallback(async (state: PlayerStoreState, play: boolean) => {
+    // A restart (repeat-one, single-track repeat-all, Previous >3s) is a
+    // new listening session: without beginTrack, repeat-one replays never
+    // counted as plays and their seconds merged into the first session.
+    useListeningStatsStore.getState().beginTrack();
     // Restart the already-loaded source instead of resolving the stream
     // again. Re-resolving at the end of every song can fail or leave
     // repeat-one silent.
