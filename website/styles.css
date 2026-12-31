@@ -65,7 +65,7 @@ h1{font-size:clamp(56px,9vw,104px);line-height:.98;letter-spacing:-.035em;
 
 /* ---------- Phone mockups ---------- */
 .phones{display:flex;justify-content:center;align-items:flex-end;gap:clamp(10px,3vw,36px);margin-top:56px}
-.phone{margin:0}.hero-shot{display:block;width:250px;height:auto;border:3px solid #33333d;border-radius:40px;box-shadow:0 40px 90px rgba(0,0,0,.6);background:var(--surface)}.phone-main .hero-shot{width:280px}.phone figcaption{color:var(--faint);font-size:13px;margin-top:14px;font-weight:600}
+.phone{margin:0}.phone figcaption{color:var(--faint);font-size:13px;margin-top:14px;font-weight:600}
 .screen{width:250px;height:510px;background:var(--surface);border:3px solid #33333d;border-radius:40px;
   overflow:hidden;position:relative;text-align:left;padding:18px;box-shadow:0 40px 90px rgba(0,0,0,.6);
   font-size:15px;line-height:1.45}
@@ -244,7 +244,7 @@ footer{margin-top:var(--section-y);border-top:1px solid var(--line);color:var(--
   .footer-brand{grid-column:span 2}
 }
 @media(max-width:560px){
-  .phone-main .screen{width:min(280px,86vw);height:540px}.phone-main .hero-shot{width:min(280px,86vw)}
+  .phone-main .screen{width:min(280px,86vw);height:540px}
   .tour-phone .screen{width:min(280px,86vw)}
   .cta .btn{width:100%}
   .download-panel{padding:48px 22px}
@@ -306,3 +306,42 @@ header.nav.wrap{display:flex;align-items:center;justify-content:space-between;ga
 .showcase-card figcaption{padding:16px 4px 4px}
 .showcase-card figcaption b{display:block;font-family:var(--font-display);font-size:19px;letter-spacing:-.02em;margin-bottom:4px}
 .showcase-card figcaption span{color:var(--muted);font-size:15px;line-height:1.5}
+
+/* ---------- Redesign v18: screenshot-led, mochy-inspired patterns, Luma identity ---------- */
+.hero-phones{align-items:flex-end;perspective:1200px}
+.hero-phones .phone img{width:100%;height:auto;display:block;border-radius:36px;border:3px solid #33333d;box-shadow:0 40px 90px rgba(0,0,0,.6)}
+.hero-phones .phone{width:min(250px,26vw)}
+.hero-phones .phone-main{width:min(300px,34vw);z-index:2}
+.hero-phones .tilt-l{transform:rotate(-5deg) translateY(18px)}
+.hero-phones .tilt-r{transform:rotate(5deg) translateY(18px)}
+.hero-phones .phone-recap{display:none}
+@media(min-width:1100px){.hero-phones .phone-recap{display:block;width:210px;transform:rotate(8deg) translateY(30px);opacity:.9}}
+@keyframes floaty{0%,100%{margin-bottom:0}50%{margin-bottom:12px}}
+.hero-phones .phone-main{animation:floaty 6s ease-in-out infinite}
+.marquee{overflow:hidden;white-space:nowrap;border-block:1px solid var(--line);padding:14px 0;font-family:var(--font-display);font-weight:800;letter-spacing:.14em;font-size:14px;color:var(--muted)}
+.marquee span{display:inline-block;animation:marq 28s linear infinite}
+.marquee:hover span{animation-play-state:paused}
+@keyframes marq{to{transform:translateX(-100%)}}
+.reveal{opacity:0;transform:translateY(28px);transition:opacity .7s ease,transform .7s ease}
+.reveal.in{opacity:1;transform:none}
+.tour-screen{width:min(300px,80vw);aspect-ratio:640/1292;background:#000;border:3px solid #33333d;border-radius:40px;overflow:hidden;position:relative;box-shadow:0 40px 90px rgba(0,0,0,.6);margin-inline:auto}
+.tour-img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transform:translateX(24px);transition:opacity .45s ease,transform .45s ease;pointer-events:none}
+.tour-img.is-active{opacity:1;transform:none}
+.tour-screen .mini-player{position:absolute;left:12px;right:12px;bottom:76px;display:flex;align-items:center;gap:12px;background:rgba(22,22,29,.82);backdrop-filter:blur(16px);border:1px solid var(--line);border-radius:16px;padding:10px 14px}
+.tour-screen .mini-player div{flex:1;text-align:left}.tour-screen .mini-player b,.tour-screen .mini-player small{display:block}
+.tour-screen .mini-player small{color:var(--muted)}
+.tour-screen .mini-player button{background:var(--red);color:#fff;border:0;width:40px;height:40px;border-radius:50%;font-size:16px;cursor:pointer}
+.tour-screen .tab-bar{position:absolute;left:0;right:0;bottom:0;display:grid;grid-template-columns:repeat(4,1fr);background:rgba(11,11,16,.88);backdrop-filter:blur(18px);border-top:1px solid var(--line);padding:8px 4px calc(8px + env(safe-area-inset-bottom))}
+.tour-screen .tab-bar button{background:none;border:0;color:var(--muted);font:inherit;font-size:17px;padding:6px 2px;border-radius:12px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px}
+.tour-screen .tab-bar button small{font-size:10px;font-weight:600}
+.tour-screen .tab-bar button.is-active{color:#fff;background:rgba(255,255,255,.1)}
+.tour-screen .tab-bar button:focus-visible,.tour-screen .mini-player button:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+.bento .card{transition:transform .25s ease,border-color .25s ease}
+.bento .card:hover{transform:translateY(-6px)}
+.caveat{color:var(--faint);font-size:14px;margin-top:10px}
+.review-card{transition:transform .25s ease}.review-card:hover{transform:translateY(-4px)}
+@media(max-width:640px){.hero-phones .phone{width:30vw}.hero-phones .phone-main{width:38vw}.nav nav{display:none}}
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important}
+  .reveal{opacity:1;transform:none}html{scroll-behavior:auto}
+}
