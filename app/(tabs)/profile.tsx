@@ -15,13 +15,16 @@ import { router } from "expo-router";
 import { useMemo, useState } from "react";
 
 const settings = [
-  { icon: "stats-chart-outline", title: "Listening Stats", subtitle: "Your Replay, listening time and top tracks" },
-  { icon: "notifications-outline", title: "Notifications", subtitle: "New music and updates" },
-  { icon: "extension-puzzle-outline", title: "Modules", subtitle: "Add features and build your own look" },
-  { icon: "color-palette-outline", title: "Appearance", subtitle: "Colours, motion and listening layout" },
-  { icon: "musical-notes-outline", title: "Playback", subtitle: "Playback, progress and sound controls" },
-  { icon: "shield-checkmark-outline", title: "Privacy", subtitle: "Your data and listening activity" },
-  { icon: "information-circle-outline", title: "About LumaMusic", subtitle: "Version 0.1.0 · PauzeDevs" }
+  { icon: "stats-chart-outline", title: "Listening Stats", subtitle: "Your Replay, listening time and top tracks", keywords: "recap replay minutes plays top songs artists" },
+  { icon: "notifications-outline", title: "Notifications", subtitle: "New music and updates", keywords: "alerts push updates" },
+  { icon: "extension-puzzle-outline", title: "Modules", subtitle: "Add features and build your own look", keywords: "lossless muzo flac crossfade data saver sleep timer lyrics video theme" },
+  { icon: "color-palette-outline", title: "Appearance", subtitle: "Colours, motion and listening layout", keywords: "theme accent surface glass dark light motion" },
+  { icon: "musical-notes-outline", title: "Playback", subtitle: "Playback, progress and sound controls", keywords: "audio lab equalizer eq bass reverb balance spatial quality bitrate crossfade data saver" },
+  { icon: "heart-outline", title: "Liked Songs", subtitle: "Songs you have liked", keywords: "favourites favorites hearts" },
+  { icon: "folder-outline", title: "Storage", subtitle: "Imported audio on this device", keywords: "local files downloads space delete imported" },
+  { icon: "download-outline", title: "Import Playlist", subtitle: "Bring a playlist from another app", keywords: "spotify csv json m3u transfer export" },
+  { icon: "shield-checkmark-outline", title: "Privacy", subtitle: "Your data and listening activity", keywords: "data delete clear account" },
+  { icon: "information-circle-outline", title: "About LumaMusic", subtitle: "Version 0.1.0 · PauzeDevs", keywords: "version github" }
 ] as const;
 
 export default function ProfileScreen() {
@@ -39,7 +42,7 @@ export default function ProfileScreen() {
   const filteredSettings = useMemo(() => {
     const query = settingsQuery.trim().toLocaleLowerCase();
     if (!query) return settings;
-    return settings.filter((item) => `${item.title} ${item.subtitle}`.toLocaleLowerCase().includes(query));
+    return settings.filter((item) => `${item.title} ${item.subtitle} ${item.keywords}`.toLocaleLowerCase().includes(query));
   }, [settingsQuery]);
   const openSetting = (title: string) => {
     switch (title) {
@@ -49,7 +52,10 @@ export default function ProfileScreen() {
       case "Notifications": router.navigate("/notifications"); break;
       case "Modules": router.navigate("/modules"); break;
       case "Appearance": router.navigate("/appearance"); break;
-      default: void Linking.openURL("https://github.com/PauzeDevs/LumaMusic");
+      case "Liked Songs": router.navigate("/liked"); break;
+      case "Storage": router.navigate("/storage"); break;
+      case "Import Playlist": router.navigate("/import-playlist"); break;
+      default: void Linking.openURL("https://github.com/PauzeDevs/LumaMusic").catch(() => undefined);
     }
   };
   return (
@@ -87,7 +93,7 @@ export default function ProfileScreen() {
           id: playlist.id,
           title: playlist.name,
           subtitle: playlist.tracks.length + (playlist.tracks.length === 1 ? " track" : " tracks") + " · On this device",
-          artwork: playlist.tracks[0]?.artwork,
+          artwork: playlist.coverUri || playlist.tracks[0]?.artwork,
           onPress: () => pushOnce({ pathname: "/playlist/[id]", params: { id: playlist.id, title: playlist.name } })
         }))} />
         <View style={styles.sectionHeader}><Text style={styles.sectionTitle}>Preferences</Text><Text style={styles.sectionMeta}>PERSONALISE</Text></View>

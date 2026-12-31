@@ -1,3 +1,4 @@
+import { safeArtworkParam } from "../../services/artworkUrl";
 import { Ionicons } from "@react-native-vector-icons/ionicons/static";
 import { PageEntrance } from "../../components/PageEntrance";
 import { router, useLocalSearchParams } from "expo-router";
@@ -53,7 +54,7 @@ export default function PlaylistScreen() {
   const createPlaylistWithTracks = useLibraryStore((state) => state.createPlaylistWithTracks);
   const [filter, setFilter] = useState("");
   const remoteTitle = String(params.title ?? "Playlist");
-  const remoteArtwork = String(params.artwork ?? "");
+  const remoteArtwork = safeArtworkParam(params.artwork);
   const remotePlaylist = !localPlaylist && Boolean(id);
   const remoteTracksQuery = useQuery({
     queryKey: ["youtubeMusic", "playlist", id],

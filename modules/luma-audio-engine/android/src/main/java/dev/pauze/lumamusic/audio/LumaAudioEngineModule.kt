@@ -21,13 +21,6 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
-import java.io.File
-import java.io.PrintWriter
-import java.io.StringWriter
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-import java.util.TimeZone
 import java.util.concurrent.atomic.AtomicBoolean
 
 @UnstableApi
@@ -64,6 +57,7 @@ class LumaAudioEngineModule : Module() {
   private var catalogDurationSeconds: Double = 0.0
   private var lastError: String? = null
   private var foregroundPlaybackStarted = false
+  private var sleepTimerRunnable: Runnable? = null
   // Signature of the last emitted state, excluding position. Lets the
   // progress emitter stay silent while paused/idle instead of emitting an
   // identical state every 250ms forever.
@@ -145,7 +139,7 @@ class LumaAudioEngineModule : Module() {
         LumaCrossfadeGuard.Decision.CANCEL -> {
           // Incoming ended or stalled past the timeout: restore the outgoing
           // deck to full volume rather than leaving it faded forever.
-          cancelCrossfadeInternal()
+          cancelCrossfadeInternal(notifyJs = true)
           emitState(outgoing)
         }
         LumaCrossfadeGuard.Decision.WAIT_PAUSED -> {
@@ -218,13 +212,13 @@ class LumaAudioEngineModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("LumaAudioEngine")
-    Events("onStateChange", "onCrossfadeComplete", "onMediaItemRequested", "onTransportControlRequested")
+    Events("onStateChange", "onCrossfadeComplete", "onCrossfadeCancelled", "onSleepTimerFired", "onMediaItemRequested", "onTransportControlRequested")
 
     OnCreate {
       released.set(false)
       val context = appContext.reactContext?.applicationContext
         ?: throw IllegalStateException("React context is not available.")
-      installCrashLogHandler(context)
+      LumaCrashLog.install(context)
 
       // The service and React Native module must share one player.
       LumaMediaLibraryService.setTrackRequestListener { trackId ->
@@ -523,6 +517,29 @@ class LumaAudioEngineModule : Module() {
       }
     }
 
+    // Native sleep timer: a JS setTimeout can fire minutes late (or not at
+    // all) when the JS thread is frozen screen-off, while native playback
+    // keeps going. The main-looper handler here runs regardless.
+    AsyncFunction("setSleepTimer") { delayMs: Double?, promise: Promise ->
+      runOnMain(promise) {
+        sleepTimerRunnable?.let { handler.removeCallbacks(it) }
+        sleepTimerRunnable = null
+        if (delayMs != null && delayMs.isFinite() && delayMs > 0.0) {
+          val runnable = Runnable {
+            sleepTimerRunnable = null
+            cancelCrossfadeInternal(notifyJs = true)
+            player?.pause()
+            incomingPlayer?.pause()
+            player?.let { emitState(it) }
+            if (!released.get()) sendEvent("onSleepTimerFired", emptyMap<String, Any?>())
+          }
+          sleepTimerRunnable = runnable
+          handler.postDelayed(runnable, delayMs.toLong().coerceAtMost(12L * 60L * 60L * 1000L))
+        }
+        null
+      }
+    }
+
     AsyncFunction("release") { promise: Promise ->
       runOnMain(promise) { cancelCrossfadeInternal(); requirePlayer().stop(); emitState(requirePlayer()); null }
     }
@@ -534,63 +551,6 @@ class LumaAudioEngineModule : Module() {
         handler.post { detachModule() }
       }
     }
-  }
-
-  /**
-   * JVM uncaught-exception capture: append the stack to crash-log.txt in the
-   * app files directory — the same file services/crashLog.ts reads via
-   * expo-file-system (Android documentDirectory is context.filesDir) and
-   * offers to share on next launch. The previous handler is always invoked
-   * afterwards so platform crash behaviour is unchanged. Installed once per
-   * process; a JS/native crash during playback previously left no stack.
-   */
-  private fun installCrashLogHandler(context: android.content.Context) {
-    synchronized(crashHandlerLock) {
-      if (crashHandlerInstalled) return
-      crashHandlerInstalled = true
-    }
-    val filesDir = context.filesDir
-    val previous = Thread.getDefaultUncaughtExceptionHandler()
-    Thread.setDefaultUncaughtExceptionHandler { thread, error ->
-      try {
-        writeCrashLog(filesDir, thread, error)
-      } catch (_: Throwable) {
-        // Crash capture must never mask the original crash.
-      }
-      if (previous != null) {
-        previous.uncaughtException(thread, error)
-      } else {
-        // No platform handler to delegate to: preserve the default outcome.
-        android.os.Process.killProcess(android.os.Process.myPid())
-      }
-    }
-  }
-
-  private fun writeCrashLog(filesDir: File, thread: Thread, error: Throwable) {
-    val stack = StringWriter().also { writer ->
-      PrintWriter(writer).use { error.printStackTrace(it) }
-    }.toString()
-    // SimpleDateFormat, not java.time: no API-26/desugaring assumption.
-    val timestamp = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
-      .apply { timeZone = TimeZone.getTimeZone("UTC") }
-      .format(Date())
-    val entry = "[" + timestamp + "] native: " +
-      error.javaClass.name + ": " + (error.message ?: "(no message)") +
-      " (thread " + thread.name + ")\n" + stack.trimEnd()
-    val file = File(filesDir, CRASH_LOG_FILENAME)
-    val existing = if (file.exists()) file.readText() else ""
-    var next = if (existing.isBlank()) entry else existing.trimEnd() + "\n---\n" + entry
-    // Same ~64K cap as services/crashLog.ts; drop oldest whole entries.
-    while (next.length > CRASH_LOG_MAX_CHARS) {
-      val separator = next.indexOf("\n---\n")
-      if (separator == -1) break
-      next = next.substring(separator + 5)
-    }
-    if (next.length > CRASH_LOG_MAX_CHARS) {
-      val marker = "\n\u2026[crash log truncated]"
-      next = next.substring(0, CRASH_LOG_MAX_CHARS - marker.length) + marker
-    }
-    file.writeText(next + "\n")
   }
 
   private fun startMediaLibraryService() {
@@ -663,6 +623,9 @@ class LumaAudioEngineModule : Module() {
       .setLoadControl(LumaSharedPlayer.fastStartLoadControl())
       .setLooper(Looper.getMainLooper())
       .build().apply {
+        // Keep CPU/Wi-Fi awake while streaming screen-off; without a wake
+        // mode Android can stall network playback once the device sleeps.
+        setWakeMode(C.WAKE_MODE_NETWORK)
         // Same becoming-noisy pause as the main deck: after promotion this
         // deck IS the main deck, and mid-crossfade an unplug must not
         // leave the incoming track playing through the speaker.
@@ -681,8 +644,10 @@ class LumaAudioEngineModule : Module() {
             // too would emit every error twice.
             if (this@apply === incomingPlayer) {
               // Incoming deck failed: cancel the fade/preload and restore
-              // the outgoing deck to full volume.
-              cancelCrossfadeInternal()
+              // the outgoing deck to full volume. JS still marks this
+              // preload ready, so tell it — otherwise it tries to fade into
+              // a dead deck and the next intro is eaten at volume 0.
+              cancelCrossfadeInternal(notifyJs = true)
               player?.let { emitState(it) }
             }
           }
@@ -712,10 +677,14 @@ class LumaAudioEngineModule : Module() {
    * seek, load, incoming error/stall, JS cancelCrossfade) goes through here
    * so the outgoing deck is never left at partial crossfade volume.
    */
-  private fun cancelCrossfadeInternal() {
+  private fun cancelCrossfadeInternal(notifyJs: Boolean = false) {
     handler.removeCallbacks(crossfadeEmitter)
+    val cancelledTrackId = incomingTrackId
     if (crossfadeActive || incomingPlayer != null) player?.volume = userVolume
     discardIncomingPlayer()
+    if (notifyJs && cancelledTrackId != null && !released.get()) {
+      sendEvent("onCrossfadeCancelled", mapOf("trackId" to cancelledTrackId))
+    }
   }
 
   /** Resume a paused crossfade: both decks playing, waits re-armed, emitter running. */
@@ -875,10 +844,5 @@ class LumaAudioEngineModule : Module() {
   private companion object {
     /** Paused/idle heartbeat: slow enough to not spam JS, fast enough to self-heal state. */
     const val PAUSED_HEARTBEAT_MS = 2_000L
-    // Must match services/crashLog.ts (same file, same cap).
-    const val CRASH_LOG_FILENAME = "crash-log.txt"
-    const val CRASH_LOG_MAX_CHARS = 64 * 1024
-    private val crashHandlerLock = Any()
-    @Volatile private var crashHandlerInstalled = false
   }
 }

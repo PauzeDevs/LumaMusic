@@ -44,12 +44,16 @@ internal object LumaSharedPlayer {
   private fun getOrCreateLocked(context: Context): ExoPlayer {
     sharedPlayer?.let { return it }
     val appContext = context.applicationContext
+    // Android Auto can create this player without the JS module ever
+    // loading; crash capture must exist in that process too.
+    LumaCrashLog.install(appContext)
     val processor = LumaPcmAudioProcessor()
     val created = ExoPlayer.Builder(appContext, LumaRenderersFactory(appContext, processor))
       .setLoadControl(fastStartLoadControl())
       .setLooper(Looper.getMainLooper())
       .build()
       .apply {
+        setWakeMode(C.WAKE_MODE_NETWORK)
         setAudioAttributes(
           AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)

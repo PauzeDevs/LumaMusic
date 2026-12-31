@@ -48,10 +48,31 @@ class LumaPcmAudioProcessorTest {
   }
 
   @Test
-  fun rejectsNonPcm16OrFloatFormats() {
+  fun rejectsNonPcmFormats() {
     val processor = LumaPcmAudioProcessor()
     assertThrows(AudioProcessor.UnhandledAudioFormatException::class.java) {
-      processor.configure(AudioProcessor.AudioFormat(48_000, 2, C.ENCODING_PCM_8BIT))
+      processor.configure(AudioProcessor.AudioFormat(48_000, 2, C.ENCODING_AC3))
     }
+  }
+
+  @Test
+  fun pcm24PassthroughPreservesBytesWhenLabIsDisabled() {
+    // Hi-res FLAC can decode to 24-bit PCM; rejecting it failed playback.
+    val processor = LumaPcmAudioProcessor()
+    processor.setAudioLab(false, floatArrayOf(0f, 0f, 0f, 0f, 0f), 0f, false, "off", 0f)
+    processor.configure(AudioProcessor.AudioFormat(96_000, 2, C.ENCODING_PCM_24BIT))
+    processor.flush()
+
+    val bytes = byteArrayOf(0x00, 0x00, 0x40, 0x00, 0x00, -0x40, -1, -1, 0x7F, 0x00, 0x00, -128)
+    val input = ByteBuffer.allocateDirect(bytes.size).order(ByteOrder.nativeOrder()).put(bytes)
+    input.flip()
+
+    processor.queueInput(input)
+    val output = processor.output
+    val outBytes = ByteArray(output.remaining())
+    output.get(outBytes)
+    assertEquals(bytes.toList(), outBytes.toList())
+    assertEquals("PCM_24BIT", processor.getDecodedAudioFormat()?.get("pcmEncoding"))
+    assertEquals(24, processor.getDecodedAudioFormat()?.get("bitDepth"))
   }
 }

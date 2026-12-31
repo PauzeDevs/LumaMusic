@@ -11,7 +11,7 @@ import type { ThemePalette } from "../theme/colors";
 import { useTheme } from "../theme/useTheme";
 import type { LyricsProviderPreference, PlayerStyle, ProgressBarStyle, SurfaceStyle } from "../store/preferences";
 import type { MusicTrack } from "../types/music";
-import { usePlayerStore } from "../store/player";
+import { sleepTimerRemainingMinutes, usePlayerStore } from "../store/player";
 import { useLibraryStore } from "../store/library";
 import { useAudioEngine } from "../providers/AudioPlayerProvider";
 import { usePreferencesStore } from "../store/preferences";
@@ -85,7 +85,16 @@ const ProgressSection = memo(function ProgressSection({
       <View ref={progressRef} style={[
         styles.progressHitArea,
         progressBarStyle === "waveform" && styles.progressHitAreaWaveform
-      ]} onLayout={onProgressLayout} {...progressPanResponder.panHandlers}>
+      ]} onLayout={onProgressLayout} {...progressPanResponder.panHandlers}
+        accessibilityRole="adjustable"
+        accessibilityLabel="Seek"
+        accessibilityValue={{ min: 0, max: Math.round(displayDuration), now: Math.round(effectivePosition), text: `${formatTime(effectivePosition)} of ${formatTime(displayDuration)}` }}
+        accessibilityActions={[{ name: "increment", label: "Forward 10 seconds" }, { name: "decrement", label: "Back 10 seconds" }]}
+        onAccessibilityAction={(event) => {
+          const delta = event.nativeEvent.actionName === "increment" ? 10 : event.nativeEvent.actionName === "decrement" ? -10 : 0;
+          if (delta !== 0 && displayDuration > 0) void onSeek(Math.max(0, Math.min(displayDuration, effectivePosition + delta)));
+        }}
+      >
         <View pointerEvents="none" style={[
           styles.progressTrack,
           progressBarStyle === "classic" && styles.progressTrackClassic,
@@ -389,6 +398,8 @@ export default function NowPlayingScreen() {
   const streamQuality = usePlayerStore((s) => s.streamQuality);
   const playbackRate = usePlayerStore((s) => s.playbackRate);
   const sleepTimerMinutes = usePlayerStore((s) => s.sleepTimerMinutes);
+  const sleepTimerEndsAt = usePlayerStore((s) => s.sleepTimerEndsAt);
+  const sleepRemaining = sleepTimerRemainingMinutes(sleepTimerEndsAt);
   const isShuffled = usePlayerStore((s) => s.isShuffled);
   const repeatMode = usePlayerStore((s) => s.repeatMode);
   const queue = usePlayerStore((s) => s.queue);
@@ -796,7 +807,7 @@ export default function NowPlayingScreen() {
         </View>
         <View style={styles.volumeRow}>
           <Ionicons name="volume-low" size={16} color="rgba(255,255,255,0.55)" />
-          <View style={styles.volumeHit} onLayout={(event) => { volumeWidth.current = Math.max(1, event.nativeEvent.layout.width); }} {...volumeResponder.panHandlers} accessibilityRole="adjustable" accessibilityLabel="Volume" accessibilityValue={{ min: 0, max: 100, now: Math.round(volume * 100) }}>
+          <View style={styles.volumeHit} onLayout={(event) => { volumeWidth.current = Math.max(1, event.nativeEvent.layout.width); }} {...volumeResponder.panHandlers} accessibilityRole="adjustable" accessibilityLabel="Volume" accessibilityValue={{ min: 0, max: 100, now: Math.round(volume * 100) }} accessibilityActions={[{ name: "increment", label: "Volume up" }, { name: "decrement", label: "Volume down" }]} onAccessibilityAction={(event) => { const delta = event.nativeEvent.actionName === "increment" ? 0.1 : event.nativeEvent.actionName === "decrement" ? -0.1 : 0; if (delta !== 0) { const v = Math.max(0, Math.min(1, Math.round((volume + delta) * 100) / 100)); setVolume(v); } }}>
             <View style={styles.volumeTrack}><View style={[styles.volumeFill, { width: `${volume * 100}%` }]} /></View>
           </View>
           <Ionicons name="volume-high" size={18} color="rgba(255,255,255,0.55)" />
@@ -828,8 +839,8 @@ export default function NowPlayingScreen() {
               { icon: "shuffle", label: "Shuffle", value: isShuffled ? "On" : "Off", active: isShuffled, action: () => toggleShuffle() },
               { icon: "repeat", label: "Repeat", value: repeatMode === "off" ? "Off" : repeatMode === "one" ? "One" : "All", active: repeatMode !== "off", action: () => cycleRepeat() },
               { icon: "speedometer-outline", label: "Playback speed", value: playbackRate + "×", active: playbackRate !== 1, action: () => cycleSpeed() },
-              { icon: "moon-outline", label: "Sleep timer", value: sleepTimerMinutes === null ? "Off" : sleepTimerMinutes === -1 ? "End of track" : sleepTimerMinutes + " min", active: sleepTimerMinutes !== null, action: () => { setMenuVisible(false); chooseSleepTimer(); } },
-              { icon: "share-social-outline", label: "Share", value: "", active: false, action: () => { setMenuVisible(false); void Share.share({ message: track.title + " by " + track.artist + " · " + (track.permalink ?? track.youtubeUrl ?? "LumaMusic") }); } },
+              { icon: "moon-outline", label: "Sleep timer", value: sleepTimerMinutes === null ? "Off" : sleepTimerMinutes === -1 ? "End of track" : (sleepRemaining ?? sleepTimerMinutes) + " min left", active: sleepTimerMinutes !== null, action: () => { setMenuVisible(false); chooseSleepTimer(); } },
+              { icon: "share-social-outline", label: "Share", value: "", active: false, action: () => { setMenuVisible(false); void Share.share({ message: track.title + " by " + track.artist + " · " + (track.permalink ?? track.youtubeUrl ?? "LumaMusic") }).catch(() => undefined); } },
               ...(lyricsEnabled ? [{ icon: "text" as const, label: "Lyrics appearance", value: "", active: false, action: () => { setMenuVisible(false); router.navigate("/lyrics"); } }] : []),
               { icon: "options-outline", label: "Audio settings", value: "", active: false, action: () => { setMenuVisible(false); router.navigate("/audio-settings"); } },
               { icon: "image-outline", label: "Player appearance", value: "", active: false, action: () => { setMenuVisible(false); setStylePickerVisible(true); } }
@@ -851,7 +862,7 @@ export default function NowPlayingScreen() {
               <View><Text style={styles.stylePickerEyebrow}>LISTEN ON YOUR TERMS</Text><Text style={styles.stylePickerTitle}>Sleep timer</Text></View>
               <Pressable onPress={() => setSleepTimerVisible(false)} accessibilityRole="button" accessibilityLabel="Close sleep timer" style={{ width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", backgroundColor: colors.surfaceSoft }}><Ionicons name="close" size={21} color={colors.text} /></Pressable>
             </View>
-            <Text style={styles.stylePickerSubtitle}>{sleepTimerMinutes === null ? "No timer is active" : sleepTimerMinutes === -1 ? "Playback stops at the end of this track" : "Timer set · " + sleepTimerMinutes + " minutes"}</Text>
+            <Text style={styles.stylePickerSubtitle}>{sleepTimerMinutes === null ? "No timer is active" : sleepTimerMinutes === -1 ? "Playback stops at the end of this track" : "Stops in " + (sleepRemaining ?? sleepTimerMinutes) + " minutes"}</Text>
             {sleepTimerOptions.map((option) => <Pressable key={option.minutes} onPress={() => applySleepTimer(option.minutes)} accessibilityRole="button" style={{ minHeight: 52, flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 14, borderRadius: 14, borderWidth: 1, borderColor: sleepTimerMinutes === option.minutes ? colors.accent : colors.border, backgroundColor: colors.surfaceSoft, marginTop: 7 }}><Text style={{ color: colors.text, fontSize: 13, fontWeight: "700" }}>{option.label}</Text>{sleepTimerMinutes === option.minutes ? <Ionicons name="checkmark-circle" size={20} color={colors.accent} /> : <Ionicons name="chevron-forward" size={17} color={colors.subtle} />}</Pressable>)}
             {sleepTimerMinutes !== null ? <Pressable onPress={() => applySleepTimer(null)} style={{ minHeight: 42, alignItems: "center", justifyContent: "center", marginTop: 8 }}><Text style={{ color: colors.danger, fontSize: 12, fontWeight: "800" }}>Cancel timer</Text></Pressable> : null}
             <Pressable onPress={() => setSleepTimerVisible(false)} style={{ minHeight: 44, alignItems: "center", justifyContent: "center", borderRadius: 14, borderWidth: 1, borderColor: colors.border, marginTop: 6 }}><Text style={{ color: colors.text, fontSize: 12, fontWeight: "800" }}>Close</Text></Pressable>

@@ -193,9 +193,17 @@ Deno.serve(async (request: Request) => {
     }
   }
 
-  if (deadTokens.length > 0) {
-    await supabase.from("device_push_tokens").delete().in("expo_push_token", deadTokens);
-    pruned += deadTokens.length;
+  // Chunked + error-checked: one huge .in() delete can exceed PostgREST
+  // URL limits at scale, and the old code counted tokens as pruned even
+  // when the delete failed.
+  for (let start = 0; start < deadTokens.length; start += 100) {
+    const chunk = deadTokens.slice(start, start + 100);
+    const { error } = await supabase.from("device_push_tokens").delete().in("expo_push_token", chunk);
+    if (error) {
+      console.error("dead token cleanup failed", error.message);
+    } else {
+      pruned += chunk.length;
+    }
   }
 
   await supabase.from("notification_sends")

@@ -268,7 +268,7 @@ export default function SearchScreen() {
                 </Pressable>
               </View>
             ))}
-            {!loading && !error && categoryErrors.length === 0 && count === 0 ? <View style={styles.stateCard}><Ionicons name="musical-notes-outline" size={25} color={colors.subtle} /><Text style={styles.stateTitle}>No matches yet</Text><Text style={styles.stateText}>Try another title, artist or mood.</Text></View> : null}
+            {!loading && !error && categoryErrors.length === 0 && count === 0 ? <View style={styles.stateCard}><Ionicons name="musical-notes-outline" size={25} color={colors.subtle} /><Text style={styles.stateTitle}>No matches yet</Text><Text style={styles.stateText}>{activeFilter === "All" ? "Try another title, artist or mood." : `No ${activeFilter.toLowerCase()} matched. Other categories may have results.`}</Text>{activeFilter !== "All" ? <Pressable onPress={() => setActiveFilter("All")} style={styles.retryButton} accessibilityRole="button" accessibilityLabel="Show all search results"><Text style={styles.retryText}>Show all results</Text></Pressable> : null}</View> : null}
 
           </ScrollReveal>
         )}
