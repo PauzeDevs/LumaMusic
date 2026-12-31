@@ -1,0 +1,49 @@
+name: Publish LumaMusic website
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "website/**"
+      - "CNAME"
+      - "assets/lumamusic-soundstage.svg"
+      - "assets/lumamusic-logo.svg"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
+      - name: Prepare website artifact
+        run: |
+          mkdir -p site/assets
+          cp -R website/. site/
+          cp CNAME site/CNAME
+          cp assets/lumamusic-soundstage.svg site/assets/lumamusic-soundstage.svg
+          cp assets/lumamusic-logo.svg site/assets/lumamusic-logo.svg
+          cp assets/lumamusic-icon.png site/assets/lumamusic-icon.png
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
