@@ -34,6 +34,15 @@ export type DecodedAudioFormat = {
 export type AudioEngineState = {
   trackId: string | null;
   isPlaying: boolean;
+  /**
+   * The player's playWhenReady: false only after an actual pause command
+   * (in-app, media session, headset, becoming-noisy). Audio-focus
+   * suppression leaves it true while isPlaying is false, which is how JS
+   * tells an external pause from a transient focus loss.
+   */
+  playWhenReady?: boolean;
+  /** ExoPlayer playbackSuppressionReason (0 = NONE, 1 = transient focus). */
+  playbackSuppressionReason?: number;
   isBuffering: boolean;
   positionSeconds: number;
   durationSeconds: number;
@@ -63,7 +72,7 @@ export type AudioLabConfiguration = {
 export interface NativeAudioEngine {
   getCapabilities(sourceKind: AudioSourceKind): Promise<AudioEngineCapabilities>;
   getState(): Promise<AudioEngineState>;
-  load(track: AudioEngineTrack, startPositionSeconds?: number): Promise<void>;
+  load(track: AudioEngineTrack, startPositionSeconds?: number, autoPlay?: boolean): Promise<void>;
   play(): Promise<void>;
   pause(): Promise<void>;
   seekTo(positionSeconds: number): Promise<void>;

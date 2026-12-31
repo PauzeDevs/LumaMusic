@@ -175,7 +175,19 @@ class LumaMediaLibraryService : MediaLibraryService() {
   override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? =
     librarySession
 
+  override fun onTaskRemoved(rootIntent: Intent?) {
+    super.onTaskRemoved(rootIntent)
+    // Swipe-from-recents while paused: stop the service so the media
+    // card does not linger and onDestroy clears the module's
+    // foreground-started flag (next play restarts the service instead of
+    // assuming a card that no longer exists). Playing playback keeps
+    // its foreground service.
+    val player = librarySession?.player
+    if (player == null || !player.playWhenReady) stopSelf()
+  }
+
   override fun onDestroy() {
+    serviceDestroyedListener?.invoke()
     librarySession?.let { removeSession(it) }
     librarySession?.release()
     librarySession = null
@@ -213,15 +225,20 @@ class LumaMediaLibraryService : MediaLibraryService() {
     @Volatile private var appContext: Context? = null
     @Volatile private var catalog: Map<String, Any?> = emptyMap()
     @Volatile private var trackRequestListener: ((String) -> Unit)? = null
-    @Volatile private var transportControlListener: ((Boolean) -> Unit)? = null
+    @Volatile private var transportControlListener: ((Map<String, Any?>) -> Unit)? = null
+    @Volatile private var serviceDestroyedListener: (() -> Unit)? = null
 
-    fun setTransportControlListener(listener: ((Boolean) -> Unit)?) {
+    fun setTransportControlListener(listener: ((Map<String, Any?>) -> Unit)?) {
       transportControlListener = listener
     }
 
-    fun requestTransportControl(next: Boolean): Boolean {
+    fun setServiceDestroyedListener(listener: (() -> Unit)?) {
+      serviceDestroyedListener = listener
+    }
+
+    private fun requestTransportControl(event: Map<String, Any?>): Boolean {
       val listener = transportControlListener ?: return false
-      listener.invoke(next)
+      listener.invoke(event)
       return true
     }
 
@@ -233,6 +250,19 @@ class LumaMediaLibraryService : MediaLibraryService() {
       appContext = context.applicationContext
     }
 
+    /**
+     * Session transport routes through JS, never the raw ExoPlayer.
+     * Play/pause used to bypass JS, so playbackIntent never updated:
+     * pausing from the lock screen/media card/headset was resurrected
+     * when the app opened, and card Play after an in-app pause stopped
+     * dead at track end. Seek bypassed crossfade cancellation, stop left
+     * a stopped player in-app Play could not revive, and repeat/shuffle
+     * mutated the deck instead of the store the UI reads. Every command
+     * falls back to the delegate only when no JS listener is registered
+     * (e.g. Android Auto bound the service before the app runtime), so
+     * transport still works then; JS additionally reconciles intent from
+     * playWhenReady for any pause that still bypasses it (becoming-noisy).
+     */
     private fun sessionPlayer(delegate: androidx.media3.common.Player): androidx.media3.common.Player =
       object : ForwardingPlayer(delegate) {
         override fun isCommandAvailable(command: Int): Boolean = when (command) {
@@ -240,6 +270,11 @@ class LumaMediaLibraryService : MediaLibraryService() {
           androidx.media3.common.Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
           androidx.media3.common.Player.COMMAND_SEEK_TO_PREVIOUS,
           androidx.media3.common.Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> true
+          // Repeat/shuffle live in the JS store, not the deck: do not
+          // offer them on the media card (the setters below still route
+          // to JS if a controller calls them anyway).
+          androidx.media3.common.Player.COMMAND_SET_REPEAT_MODE,
+          androidx.media3.common.Player.COMMAND_SET_SHUFFLE_MODE -> false
           else -> super.isCommandAvailable(command)
         }
 
@@ -249,15 +284,101 @@ class LumaMediaLibraryService : MediaLibraryService() {
             .add(androidx.media3.common.Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
             .add(androidx.media3.common.Player.COMMAND_SEEK_TO_PREVIOUS)
             .add(androidx.media3.common.Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
+            .remove(androidx.media3.common.Player.COMMAND_SET_REPEAT_MODE)
+            .remove(androidx.media3.common.Player.COMMAND_SET_SHUFFLE_MODE)
             .build()
 
         override fun hasNextMediaItem(): Boolean = transportControlListener != null || super.hasNextMediaItem()
         override fun hasPreviousMediaItem(): Boolean = transportControlListener != null || super.hasPreviousMediaItem()
 
-        override fun seekToNext() { if (!requestTransportControl(true)) super.seekToNext() }
-        override fun seekToNextMediaItem() { if (!requestTransportControl(true)) super.seekToNextMediaItem() }
-        override fun seekToPrevious() { if (!requestTransportControl(false)) super.seekToPrevious() }
-        override fun seekToPreviousMediaItem() { if (!requestTransportControl(false)) super.seekToPreviousMediaItem() }
+        override fun play() {
+          if (!requestTransportControl(mapOf("action" to "play"))) super.play()
+        }
+
+        override fun pause() {
+          if (!requestTransportControl(mapOf("action" to "pause"))) super.pause()
+        }
+
+        override fun setPlayWhenReady(playWhenReady: Boolean) {
+          // Media3 may dispatch COMMAND_PLAY_PAUSE through here instead
+          // of play()/pause(); route it the same way.
+          val action = if (playWhenReady) "play" else "pause"
+          if (!requestTransportControl(mapOf("action" to action))) {
+            super.setPlayWhenReady(playWhenReady)
+          }
+        }
+
+        override fun stop() {
+          // JS turns stop into a revivable pause; with no JS listener,
+          // pause the delegate instead of stopping it, for the same reason.
+          if (!requestTransportControl(mapOf("action" to "stop"))) super.pause()
+        }
+
+        override fun seekTo(positionMs: Long) {
+          val event = mapOf<String, Any?>(
+            "action" to "seek",
+            "positionSeconds" to positionMs.coerceAtLeast(0L) / 1000.0
+          )
+          if (!requestTransportControl(event)) super.seekTo(positionMs)
+        }
+
+        override fun seekTo(mediaItemIndex: Int, positionMs: Long) {
+          // Single-item queue: the index is meaningless, route the position.
+          val event = mapOf<String, Any?>(
+            "action" to "seek",
+            "positionSeconds" to positionMs.coerceAtLeast(0L) / 1000.0
+          )
+          if (!requestTransportControl(event)) super.seekTo(mediaItemIndex, positionMs)
+        }
+
+        override fun seekBack() {
+          val targetMs = (currentPosition - seekBackIncrement).coerceAtLeast(0L)
+          val event = mapOf<String, Any?>(
+            "action" to "seek",
+            "positionSeconds" to targetMs / 1000.0
+          )
+          if (!requestTransportControl(event)) super.seekBack()
+        }
+
+        override fun seekForward() {
+          val targetMs = currentPosition + seekForwardIncrement
+          val event = mapOf<String, Any?>(
+            "action" to "seek",
+            "positionSeconds" to targetMs / 1000.0
+          )
+          if (!requestTransportControl(event)) super.seekForward()
+        }
+
+        override fun seekToNext() {
+          if (!requestTransportControl(mapOf("action" to "next"))) super.seekToNext()
+        }
+        override fun seekToNextMediaItem() {
+          if (!requestTransportControl(mapOf("action" to "next"))) super.seekToNextMediaItem()
+        }
+        override fun seekToPrevious() {
+          if (!requestTransportControl(mapOf("action" to "previous"))) super.seekToPrevious()
+        }
+        override fun seekToPreviousMediaItem() {
+          if (!requestTransportControl(mapOf("action" to "previous"))) super.seekToPreviousMediaItem()
+        }
+
+        override fun setRepeatMode(repeatMode: Int) {
+          val mode = when (repeatMode) {
+            androidx.media3.common.Player.REPEAT_MODE_ONE -> "one"
+            androidx.media3.common.Player.REPEAT_MODE_ALL -> "all"
+            else -> "off"
+          }
+          val event = mapOf<String, Any?>("action" to "repeat", "repeatMode" to mode)
+          if (!requestTransportControl(event)) super.setRepeatMode(repeatMode)
+        }
+
+        override fun setShuffleModeEnabled(shuffleModeEnabled: Boolean) {
+          val event = mapOf<String, Any?>(
+            "action" to "shuffle",
+            "shuffleEnabled" to shuffleModeEnabled
+          )
+          if (!requestTransportControl(event)) super.setShuffleModeEnabled(shuffleModeEnabled)
+        }
       }
 
     fun updateCatalog(value: Map<String, Any?>, context: Context? = null) {
