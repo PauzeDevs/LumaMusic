@@ -916,7 +916,7 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
     // Retry one failed external stream automatically. The bounded attempt count
     // prevents a persistent 403/network failure from creating an infinite loop.
     automaticRecovery.current.attempts += 1;
-    ignoreRejection(playTrackSafely(track, usePlayerStore.getState().queue, usePlayerStore.getState().currentQueueIndex, usePlayerStore.getState().playbackPosition));
+    ignoreRejection(playTrackSafely(track, usePlayerStore.getState().queue, usePlayerStore.getState().currentQueueIndex, usePlayerStore.getState().playbackPosition, true));
   }, [status.error, status.isBuffering, storeIsBuffering, currentTrack?.id, playTrackSafely]);
 
   useEffect(() => {
@@ -1388,6 +1388,18 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
         playbackDuration: duration,
         playbackError: nativeState.error ?? null
       });
+      if (nativeState.error && latest.playbackIntent && !nativeState.isPlaying) {
+        // Source error (e.g. Coach): the resolved URL may be 403/throttled.
+        // Retry once with a forced fresh resolve (alternate clients/ID)
+        // instead of leaving the track buffering/errored.
+        if (automaticRecovery.current.trackId !== track.id) automaticRecovery.current = { trackId: track.id, attempts: 0 };
+        if (automaticRecovery.current.attempts < 1) {
+          automaticRecovery.current.attempts += 1;
+          nativePlaybackActive.current = false;
+          ignoreRejection(playTrackSafely(track, latest.queue, latest.currentQueueIndex, Math.max(0, nativeState.positionSeconds), true));
+          return;
+        }
+      }
       useListeningStatsStore.getState().recordProgress(track, nativeState.positionSeconds, nativeState.isPlaying);
       if (nativeState.durationSeconds > 0) {
         streamDuration.current = { trackId: track.id, seconds: nativeState.durationSeconds };
