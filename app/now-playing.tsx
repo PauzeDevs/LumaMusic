@@ -182,7 +182,7 @@ const LyricLine = memo(function LyricLine({ styles, text, words, playbackPositio
     <Pressable onLayout={(event) => onLayout(event.nativeEvent.layout.y)}
       onPress={onPress} onLongPress={onLongPress}
       accessibilityRole="button" accessibilityLabel={text}>
-      <Animated.View style={{ opacity, transform: [{ scale }, { translateX: active ? 4 : 0 }] }}>
+      <Animated.View style={{ opacity, transformOrigin: 'left center', transform: [{ scale }] }}>
         <Text style={[styles.lyricLine, active && styles.lyricLineActive]}>
           {words?.length ? words.map((word, wordIndex) => (
             <LyricWord key={wordIndex} text={word.text} sung={word.time <= playbackPosition}
@@ -947,8 +947,8 @@ function createStyles(colors: ThemePalette, isDark: boolean, surfaceStyle: Surfa
   lyricsHeaderTitle: { color: "#FFFFFF", fontSize: 19, fontWeight: "700" },
   lyricsHeaderArtist: { color: "rgba(255,255,255,0.72)", fontSize: 16, marginTop: 2 },
   lyricsScroll: { flex: 1 },
-  lyricsContent: { paddingBottom: 180, gap: 26 },
-  lyricLine: { color: "#FFFFFF", fontSize: 31, lineHeight: 39, fontWeight: "800", letterSpacing: -0.4 },
+  lyricsContent: { paddingBottom: 180, gap: 26, paddingLeft: 6, paddingRight: 6 },
+  lyricLine: { color: "#FFFFFF", fontSize: 31, lineHeight: 42, fontWeight: "800", letterSpacing: -0.4, paddingLeft: 4 },
   lyricLineActive: { color: "#FFFFFF" },
   lyricsState: { flex: 1, alignItems: "flex-start", gap: 14, paddingTop: 30 },
   lyricsStateText: { color: "rgba(255,255,255,0.75)", fontSize: 20, fontWeight: "700" },

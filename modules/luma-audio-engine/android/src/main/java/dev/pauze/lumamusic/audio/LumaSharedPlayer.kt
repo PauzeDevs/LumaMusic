@@ -5,6 +5,7 @@ import android.os.Looper
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 
 /** Process-wide ExoPlayer shared by the app module and Android Auto service. */
@@ -14,6 +15,19 @@ internal object LumaSharedPlayer {
   @Volatile private var sharedProcessor: LumaPcmAudioProcessor? = null
   private var serviceAttached = false
   private var moduleAttached = false
+
+  /**
+   * Fast-start buffering: begin playback after ~1s buffered (default 2.5s),
+   * resume after rebuffer at 2s (default 5s), and keep a 15s minimum
+   * buffer instead of the 50s default so startup/seek/next-track loads
+   * don't wait to fill a huge buffer first. Max stays 50s for stability
+   * on slow networks once playing.
+   */
+  fun fastStartLoadControl(): DefaultLoadControl =
+    DefaultLoadControl.Builder()
+      .setBufferDurationsMs(15_000, 50_000, 1_000, 2_000)
+      .setPrioritizeTimeOverSizeThresholds(true)
+      .build()
 
   @Synchronized
   fun attachService(context: Context): ExoPlayer {
@@ -32,6 +46,7 @@ internal object LumaSharedPlayer {
     val appContext = context.applicationContext
     val processor = LumaPcmAudioProcessor()
     val created = ExoPlayer.Builder(appContext, LumaRenderersFactory(appContext, processor))
+      .setLoadControl(fastStartLoadControl())
       .setLooper(Looper.getMainLooper())
       .build()
       .apply {

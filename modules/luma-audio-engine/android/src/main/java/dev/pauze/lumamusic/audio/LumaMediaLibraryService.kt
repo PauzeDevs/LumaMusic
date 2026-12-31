@@ -16,6 +16,7 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaLibraryService
+import androidx.media3.session.CommandButton
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaLibraryService.LibraryParams
 import androidx.media3.session.LibraryResult
@@ -131,7 +132,36 @@ class LumaMediaLibraryService : MediaLibraryService() {
     setApplicationContext(applicationContext)
     restoreCatalog(applicationContext)
     val sharedPlayer = LumaSharedPlayer.attachService(applicationContext)
-    librarySession = MediaLibrarySession.Builder(this, sessionPlayer(sharedPlayer), LibraryCallback()).build()
+    // Explicit transport layout: some OEM media cards (quick-settings /
+    // notification) only render controls that arrive as the session's
+    // custom layout, and showed artwork/title with no prev/play/next.
+    val transportLayout = ImmutableList.of(
+      CommandButton.Builder(CommandButton.ICON_PREVIOUS)
+        .setPlayerCommand(androidx.media3.common.Player.COMMAND_SEEK_TO_PREVIOUS)
+        .setDisplayName("Previous")
+        .build(),
+      CommandButton.Builder(CommandButton.ICON_PLAY)
+        .setPlayerCommand(androidx.media3.common.Player.COMMAND_PLAY_PAUSE)
+        .setDisplayName("Play or pause")
+        .build(),
+      CommandButton.Builder(CommandButton.ICON_NEXT)
+        .setPlayerCommand(androidx.media3.common.Player.COMMAND_SEEK_TO_NEXT)
+        .setDisplayName("Next")
+        .build()
+    )
+    librarySession = MediaLibrarySession.Builder(this, sessionPlayer(sharedPlayer), LibraryCallback())
+      .setCustomLayout(transportLayout)
+      .apply {
+        packageManager.getLaunchIntentForPackage(packageName)?.let { launch ->
+          setSessionActivity(
+            PendingIntent.getActivity(
+              this@LumaMediaLibraryService, 1, launch,
+              PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+          )
+        }
+      }
+      .build()
     activeSession = librarySession
   }
 

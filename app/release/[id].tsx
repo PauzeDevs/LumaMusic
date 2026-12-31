@@ -41,9 +41,10 @@ export default function ReleaseScreen() {
     playTrack(first, tracks).catch((error: unknown) => Alert.alert("Couldn't start release", error instanceof Error ? error.message : "Please try again."));
   };
   const kindLabel = kind === "ep" ? "EP" : kind === "single" ? "Single" : kind === "album" ? "Album" : "Release";
-  const artistLabel = artist || tracks[0]?.artist || "";
+  const trackArtist = tracks[0]?.artist || "";
+  const artistLabel = trackArtist && artist && trackArtist.toLowerCase().startsWith(artist.toLowerCase()) ? trackArtist : artist || trackArtist;
   const totalMinutes = Math.round(tracks.reduce((sum, track) => sum + (track.durationMs || 0), 0) / 60000);
-  const durationLabel = totalMinutes >= 60 ? `${Math.floor(totalMinutes / 60)} hr ${totalMinutes % 60} min` : totalMinutes > 0 ? `${totalMinutes} min` : "";
+  const durationLabel = totalMinutes >= 60 ? `${Math.floor(totalMinutes / 60)} hr ${totalMinutes % 60} minutes` : totalMinutes > 0 ? `${totalMinutes} ${totalMinutes === 1 ? "minute" : "minutes"}` : "";
 
   return <PageEntrance><SafeAreaView style={styles.safe} edges={["top"]}>
     <FlatList
@@ -91,9 +92,9 @@ function createStyles(c: ReturnType<typeof useTheme>["colors"]) { return StyleSh
   playButton: { flex: 1, height: 46, borderRadius: 12, backgroundColor: c.surface, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7 },
   playButtonText: { color: c.accent, fontSize: 17, fontWeight: "600" },
   disabled: { opacity: 0.4 },
-  title: { color: c.text, fontSize: 22, fontWeight: "700", letterSpacing: -0.3, textAlign: "center", marginTop: 18 },
-  artist: { color: c.accent, fontSize: 17, textAlign: "center", marginTop: 3 },
-  copy: { color: c.muted, fontSize: 15, marginTop: 4 },
+  title: { color: c.text, fontSize: 22, fontWeight: "700", letterSpacing: -0.3, textAlign: "center", marginTop: 18, alignSelf: "stretch" },
+  artist: { color: c.accent, fontSize: 17, textAlign: "center", marginTop: 3, alignSelf: "stretch" },
+  copy: { color: c.muted, fontSize: 15, marginTop: 4, alignSelf: "stretch", textAlign: "center" },
   state: { minHeight: 140, alignItems: "center", justifyContent: "center", gap: 9 },
   stateTitle: { color: c.text, fontSize: 20, fontWeight: "600" },
   stateCopy: { color: c.muted, fontSize: 15, textAlign: "center" }
