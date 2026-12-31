@@ -459,6 +459,11 @@ export default function NowPlayingScreen() {
   const animationIntensity = usePreferencesStore((s) => s.animationIntensity);
   const likedTracks = useLibraryStore((s) => s.likedTracks);
   const toggleLike = useLibraryStore((s) => s.toggleLike);
+  const handleToggleLike = () => {
+    if (track && toggleLike(track) === "full") {
+      Alert.alert("Liked Songs is full", "You have 2,000 liked songs, the most LumaMusic stores. Unlike a song to make room — nothing was removed.");
+    }
+  };
   const { togglePlayback, playNext, playPrevious, toggleShuffle, cycleRepeat, seekTo, setPlaybackRate, setVolume, setSleepTimer } = useAudioEngine();
   const isLocalPlayback = track?.source === "local";
   // Keyed by URI: a failed artwork must not hide the next track's artwork
@@ -769,7 +774,7 @@ export default function NowPlayingScreen() {
             liked={liked}
             artworkFailed={artworkFailed}
             lyricsProvider={lyricsProvider}
-            onToggleLike={() => toggleLike(track)}
+            onToggleLike={handleToggleLike}
             onMenu={() => setMenuVisible(true)}
             onArtworkError={() => setFailedArtworkUri(track.artwork ?? null)}
             onSeek={seekTo}
@@ -826,7 +831,7 @@ export default function NowPlayingScreen() {
             <Text numberOfLines={1} style={styles.artist}>{track.artist}</Text>
             <LosslessBadge />
           </View>
-          <Pressable style={styles.like} onPress={() => toggleLike(track)} accessibilityRole="button" accessibilityLabel={liked ? "Remove from favourites" : "Add to favourites"}>
+          <Pressable style={styles.like} onPress={handleToggleLike} accessibilityRole="button" accessibilityLabel={liked ? "Remove from favourites" : "Add to favourites"}>
             <Ionicons name={liked ? "star" : "star-outline"} size={25} color={liked ? colors.accent : "rgba(255,255,255,0.9)"} />
           </Pressable>
           <Pressable style={styles.like} onPress={() => setMenuVisible(true)} accessibilityRole="button" accessibilityLabel="More options">

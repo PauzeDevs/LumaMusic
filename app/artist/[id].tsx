@@ -5,7 +5,6 @@ import { useQuery } from "@tanstack/react-query";
 import { useLocalSearchParams } from "expo-router";
 import { LinearGradient } from "expo-linear-gradient";
 import { StatusBar } from "expo-status-bar";
-import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { PageEntrance } from "../../components/PageEntrance";
 import { AlbumArtwork } from "../../components/AlbumArtwork";
@@ -17,11 +16,12 @@ import type { ThemePalette } from "../../theme/colors";
 import { useTheme } from "../../theme/useTheme";
 import { getYouTubeMusicArtistTracks, getYouTubeMusicArtistReleases, type MusicRelease } from "../../services/youtubeMusic";
 import { usePreferencesStore } from "../../store/preferences";
+import { useLibraryStore } from "../../store/library";
 
 // There is no artist-following API in the app (see app/notifications.tsx), so
-// the star is a purely local favourite-artist marker persisted on device.
-// The key lives in store/persistedStorage so clear-local-data removes it.
-import { FAVOURITE_ARTISTS_KEY } from "../../store/persistedStorage";
+// the star is a purely local favourite-artist marker. It lives in the
+// persisted library store (surfaced in Library, removed by clear-data);
+// the legacy AsyncStorage key is migrated there on launch.
 
 /** "#RGB" / "#RRGGBB" -> "rgba(r,g,b,alpha)"; anything else passes through. */
 function hexToRgba(hex: string, alpha: number): string {
@@ -46,29 +46,37 @@ export default function ArtistScreen() {
   const artistArtwork = Array.isArray(artwork) ? artwork[0] : artwork;
   const displayName = artistName || "Artist";
   const [heroFailedUri, setHeroFailedUri] = useState<string | null>(null);
-  const [favouriteIds, setFavouriteIds] = useState<string[]>([]);
-  const favouriteTouched = useRef(false);
-  const isFavourite = Boolean(artistId) && favouriteIds.includes(artistId ?? "");
-
-  useEffect(() => {
-    let cancelled = false;
-    AsyncStorage.getItem(FAVOURITE_ARTISTS_KEY)
-      .then((raw) => {
-        if (cancelled || favouriteTouched.current || !raw) return;
-        const parsed: unknown = JSON.parse(raw);
-        if (Array.isArray(parsed)) setFavouriteIds(parsed.filter((item): item is string => typeof item === "string"));
-      })
-      .catch(() => undefined);
-    return () => { cancelled = true; };
-  }, []);
+  const favouriteArtists = useLibraryStore((state) => state.favouriteArtists);
+  const favouriteArtistsReady = useLibraryStore((state) => state.favouriteArtistsReady);
+  const toggleFavouriteArtist = useLibraryStore((state) => state.toggleFavouriteArtist);
+  const refreshFavouriteArtist = useLibraryStore((state) => state.refreshFavouriteArtist);
+  const isFavourite = Boolean(artistId) && favouriteArtists.some((artist) => artist.id === artistId);
 
   const toggleFavourite = () => {
-    if (!artistId) return;
-    favouriteTouched.current = true;
-    const next = isFavourite ? favouriteIds.filter((item) => item !== artistId) : [...favouriteIds, artistId];
-    setFavouriteIds(next);
-    AsyncStorage.setItem(FAVOURITE_ARTISTS_KEY, JSON.stringify(next)).catch(() => undefined);
+    // Disabled until stored favourites have loaded (see the Pressable):
+    // toggling against an unloaded list used to overwrite every stored
+    // favourite with just this artist.
+    if (!artistId || !favouriteArtistsReady) return;
+    const result = toggleFavouriteArtist({
+      id: artistId,
+      name: displayName === "Artist" ? "" : displayName,
+      artwork: artistArtwork ?? ""
+    });
+    if (result === "full") {
+      Alert.alert("Favourite artists is full", "You already have 200 favourite artists, the most LumaMusic stores. Remove one to add another.");
+    }
   };
+
+  // Legacy migrated favourites carry only an id; fill in the name/artwork
+  // the first time the artist page is opened so the Library shelf is useful.
+  useEffect(() => {
+    if (!artistId || !favouriteArtistsReady || !isFavourite) return;
+    refreshFavouriteArtist({
+      id: artistId,
+      name: displayName === "Artist" ? "" : displayName,
+      artwork: artistArtwork ?? ""
+    });
+  }, [artistId, artistArtwork, displayName, favouriteArtistsReady, isFavourite, refreshFavouriteArtist]);
 
   const tracksQuery = useQuery({
     queryKey: ["youtubeMusic", "artist", artistId],
@@ -152,7 +160,7 @@ export default function ArtistScreen() {
       <View style={styles.safe}>
         <FlatList
           data={tracks}
-          keyExtractor={(track) => track.id}
+          keyExtractor={(track, index) => track.id + "-" + index}
           contentContainerStyle={styles.content}
           showsVerticalScrollIndicator={false}
           initialNumToRender={10}
@@ -225,12 +233,12 @@ export default function ArtistScreen() {
                     </Pressable>
                     <Pressable
                       onPress={toggleFavourite}
-                      disabled={!artistId}
-                      style={[styles.heroCircleButton, !artistId && styles.disabled]}
+                      disabled={!artistId || !favouriteArtistsReady}
+                      style={[styles.heroCircleButton, (!artistId || !favouriteArtistsReady) && styles.disabled]}
                       hitSlop={8}
                       accessibilityRole="button"
                       accessibilityLabel={isFavourite ? `Remove ${displayName} from favourite artists` : `Add ${displayName} to favourite artists`}
-                      accessibilityState={{ selected: isFavourite, disabled: !artistId }}
+                      accessibilityState={{ selected: isFavourite, disabled: !artistId || !favouriteArtistsReady }}
                     >
                       <Ionicons name={isFavourite ? "star" : "star-outline"} size={21} color="#FFFFFF" />
                     </Pressable>
