@@ -21,8 +21,38 @@ internal class LumaBpmDetector(
   private var accumulated = 0.0
   private var samplesInFrame = 0
 
+  // Estimate is cached and only recomputed when a new energy frame lands;
+  // the UI polls this every 250ms from the main thread.
+  @Volatile private var cachedBpm: Int? = null
+  @Volatile private var estimateDirty = true
+
   val bpm: Int?
-    get() = estimate()
+    get() {
+      if (estimateDirty) {
+        cachedBpm = estimate()
+        estimateDirty = false
+      }
+      return cachedBpm
+    }
+
+  /** True once a full history window produced an estimate; feeding more
+   *  audio only burns CPU on the render thread. */
+  val isSaturated: Boolean
+    get() = energySnapshot.size >= historySeconds * 1000 / frameMillis && bpm != null
+
+  private fun addMonoEnergy(monoEnergy: Double) {
+    accumulated += monoEnergy
+    samplesInFrame++
+    if (samplesInFrame >= frameSamples) {
+      energyHistory.add(sqrt(accumulated / samplesInFrame).toFloat())
+      val maxFrames = historySeconds * 1000 / frameMillis
+      while (energyHistory.size > maxFrames) energyHistory.removeAt(0)
+      energySnapshot = energyHistory.toFloatArray()
+      estimateDirty = true
+      accumulated = 0.0
+      samplesInFrame = 0
+    }
+  }
 
   fun accept(samples: FloatArray, sampleCount: Int, channels: Int) {
     if (sampleRate <= 0 || channels <= 0) return
@@ -33,23 +63,34 @@ internal class LumaBpmDetector(
         val value = samples[index + channel].toDouble()
         monoEnergy += value * value
       }
-      accumulated += monoEnergy / channels
-      samplesInFrame++
+      addMonoEnergy(monoEnergy / channels)
       index += channels
-      if (samplesInFrame >= frameSamples) {
-        energyHistory.add(sqrt(accumulated / samplesInFrame).toFloat())
-        val maxFrames = historySeconds * 1000 / frameMillis
-        while (energyHistory.size > maxFrames) energyHistory.removeAt(0)
-        energySnapshot = energyHistory.toFloatArray()
-        accumulated = 0.0
-        samplesInFrame = 0
+    }
+  }
+
+  /**
+   * Feed energy straight from the decoder buffer without converting the
+   * whole block to floats first (the bypass path previously paid a full
+   * PCM conversion just for BPM). [readSample] returns one normalized
+   * sample per call and advances the buffer.
+   */
+  fun acceptBuffer(sampleFrames: Int, channels: Int, readSample: () -> Float) {
+    if (sampleRate <= 0 || channels <= 0) return
+    repeat(sampleFrames) {
+      var monoEnergy = 0.0
+      repeat(channels) {
+        val value = readSample().toDouble()
+        monoEnergy += value * value
       }
+      addMonoEnergy(monoEnergy / channels)
     }
   }
 
   fun reset() {
     energyHistory.clear()
     energySnapshot = FloatArray(0)
+    cachedBpm = null
+    estimateDirty = true
     accumulated = 0.0
     samplesInFrame = 0
   }

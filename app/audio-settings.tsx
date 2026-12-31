@@ -62,7 +62,19 @@ function GainSlider({ label, detail, value, onChange, accent, muted, styles, min
   }), [minGain, maxGain]);
   return <View style={styles.bandRow}>
     <View style={styles.bandLabels}><Text style={styles.bandFrequency}>{label}<Text style={styles.bandHint}>  {detail ?? BANDS.find((band) => band.label === label)?.detail}</Text></Text><Text style={styles.bandValue}>{shownValue > 0 ? "+" : ""}{shownValue.toFixed(1)} dB</Text></View>
-    <View onLayout={(event) => { width.current = event.nativeEvent.layout.width; }} {...responder.panHandlers} style={styles.sliderTouch}>
+    <View
+      onLayout={(event) => { width.current = event.nativeEvent.layout.width; }}
+      {...responder.panHandlers}
+      style={styles.sliderTouch}
+      accessibilityRole="adjustable"
+      accessibilityLabel={`${label} gain`}
+      accessibilityValue={{ min: minGain, max: maxGain, now: Math.round(shownValue), text: `${shownValue > 0 ? "+" : ""}${shownValue.toFixed(1)} decibels` }}
+      accessibilityActions={[{ name: "increment", label: "Increase by 1 decibel" }, { name: "decrement", label: "Decrease by 1 decibel" }]}
+      onAccessibilityAction={(event) => {
+        const delta = event.nativeEvent.actionName === "increment" ? 1 : event.nativeEvent.actionName === "decrement" ? -1 : 0;
+        if (delta !== 0) onChange(Math.max(minGain, Math.min(maxGain, Math.round((value + delta) * 10) / 10)));
+      }}
+    >
       <View style={[styles.sliderTrack, { backgroundColor: muted }]} />
       <View style={[styles.sliderZero, { left: `${zeroPercent}%` }]} />
       <View style={[styles.sliderFill, { width: `${Math.abs(valuePercent - zeroPercent)}%`, left: `${Math.min(valuePercent, zeroPercent)}%`, backgroundColor: accent }]} />
@@ -195,26 +207,26 @@ export default function AudioSettingsScreen() {
         <View style={stylesForScreen.cardHeader}>
           <View style={stylesForScreen.cardIcon}><Ionicons name="options" size={21} color={colors.accent} /></View>
           <View style={{ flex: 1 }}><Text style={stylesForScreen.cardEyebrow}>Tone control</Text><Text style={stylesForScreen.cardTitle}>Equalizer</Text></View>
-          <Pressable disabled={effectsUnavailableForStream} onPress={() => setEqualizerEnabled(!equalizerEnabled)} style={[stylesForScreen.toggle, equalizerEnabled && stylesForScreen.toggleOn, effectsUnavailableForStream && { opacity: 0.35 }]}>
+          <Pressable disabled={effectsUnavailableForStream} accessibilityRole="switch" accessibilityLabel="Equalizer" accessibilityState={{ checked: equalizerEnabled, disabled: effectsUnavailableForStream }} onPress={() => setEqualizerEnabled(!equalizerEnabled)} style={[stylesForScreen.toggle, equalizerEnabled && stylesForScreen.toggleOn, effectsUnavailableForStream && { opacity: 0.35 }]}>
             <View style={[stylesForScreen.toggleDot, equalizerEnabled && stylesForScreen.toggleDotOn]} />
           </Pressable>
         </View>
         <View style={stylesForScreen.eqArtwork}>
           {[18, 35, 24, 46, 30, 52, 38, 25, 43, 34, 49, 28, 40, 20, 33, 46, 26, 39, 18].map((height, index) => <View key={index} style={[stylesForScreen.eqArtBar, { height, backgroundColor: index % 3 === 0 ? colors.accent : colors.subtle }]} />)}
         </View>
-        <View style={[stylesForScreen.presetRow, effectsUnavailableForStream && { opacity: 0.35 }]} pointerEvents={effectsUnavailableForStream ? "none" : "auto"}>{PRESETS.map((preset) => <Pressable key={preset.label} onPress={() => applyPreset(preset.values)} style={stylesForScreen.presetChip}><Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={stylesForScreen.presetText}>{preset.label}</Text></Pressable>)}</View>
+        <View style={[stylesForScreen.presetRow, effectsUnavailableForStream && { opacity: 0.35 }]} pointerEvents={effectsUnavailableForStream ? "none" : "auto"}>{PRESETS.map((preset) => <Pressable key={preset.label} onPress={() => applyPreset(preset.values)} style={stylesForScreen.presetChip} accessibilityRole="button" accessibilityLabel={`${preset.label} equalizer preset`}><Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={stylesForScreen.presetText}>{preset.label}</Text></Pressable>)}</View>
         <View style={[stylesForScreen.bandGrid, (!equalizerEnabled || effectsUnavailableForStream) && { opacity: 0.42 }]} pointerEvents={equalizerEnabled && !effectsUnavailableForStream ? "auto" : "none"}>
           {BANDS.map((band, index) => <GainSlider key={band.label} label={band.label} value={equalizerBands[index] ?? 0} onChange={(value) => setEqualizerBand(index, value)} accent={colors.accent} muted={colors.surfaceSoft} styles={stylesForScreen} />)}
         </View>
         <View style={{ marginTop: 18, opacity: advancedDspUnavailable ? 0.4 : 1 }} pointerEvents={advancedDspUnavailable ? "none" : "auto"}><GainSlider label="Preamp" detail={advancedDspUnavailable ? "Unavailable on this playback route · Android streaming only" : "Input gain · −12 to +6 dB"} minGain={-12} maxGain={6} value={preampDb} onChange={setPreampDb} accent={colors.accent} muted={colors.surfaceSoft} styles={stylesForScreen} /></View>
         <View style={[stylesForScreen.cardHeader, { marginTop: 14 }]}>
           <View style={{ flex: 1 }}><Text style={stylesForScreen.sectionLabel}>Peak protection</Text><Text style={stylesForScreen.cardSub}>{advancedDspUnavailable ? "Unavailable on this playback route · Android streaming only." : "Prevent digital clipping after tone adjustments."}</Text></View>
-          <Pressable disabled={advancedDspUnavailable} accessibilityState={{ disabled: advancedDspUnavailable, checked: limiterEnabled }} onPress={() => setLimiterEnabled(!limiterEnabled)} style={[stylesForScreen.toggle, limiterEnabled && stylesForScreen.toggleOn, advancedDspUnavailable && { opacity: 0.4 }]}><View style={[stylesForScreen.toggleDot, limiterEnabled && stylesForScreen.toggleDotOn]} /></Pressable>
+          <Pressable disabled={advancedDspUnavailable} accessibilityRole="switch" accessibilityLabel="Peak protection limiter" accessibilityState={{ disabled: advancedDspUnavailable, checked: limiterEnabled }} onPress={() => setLimiterEnabled(!limiterEnabled)} style={[stylesForScreen.toggle, limiterEnabled && stylesForScreen.toggleOn, advancedDspUnavailable && { opacity: 0.4 }]}><View style={[stylesForScreen.toggleDot, limiterEnabled && stylesForScreen.toggleDotOn]} /></Pressable>
         </View>
         {advancedDspUnavailable ? <Text style={stylesForScreen.sourceNote}>Preamp and peak protection only run in the native Android streaming engine, so they are disabled here and are not applied to {localPlayback ? "this local track" : currentTrack ? "this playback route" : "anything right now"}. Your saved values ({preampDb > 0 ? "+" : ""}{preampDb.toFixed(1)} dB, limiter {limiterEnabled ? "on" : "off"}) will apply unchanged during Android streaming, where you can adjust them live.</Text> : null}
         <View style={stylesForScreen.cardFooter}>
           <Text style={stylesForScreen.smallNote}>{equalizerEnabled ? "Equalizer on" : "Equalizer off"} · ±12 dB</Text>
-          <Pressable onPress={resetEqualizer}><Text style={stylesForScreen.reset}>Reset</Text></Pressable>
+          <Pressable onPress={resetEqualizer} accessibilityRole="button" accessibilityLabel="Reset equalizer"><Text style={stylesForScreen.reset}>Reset</Text></Pressable>
         </View>
         {streamingPlayback && effectsUnavailableForStream ? <Text style={stylesForScreen.sourceNote}>Live EQ is not available on this streaming route. Your saved settings remain available for supported playback.</Text> : streamingPlayback ? <Text style={stylesForScreen.sourceNote}>Live five-band EQ, preamp and limiting are processed by LumaMusic’s native Android audio engine.</Text> : localPlayback ? <Text style={stylesForScreen.sourceNote}>Live EQ is active for this imported local track. Preamp and peak protection are not part of local playback and stay disabled above.</Text> : <Text style={stylesForScreen.sourceNote}>No track is playing, so nothing is being processed right now. Your EQ settings are saved and will apply to the next supported track.</Text>}
       </View>
@@ -226,18 +238,31 @@ export default function AudioSettingsScreen() {
           <View style={stylesForScreen.activePill}><Text style={stylesForScreen.activePillText}>{effectsUnavailableForStream ? "UNAVAILABLE" : currentTrack ? reverbPreset.toUpperCase() : `SAVED · ${reverbPreset.toUpperCase()}`}</Text></View>
         </View>
         <Text style={stylesForScreen.sectionLabel}>Reverb preset</Text>
-        <View style={[stylesForScreen.reverbGrid, effectsUnavailableForStream && { opacity: 0.4 }]} pointerEvents={effectsUnavailableForStream ? "none" : "auto"}>{REVERB_OPTIONS.map((option) => <Pressable key={option.value} onPress={() => setReverbPreset(option.value)} style={[stylesForScreen.reverbOption, reverbPreset === option.value && stylesForScreen.reverbActive]}><Text style={[stylesForScreen.reverbTitle, reverbPreset === option.value && stylesForScreen.reverbTitleActive]}>{option.label}</Text><Text style={stylesForScreen.reverbDetail}>{option.detail}</Text></Pressable>)}</View>
+        <View style={[stylesForScreen.reverbGrid, effectsUnavailableForStream && { opacity: 0.4 }]} pointerEvents={effectsUnavailableForStream ? "none" : "auto"}>{REVERB_OPTIONS.map((option) => <Pressable key={option.value} onPress={() => setReverbPreset(option.value)} style={[stylesForScreen.reverbOption, reverbPreset === option.value && stylesForScreen.reverbActive]} accessibilityRole="radio" accessibilityLabel={`Reverb ${option.label}`} accessibilityState={{ selected: reverbPreset === option.value }}><Text style={[stylesForScreen.reverbTitle, reverbPreset === option.value && stylesForScreen.reverbTitleActive]}>{option.label}</Text><Text style={stylesForScreen.reverbDetail}>{option.detail}</Text></Pressable>)}</View>
         <View style={stylesForScreen.separator} />
         <View style={stylesForScreen.balanceHeading}><View style={{ flex: 1 }}><Text style={stylesForScreen.sectionLabel}>Stereo balance</Text><Text style={stylesForScreen.cardSub}>Shift the mix between left and right.</Text></View><Text style={stylesForScreen.balanceValue}>{balanceLabel}</Text></View>
-        <View style={[stylesForScreen.balanceTouch, effectsUnavailableForStream && { opacity: 0.4 }]} pointerEvents={effectsUnavailableForStream ? "none" : "auto"} onLayout={(event) => { setBalanceRailWidth(Math.max(1, event.nativeEvent.layout.width)); }} {...balanceResponder.panHandlers}>
+        <View
+          style={[stylesForScreen.balanceTouch, effectsUnavailableForStream && { opacity: 0.4 }]}
+          pointerEvents={effectsUnavailableForStream ? "none" : "auto"}
+          onLayout={(event) => { setBalanceRailWidth(Math.max(1, event.nativeEvent.layout.width)); }}
+          {...balanceResponder.panHandlers}
+          accessibilityRole="adjustable"
+          accessibilityLabel="Stereo balance"
+          accessibilityValue={{ min: -100, max: 100, now: Math.round(spatialBalance * 100), text: balanceLabel }}
+          accessibilityActions={[{ name: "increment", label: "Move right" }, { name: "decrement", label: "Move left" }]}
+          onAccessibilityAction={(event) => {
+            const delta = event.nativeEvent.actionName === "increment" ? 0.1 : event.nativeEvent.actionName === "decrement" ? -0.1 : 0;
+            if (delta !== 0) setSpatialBalance(Math.max(-1, Math.min(1, Math.round((spatialBalance + delta) * 100) / 100)));
+          }}
+        >
           <View style={stylesForScreen.balanceRail}><View style={stylesForScreen.balanceCenter} /><View style={[stylesForScreen.balanceThumb, { left: `${((spatialBalance + 1) / 2) * 100}%` }]} /></View>
         </View>
         <View style={stylesForScreen.balanceLabels}><Text style={stylesForScreen.balanceLabel}>Left</Text><Text style={stylesForScreen.balanceLabel}>Center</Text><Text style={stylesForScreen.balanceLabel}>Right</Text></View>
-        <Pressable disabled={effectsUnavailableForStream} style={[stylesForScreen.resetBalance, effectsUnavailableForStream && { opacity: 0.35 }]} onPress={() => setSpatialBalance(0)}><Text style={stylesForScreen.reset}>Reset balance</Text></Pressable>
+        <Pressable disabled={effectsUnavailableForStream} style={[stylesForScreen.resetBalance, effectsUnavailableForStream && { opacity: 0.35 }]} onPress={() => setSpatialBalance(0)} accessibilityRole="button" accessibilityLabel="Reset stereo balance" accessibilityState={{ disabled: effectsUnavailableForStream }}><Text style={stylesForScreen.reset}>Reset balance</Text></Pressable>
         <View style={stylesForScreen.separator} />
         <View style={[stylesForScreen.cardHeader, advancedDspUnavailable && { opacity: 0.4 }]}>
           <View style={{ flex: 1 }}><Text style={stylesForScreen.sectionLabel}>3D Spatial</Text><Text style={stylesForScreen.cardSub}>{advancedDspUnavailable ? "Unavailable on this playback route · Android streaming only." : "Stereo widening with virtual-surround crossfeed. Best on headphones — this is widening, not Dolby Atmos."}</Text></View>
-          <Pressable disabled={advancedDspUnavailable} accessibilityLabel="3D Spatial" accessibilityState={{ disabled: advancedDspUnavailable, checked: spatialAudioEnabled }} onPress={() => setSpatialAudioEnabled(!spatialAudioEnabled)} style={[stylesForScreen.toggle, spatialAudioEnabled && stylesForScreen.toggleOn, advancedDspUnavailable && { opacity: 0.4 }]}><View style={[stylesForScreen.toggleDot, spatialAudioEnabled && stylesForScreen.toggleDotOn]} /></Pressable>
+          <Pressable disabled={advancedDspUnavailable} accessibilityRole="switch" accessibilityLabel="3D Spatial" accessibilityState={{ disabled: advancedDspUnavailable, checked: spatialAudioEnabled }} onPress={() => setSpatialAudioEnabled(!spatialAudioEnabled)} style={[stylesForScreen.toggle, spatialAudioEnabled && stylesForScreen.toggleOn, advancedDspUnavailable && { opacity: 0.4 }]}><View style={[stylesForScreen.toggleDot, spatialAudioEnabled && stylesForScreen.toggleDotOn]} /></Pressable>
         </View>
         <Text style={stylesForScreen.sourceNote}>{streamingPlayback && effectsUnavailableForStream ? "Reverb and stereo balance are not available on this streaming route, so these controls are disabled. Your saved preset is kept for supported playback." : streamingPlayback ? "Reverb and stereo balance are applied by the native Android DSP engine." : localPlayback ? "Reverb and stereo balance are applied live to this local track." : "No track is playing, so these effects are not audible right now. They are saved and apply to local playback and native Android streaming."}</Text>
       </View>
@@ -246,7 +271,7 @@ export default function AudioSettingsScreen() {
         <View style={stylesForScreen.cardHeader}>
           <View style={stylesForScreen.cardIcon}><Ionicons name="swap-horizontal-outline" size={21} color={colors.accent} /></View>
           <View style={{ flex: 1 }}><Text style={stylesForScreen.cardEyebrow}>Track transitions</Text><Text style={stylesForScreen.cardTitle}>Auto Crossfade</Text></View>
-          <Pressable onPress={() => setAutoCrossfadeEnabled(!autoCrossfadeEnabled)} style={[stylesForScreen.toggle, autoCrossfadeEnabled && stylesForScreen.toggleOn]}>
+          <Pressable accessibilityRole="switch" accessibilityLabel="Auto Crossfade" accessibilityState={{ checked: autoCrossfadeEnabled }} onPress={() => setAutoCrossfadeEnabled(!autoCrossfadeEnabled)} style={[stylesForScreen.toggle, autoCrossfadeEnabled && stylesForScreen.toggleOn]}>
             <View style={[stylesForScreen.toggleDot, autoCrossfadeEnabled && stylesForScreen.toggleDotOn]} />
           </Pressable>
         </View>
@@ -259,7 +284,7 @@ export default function AudioSettingsScreen() {
         <View style={{ marginTop: 18 }}>
           <Text style={stylesForScreen.sectionLabel}>Overlap length</Text>
           <View style={stylesForScreen.presetRow}>
-            {[3, 5, 8, 10].map((seconds) => <Pressable key={seconds} disabled={!autoCrossfadeEnabled} onPress={() => setCrossfadeDurationSeconds(seconds)} style={[stylesForScreen.presetChip, crossfadeDurationSeconds === seconds && { borderColor: colors.accent, backgroundColor: colors.surface } , !autoCrossfadeEnabled && { opacity: 0.4 }]}><Text style={[stylesForScreen.presetText, crossfadeDurationSeconds === seconds && { color: colors.accent }]}>{seconds}s</Text></Pressable>)}
+            {[3, 5, 8, 10].map((seconds) => <Pressable key={seconds} disabled={!autoCrossfadeEnabled} onPress={() => setCrossfadeDurationSeconds(seconds)} style={[stylesForScreen.presetChip, crossfadeDurationSeconds === seconds && { borderColor: colors.accent, backgroundColor: colors.surface } , !autoCrossfadeEnabled && { opacity: 0.4 }]} accessibilityRole="radio" accessibilityLabel={`Crossfade ${seconds} seconds`} accessibilityState={{ selected: crossfadeDurationSeconds === seconds, disabled: !autoCrossfadeEnabled }}><Text style={[stylesForScreen.presetText, crossfadeDurationSeconds === seconds && { color: colors.accent }]}>{seconds}s</Text></Pressable>)}
           </View>
         </View>
         <View style={stylesForScreen.cardFooter}>
@@ -290,9 +315,9 @@ export default function AudioSettingsScreen() {
         <View style={[stylesForScreen.cardHeader, { marginTop: 18 }]}>
           <View style={{ flex: 1 }}>
             <Text style={stylesForScreen.sectionLabel}>Data saver</Text>
-            <Text style={stylesForScreen.cardSub}>Overrides quality preference and prefers formats at or below 128 kbps when available.</Text>
+            <Text style={stylesForScreen.cardSub}>Overrides quality preference, prefers formats at or below 128 kbps, and turns off crossfade preloading so the next song is not buffered ahead.</Text>
           </View>
-          <Pressable accessibilityRole="switch" accessibilityState={{ checked: dataSaverEnabled }} onPress={() => setDataSaverEnabled(!dataSaverEnabled)} style={[stylesForScreen.toggle, dataSaverEnabled && stylesForScreen.toggleOn]}>
+          <Pressable accessibilityRole="switch" accessibilityLabel="Data saver" accessibilityState={{ checked: dataSaverEnabled }} onPress={() => setDataSaverEnabled(!dataSaverEnabled)} style={[stylesForScreen.toggle, dataSaverEnabled && stylesForScreen.toggleOn]}>
             <View style={[stylesForScreen.toggleDot, dataSaverEnabled && stylesForScreen.toggleDotOn]} />
           </Pressable>
         </View>

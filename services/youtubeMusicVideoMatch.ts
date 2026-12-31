@@ -27,6 +27,13 @@ export type VideoCandidate = {
    * channel is the artist's own or their label's; unknown channel = no video.
    */
   channel?: string;
+  /**
+   * Every UC-linked name in the byline, kept separate. A byline like
+   * "Artist • Label" links both; joining them into one channel string
+   * ("Artist Label") matched neither the artist nor the label rule and
+   * rejected legitimate uploads.
+   */
+  channels?: string[];
 };
 
 function readText(value: any): string {
@@ -135,13 +142,11 @@ export function candidateFrom(item: RecordValue): VideoCandidate | null {
       }
     }
   }
-  const channel = (
-    readText(item.ownerText).trim() ||
-    readText(item.longBylineText).trim() ||
-    linkedChannelNames.join(" ")
-  ).trim();
+  const ownerChannel = readText(item.ownerText).trim() || readText(item.longBylineText).trim();
+  const channels = ownerChannel ? [ownerChannel, ...linkedChannelNames] : linkedChannelNames;
+  const channel = channels[0] ?? "";
 
-  return { videoId, title, artist, durationSeconds, channel };
+  return { videoId, title, artist, durationSeconds, channel, channels };
 }
 
 function normalizedWords(value: string): string[] {
@@ -287,7 +292,16 @@ const LABELISH_TOKENS = new Set([
  * instead of a random re-upload that merely credits the artist.
  */
 export function isVerifiedVideoChannel(track: MusicTrack, candidate: VideoCandidate): boolean {
-  const channel = typeof candidate.channel === "string" ? candidate.channel.trim() : "";
+  const names = [
+    ...(Array.isArray(candidate.channels) ? candidate.channels : []),
+    ...(typeof candidate.channel === "string" ? [candidate.channel] : [])
+  ].map((name) => (typeof name === "string" ? name.trim() : "")).filter(Boolean);
+  // Any one linked byline name being the artist/label verifies the upload;
+  // each name is still checked on its own, never as a joined string.
+  return [...new Set(names)].some((channel) => isVerifiedChannelName(track, candidate, channel));
+}
+
+function isVerifiedChannelName(track: MusicTrack, candidate: VideoCandidate, channel: string): boolean {
   if (!channel) return false;
   const channelWords = normalizedWords(channel);
   const channelSquash = channelWords.join("");

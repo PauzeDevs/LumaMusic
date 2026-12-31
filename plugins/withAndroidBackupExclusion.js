@@ -40,6 +40,9 @@ function withBackupManifest(config) {
     const application = config.modResults.manifest.application?.[0];
     if (!application) throw new Error("LumaMusic backup exclusion: missing <application> in AndroidManifest");
     application.$["android:allowBackup"] = "false";
+    // Every provider/artwork/stream URL the app uses is https; pin
+    // cleartext off instead of inheriting the generated-manifest default.
+    application.$["android:usesCleartextTraffic"] = "false";
     application.$["android:fullBackupContent"] = "false";
     application.$["android:dataExtractionRules"] = "@xml/data_extraction_rules";
     return config;

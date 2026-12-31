@@ -20,12 +20,12 @@ function formatTime(seconds: number) {
   const total = Math.max(0, Math.floor(seconds));
   const hours = Math.floor(total / 3600), minutes = Math.floor((total % 3600) / 60);
   if (hours > 0) return hours + "h " + minutes + "m";
+  // Under a minute is real listening, not "0m".
+  if (minutes === 0) return total + "s";
   return minutes + "m";
 }
 function shortTime(seconds: number) {
-  const total = Math.max(0, Math.floor(seconds));
-  const hours = Math.floor(total / 3600), minutes = Math.floor((total % 3600) / 60);
-  return hours > 0 ? hours + "h " + minutes + "m" : minutes + "m";
+  return formatTime(seconds);
 }
 function dateParts(key: string) {
   const [year, month, day] = key.split("-").map(Number);
@@ -39,6 +39,19 @@ export default function ListeningStatsScreen() {
   const [mode, setMode] = useState<FilterMode>("month");
   const [year, setYear] = useState(new Date().getFullYear());
   const [month, setMonth] = useState(new Date().getMonth());
+  // Year picker bounds come from the data, not an arbitrary 2000 floor.
+  const earliestYear = useMemo(() => {
+    const years = Object.keys(days).map((key) => dateParts(key).year).filter((value) => Number.isFinite(value) && value > 0);
+    return years.length ? Math.min(...years, new Date().getFullYear()) : new Date().getFullYear();
+  }, [days]);
+  const changeYear = (nextYear: number) => {
+    const clamped = Math.max(earliestYear, Math.min(new Date().getFullYear(), nextYear));
+    setYear(clamped);
+    // Moving to the current year must not strand a future month selected.
+    if (clamped === new Date().getFullYear() && month > new Date().getMonth()) {
+      setMonth(new Date().getMonth());
+    }
+  };
   const [expandedGenre, setExpandedGenre] = useState(false);
   const [expandedTop, setExpandedTop] = useState(false);
   const [storyOpen, setStoryOpen] = useState(false);
@@ -108,7 +121,7 @@ export default function ListeningStatsScreen() {
       topGenre: summary.genres[0]?.[0],
       topTracks: summary.tracks.slice(0, 3)
     });
-    await Share.share({ message, title: "Your LumaMusic recap" });
+    await Share.share({ message, title: "Your LumaMusic recap" }).catch(() => undefined);
   };
 
   const recapCards = useMemo(() => buildRecapCards({
@@ -248,7 +261,7 @@ export default function ListeningStatsScreen() {
           <Pressable onPress={() => setMode("year")} style={styles.choice} accessibilityRole="radio" accessibilityLabel="Year" accessibilityState={{ selected: mode === "year" }}><View style={[styles.radio, mode === "year" && styles.radioActive]}>{mode === "year" ? <View style={styles.radioDot} /> : null}</View><Text style={styles.choiceText}>Year</Text>{mode === "year" ? <Text style={styles.selected}>Selected</Text> : null}</Pressable>
           <View style={styles.sheetDivider} />
           <Text style={styles.pickerLabel}>What year?</Text>
-          <View style={styles.pickerRow}><Pressable onPress={() => setYear(Math.max(2000, year - 1))} style={styles.pickerArrow} accessibilityRole="button" accessibilityLabel="Previous year"><Ionicons name="chevron-back" size={18} color={colors.accent} /></Pressable><Text style={styles.pickerValue}>{year}</Text><Pressable disabled={year >= new Date().getFullYear()} onPress={() => setYear(Math.min(new Date().getFullYear(), year + 1))} style={[styles.pickerArrow, year >= new Date().getFullYear() && { opacity: 0.35 }]} accessibilityRole="button" accessibilityLabel="Next year" accessibilityState={{ disabled: year >= new Date().getFullYear() }}><Ionicons name="chevron-forward" size={18} color={colors.accent} /></Pressable></View>
+          <View style={styles.pickerRow}><Pressable disabled={year <= earliestYear} onPress={() => changeYear(year - 1)} style={[styles.pickerArrow, year <= earliestYear && { opacity: 0.35 }]} accessibilityRole="button" accessibilityLabel="Previous year" accessibilityState={{ disabled: year <= earliestYear }}><Ionicons name="chevron-back" size={18} color={colors.accent} /></Pressable><Text style={styles.pickerValue}>{year}</Text><Pressable disabled={year >= new Date().getFullYear()} onPress={() => changeYear(year + 1)} style={[styles.pickerArrow, year >= new Date().getFullYear() && { opacity: 0.35 }]} accessibilityRole="button" accessibilityLabel="Next year" accessibilityState={{ disabled: year >= new Date().getFullYear() }}><Ionicons name="chevron-forward" size={18} color={colors.accent} /></Pressable></View>
           {mode === "month" ? <><Text style={styles.pickerLabel}>What month?</Text><View style={styles.monthGrid}>{MONTHS.map((name, index) => { const future = year === new Date().getFullYear() && index > new Date().getMonth(); return <Pressable key={name} disabled={future} onPress={() => setMonth(index)} style={[styles.monthChoice, month === index && styles.monthChoiceActive, future && { opacity: 0.35 }]} accessibilityRole="radio" accessibilityLabel={name} accessibilityState={{ selected: month === index, disabled: future }}><Text style={[styles.monthText, month === index && styles.monthTextActive]}>{name.slice(0, 3)}</Text></Pressable>; })}</View></> : null}
           <Pressable style={styles.doneButton} onPress={() => setSheetOpen(false)} accessibilityRole="button" accessibilityLabel="Done"><Text style={styles.doneText}>Done</Text></Pressable>
         </View>

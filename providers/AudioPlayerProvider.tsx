@@ -7,6 +7,9 @@ import { extractYouTubeVideoId } from "../services/youtubeMusicParsing";
 import {
   addNativeAudioStateListener,
   addNativeAudioCrossfadeCompleteListener,
+  addNativeAudioCrossfadeCancelledListener,
+  addNativeAudioSleepTimerFiredListener,
+  setNativeSleepTimer,
   addNativeAudioMediaItemRequestedListener,
   addNativeAudioTransportControlListener,
   completeNativeAudioMediaItemRequest,
@@ -1382,6 +1385,9 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
     // End-of-track sleep must not be bypassed by a prepared crossfade; the
     // store subscription also cancels it, this makes it immediate/explicit.
     if (minutes === -1) cancelCrossfadePreload();
+    // Native timer is authoritative for streaming playback (JS timers can
+    // be frozen screen-off); the JS timeout stays as the local-playback path.
+    ignoreRejection(setNativeSleepTimer(minutes !== null && minutes > 0 ? minutes * 60_000 : null));
     if (minutes !== null && minutes > 0) {
       sleepTimerRef.current = setTimeout(() => {
         sleepTimerRef.current = null;
@@ -1541,6 +1547,25 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
       }
     });
     return () => subscription?.remove();
+  }, [pausePlayback, setSleepTimerMinutesState]);
+
+  useEffect(() => {
+    if (!useNativeExternalPlayback) return;
+    // Incoming deck errored/stalled natively: drop the JS preload it still
+    // marks ready so no fade is attempted into a dead deck.
+    const cancelled = addNativeAudioCrossfadeCancelledListener((event) => {
+      const preload = preloadedNativeNextTrack.current;
+      if (preload && preload.track.id === event.trackId) {
+        preloadedNativeNextTrack.current = null;
+        crossfadeTriggeredForTrack.current = null;
+      }
+    });
+    const sleepFired = addNativeAudioSleepTimerFiredListener(() => {
+      if (sleepTimerRef.current) { clearTimeout(sleepTimerRef.current); sleepTimerRef.current = null; }
+      setSleepTimerMinutesState(null);
+      pausePlayback();
+    });
+    return () => { cancelled?.remove(); sleepFired?.remove(); };
   }, [pausePlayback, setSleepTimerMinutesState]);
 
   useEffect(() => {

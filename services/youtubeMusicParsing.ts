@@ -149,7 +149,9 @@ const NON_TRACKLIST_TITLE =
 function shelfScore({ title, isContinuation }: Shelf): number | null {
   const normalized = title.toLowerCase().trim();
   if (isContinuation) return 90;
-  if (!normalized) return 80; // Untitled shelf on a browse page is the main list.
+  // Untitled shelf on a browse page is usually the main list, but it must
+  // not beat a shelf actually titled "... Songs" (70) when both exist.
+  if (!normalized) return 60;
   if (TRACKLIST_TITLES.has(normalized)) return 100;
   if (NON_TRACKLIST_TITLE.test(normalized)) return null;
   if (/\b(songs?|tracks?)\b/i.test(normalized)) return 70;

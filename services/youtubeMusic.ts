@@ -1,6 +1,7 @@
 import { Linking } from "react-native";
 import type { MusicArtist, MusicPlaylist, MusicTrack } from "../types/music";
 import { readBoundedText } from "./boundedResponse";
+import { isAllowedArtworkUrl } from "./artworkUrl";
 import { rankTracksForQuery } from "./searchRanking";
 import { collectSearchPages } from "./searchPagination";
 import {
@@ -65,8 +66,14 @@ function upgradeThumbnail(rawUrl: string, videoId?: string): string {
       ? `https://i.ytimg.com/vi/${videoId}/maxresdefault.jpg`
       : "";
   }
-  // Only rewrite Google image CDN URLs; never pass through arbitrary
-  // thumbnail hosts from an untrusted payload unchanged in size params.
+  // Only Google image CDN URLs pass. An arbitrary thumbnail host from an
+  // untrusted payload would be fetched on render (tracking/SSRF-ish ping);
+  // fall back to the video's own ytimg thumbnail instead.
+  if (!isAllowedArtworkUrl(rawUrl)) {
+    return videoId && isValidVideoId(videoId)
+      ? `https://i.ytimg.com/vi/${videoId}/maxresdefault.jpg`
+      : "";
+  }
   return rawUrl
     .replace(/=w\d+-h\d+/g, "=w1000-h1000")
     .replace(/=s\d+/g, "=s1000")
