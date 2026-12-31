@@ -102,7 +102,8 @@ function nativeLabConfig() {
     preampDb: prefs.preampDb,
     limiterEnabled: prefs.limiterEnabled,
     reverbPreset: prefs.reverbPreset,
-    spatialBalance: prefs.spatialBalance
+    spatialBalance: prefs.spatialBalance,
+    spatialAudioEnabled: prefs.spatialAudioEnabled
   };
 }
 
@@ -322,6 +323,7 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
   const autoCrossfadeEnabled = usePreferencesStore((state) => state.autoCrossfadeEnabled);
   const preampDb = usePreferencesStore((state) => state.preampDb);
   const limiterEnabled = usePreferencesStore((state) => state.limiterEnabled);
+  const spatialAudioEnabled = usePreferencesStore((state) => state.spatialAudioEnabled);
 
   const bypassEffectsGraph = useCallback(() => {
     const graph = graphRef.current;
@@ -450,7 +452,7 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
   useEffect(() => {
     if (!nativePlaybackActive.current) return;
     nativeLabCallRef.current?.push(nativeLabConfig());
-  }, [equalizerEnabled, equalizerBands, preampDb, limiterEnabled, reverbPreset, spatialBalance]);
+  }, [equalizerEnabled, equalizerBands, preampDb, limiterEnabled, reverbPreset, spatialBalance, spatialAudioEnabled]);
   useEffect(() => () => nativeLabCallRef.current?.cancel(), []);
 
   useEffect(() => () => {

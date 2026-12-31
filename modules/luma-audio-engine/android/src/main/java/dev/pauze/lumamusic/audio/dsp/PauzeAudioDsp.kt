@@ -34,6 +34,12 @@ class PauzeAudioDsp(sampleRate: Int, private val channels: Int) {
     private var reverbWet = 0.0
     private var reverbFeedback = 0.55
     private var spatialBalance = 0.0
+    // Smoothed 0..1 amount for 3D spatial (stereo widening) so toggling
+    // never clicks. Crossfeed delay lines allocated once (max ~1.5ms).
+    private var spatialAmount = 0.0
+    private val crossDelaySamples = (rate * 0.00035).toInt().coerceIn(1, 64)
+    private val crossLines = Array(2) { FloatArray(64) }
+    private var crossIndex = 0
     private var bypassResetApplied = false
     private val release = exp(-1.0 / (0.080 * rate))
 
@@ -43,7 +49,8 @@ class PauzeAudioDsp(sampleRate: Int, private val channels: Int) {
         preampDb = 0f,
         limiterEnabled = false,
         reverbPreset = "off",
-        spatialBalance = 0f
+        spatialBalance = 0f,
+        spatialAudioEnabled = false
     )
 
     fun configureEqualizer(isEnabled: Boolean, bandDb: FloatArray, preampDb: Float = 0f) {
@@ -62,12 +69,13 @@ class PauzeAudioDsp(sampleRate: Int, private val channels: Int) {
         requestedConfig = requestedConfig.copy(limiterEnabled = value)
     }
 
-    fun setAudioEffects(reverbPreset: String, balance: Float) {
+    fun setAudioEffects(reverbPreset: String, balance: Float, spatialAudio: Boolean = false) {
         require(reverbPreset in setOf("off", "room", "studio", "hall")) { "Unsupported reverb preset" }
         require(balance.isFinite()) { "Spatial balance must be finite" }
         requestedConfig = requestedConfig.copy(
             reverbPreset = reverbPreset,
-            spatialBalance = balance.coerceIn(-1f, 1f)
+            spatialBalance = balance.coerceIn(-1f, 1f),
+            spatialAudioEnabled = spatialAudio
         )
     }
 
@@ -110,6 +118,7 @@ class PauzeAudioDsp(sampleRate: Int, private val channels: Int) {
         reverbWet += (requestedWet - reverbWet) * 0.35
         reverbFeedback += (requestedFeedback - reverbFeedback) * 0.2
         spatialBalance += (config.spatialBalance.toDouble() - spatialBalance) * 0.35
+        spatialAmount += ((if (config.spatialAudioEnabled) 1.0 else 0.0) - spatialAmount) * 0.2
         val leftGain = if (spatialBalance > 0.0) cos(spatialBalance * PI / 2.0) else 1.0
         val rightGain = if (spatialBalance < 0.0) cos(-spatialBalance * PI / 2.0) else 1.0
 
@@ -151,6 +160,31 @@ class PauzeAudioDsp(sampleRate: Int, private val channels: Int) {
                     left += processReverb(0, left) * reverbWet
                     right += processReverb(1, right) * reverbWet
                 }
+                if (spatialAmount > 0.0001) {
+                    // 3D spatial = honest stereo widening, not Atmos:
+                    // mid/side width boost plus a short (~0.35ms) Haas
+                    // crossfeed of each channel into the opposite ear,
+                    // which is what makes it feel wider on headphones.
+                    // Makeup gain keeps peaks in check; the limiter (if
+                    // on) still runs after this.
+                    val mid = (left + right) * 0.5
+                    val side = (left - right) * 0.5
+                    val width = 1.0 + 0.55 * spatialAmount
+                    val delayedLeft = crossLines[0][(crossIndex - crossDelaySamples + 64) % 64].toDouble()
+                    val delayedRight = crossLines[1][(crossIndex - crossDelaySamples + 64) % 64].toDouble()
+                    crossLines[0][crossIndex] = finiteFloat(left)
+                    crossLines[1][crossIndex] = finiteFloat(right)
+                    crossIndex = (crossIndex + 1) % 64
+                    val cross = 0.18 * spatialAmount
+                    val makeup = 1.0 - 0.12 * spatialAmount
+                    left = (mid + side * width + delayedRight * cross) * makeup
+                    right = (mid - side * width + delayedLeft * cross) * makeup
+                } else {
+                    // Keep delay lines fed so enabling mid-track has no gap.
+                    crossLines[0][crossIndex] = finiteFloat(left)
+                    crossLines[1][crossIndex] = finiteFloat(right)
+                    crossIndex = (crossIndex + 1) % 64
+                }
                 left *= leftGain
                 right *= rightGain
                 samples[index] = finiteFloat(left)
@@ -190,7 +224,8 @@ class PauzeAudioDsp(sampleRate: Int, private val channels: Int) {
             config.preampDb == 0f &&
             !config.limiterEnabled &&
             config.reverbPreset == "off" &&
-            config.spatialBalance == 0f
+            config.spatialBalance == 0f &&
+            !config.spatialAudioEnabled
 
     private fun resetReverbChannel(channel: Int) {
         for (line in 0 until 4) {
@@ -227,6 +262,8 @@ class PauzeAudioDsp(sampleRate: Int, private val channels: Int) {
             }
         }
         limiterEnvelope = 0.0
+        crossLines.forEach { it.fill(0f) }
+        crossIndex = 0
     }
 
     private fun designPeaking(frequency: Double, gainDb: Double, q: Double, output: Coefficients) {
@@ -255,7 +292,8 @@ class PauzeAudioDsp(sampleRate: Int, private val channels: Int) {
         val preampDb: Float,
         val limiterEnabled: Boolean,
         val reverbPreset: String,
-        val spatialBalance: Float
+        val spatialBalance: Float,
+        val spatialAudioEnabled: Boolean
     )
 
     private class Coefficients(

@@ -56,6 +56,8 @@ export type AudioLabConfiguration = {
   limiterEnabled: boolean;
   reverbPreset: "off" | "room" | "studio" | "hall";
   spatialBalance: number;
+  /** 3D spatial: stereo widening / virtual surround (not Dolby Atmos). */
+  spatialAudioEnabled: boolean;
 };
 
 export interface NativeAudioEngine {

@@ -23,6 +23,7 @@ class LumaPcmAudioProcessor : BaseAudioProcessor() {
   private var limiterEnabled = false
   private var reverbPreset = "off"
   private var spatialBalance = 0f
+  private var spatialAudioEnabled = false
   private var encoding = C.ENCODING_INVALID
   private var decodedSampleRate = 0
   private var decodedChannelCount = 0
@@ -51,7 +52,7 @@ class LumaPcmAudioProcessor : BaseAudioProcessor() {
         PauzeAudioDsp(inputAudioFormat.sampleRate, inputAudioFormat.channelCount).also {
           it.configureEqualizer(equalizerEnabled, bandDb, preampDb)
           it.setLimiterEnabled(limiterEnabled)
-          it.setAudioEffects(reverbPreset, spatialBalance)
+          it.setAudioEffects(reverbPreset, spatialBalance, spatialAudioEnabled)
         }
       } catch (error: RuntimeException) {
         Log.w(TAG, "DSP initialization failed; using transparent PCM bypass.", error)
@@ -63,7 +64,7 @@ class LumaPcmAudioProcessor : BaseAudioProcessor() {
   }
 
   @Synchronized
-  fun setAudioLab(enabled: Boolean, gainsDb: FloatArray, preamp: Float, limiter: Boolean, reverb: String, balance: Float) {
+  fun setAudioLab(enabled: Boolean, gainsDb: FloatArray, preamp: Float, limiter: Boolean, reverb: String, balance: Float, spatialAudio: Boolean = false) {
     // Never throw across the bridge for a malformed slider update: clamp /
     // pad to a safe config instead (crash reports while dragging DSP).
     val safeGains = FloatArray(5) { index ->
@@ -76,10 +77,11 @@ class LumaPcmAudioProcessor : BaseAudioProcessor() {
     limiterEnabled = limiter
     reverbPreset = if (reverb in setOf("off", "room", "studio", "hall")) reverb else "off"
     spatialBalance = if (balance.isFinite()) balance.coerceIn(-1f, 1f) else 0f
+    spatialAudioEnabled = spatialAudio
     try {
       dsp?.configureEqualizer(equalizerEnabled, bandDb, preampDb)
       dsp?.setLimiterEnabled(limiterEnabled)
-      dsp?.setAudioEffects(reverbPreset, spatialBalance)
+      dsp?.setAudioEffects(reverbPreset, spatialBalance, spatialAudioEnabled)
     } catch (error: RuntimeException) {
       dspFaulted = true
       Log.w(TAG, "DSP configure failed; continuing with unprocessed PCM.", error)

@@ -1,7 +1,14 @@
 package dev.pauze.lumamusic.audio
 
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.net.Uri
 import android.content.Context
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import androidx.media3.common.MediaItem
@@ -25,6 +32,99 @@ import org.json.JSONObject
 @UnstableApi
 class LumaMediaLibraryService : MediaLibraryService() {
   private var librarySession: MediaLibrarySession? = null
+  private var foregroundPromoted = false
+
+  override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    // Crash fix (stack-proven 2026-12-31): the module starts this service
+    // with startForegroundService(), which arms a ~5s system deadline to
+    // call startForeground() or Android throws
+    // ForegroundServiceDidNotStartInTimeException and kills the app.
+    // Media3's MediaSessionService only foregrounds lazily, when its
+    // DefaultMediaNotificationProvider decides to post the media
+    // notification — which does not reliably happen inside that window
+    // (player buffering/paused/idle, metadata not ready yet). So promote
+    // synchronously here with a placeholder notification. It uses the
+    // same notification id (1001) as DefaultMediaNotificationProvider, so
+    // Media3's media-style notification replaces it in the same slot
+    // instead of leaving a duplicate. Only the first start posts the
+    // placeholder, so later start commands don't clobber the media card;
+    // an already-foreground service already satisfies the deadline.
+    if (!foregroundPromoted) {
+      foregroundPromoted = promoteToForeground()
+      if (!foregroundPromoted) {
+        // Could not foreground (e.g. permission/type rejected): stop
+        // before the deadline rather than letting the system crash us.
+        stopSelf(startId)
+        return START_NOT_STICKY
+      }
+    }
+    return super.onStartCommand(intent, flags, startId)
+  }
+
+  private fun promoteToForeground(): Boolean {
+    return try {
+      createNotificationChannel()
+      val notification = buildPlaceholderNotification()
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        startForeground(
+          NOTIFICATION_ID,
+          notification,
+          ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+        )
+      } else {
+        startForeground(NOTIFICATION_ID, notification)
+      }
+      true
+    } catch (_: Exception) {
+      false
+    }
+  }
+
+  private fun createNotificationChannel() {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+    val manager = getSystemService(NotificationManager::class.java) ?: return
+    if (manager.getNotificationChannel(CHANNEL_ID) == null) {
+      manager.createNotificationChannel(
+        NotificationChannel(
+          CHANNEL_ID,
+          "LumaMusic playback",
+          NotificationManager.IMPORTANCE_LOW
+        ).apply {
+          description = "Keeps audio playback active while you use other apps."
+          setShowBadge(false)
+        }
+      )
+    }
+  }
+
+  private fun buildPlaceholderNotification(): Notification {
+    val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      Notification.Builder(this, CHANNEL_ID)
+    } else {
+      @Suppress("DEPRECATION")
+      Notification.Builder(this)
+    }
+    val appIcon = applicationInfo.icon
+    val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
+    val contentIntent = launchIntent?.let {
+      PendingIntent.getActivity(
+        this,
+        0,
+        it,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+      )
+    }
+    return builder
+      .setSmallIcon(if (appIcon != 0) appIcon else android.R.drawable.ic_media_play)
+      .setContentTitle("LumaMusic")
+      .setContentText("Audio is playing")
+      .setCategory(Notification.CATEGORY_TRANSPORT)
+      .setVisibility(Notification.VISIBILITY_PUBLIC)
+      .setOngoing(true)
+      .setOnlyAlertOnce(true)
+      .apply { if (contentIntent != null) setContentIntent(contentIntent) }
+      .build()
+  }
 
   override fun onCreate() {
     super.onCreate()
@@ -53,6 +153,10 @@ class LumaMediaLibraryService : MediaLibraryService() {
   }
 
   companion object {
+    // Must match androidx.media3.session.DefaultMediaNotificationProvider's
+    // default notification id so Media3 replaces our placeholder.
+    private const val NOTIFICATION_ID = 1001
+    private const val CHANNEL_ID = "lumamusic-playback"
     private const val ROOT_ID = "lumamusic_root"
     private const val LIKED_ID = "category:liked"
     private const val RECENT_ID = "category:recent"

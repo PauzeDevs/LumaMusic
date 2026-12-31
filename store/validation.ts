@@ -190,6 +190,7 @@ export function sanitizePreferences(value: unknown) {
     equalizerBands: [0, 1, 2, 3, 4].map((index) => clampedNumber(bands[index], -12, 12, 0)),
     preampDb: clampedNumber(state.preampDb, -12, 6, 0),
     limiterEnabled: state.limiterEnabled === true,
+    spatialAudioEnabled: state.spatialAudioEnabled === true,
     accentTheme: oneOf(state.accentTheme, PREFERENCE_ENUMS.accentTheme, "red"),
     appearanceMode: oneOf(state.appearanceMode, PREFERENCE_ENUMS.appearanceMode, "dark"),
     motionStyle: oneOf(state.motionStyle, PREFERENCE_ENUMS.motionStyle, "full"),
