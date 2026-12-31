@@ -42,7 +42,13 @@ export default function ReleaseScreen() {
   };
   const kindLabel = kind === "ep" ? "EP" : kind === "single" ? "Single" : kind === "album" ? "Album" : "Release";
   const trackArtist = tracks[0]?.artist || "";
-  const artistLabel = trackArtist && artist && trackArtist.toLowerCase().startsWith(artist.toLowerCase()) ? trackArtist : artist || trackArtist;
+  // Preserve ALL album artists: opening from one artist's profile passes
+  // only that artist (e.g. Gur Sidhu), while tracks credit everyone
+  // (Cheema Y, Gur Sidhu). Prefer the fuller track credit whenever it
+  // mentions the profile artist or is simply longer.
+  const artistLabel = trackArtist && (!artist || trackArtist.toLowerCase().includes(artist.toLowerCase()) || trackArtist.length > artist.length)
+    ? trackArtist
+    : artist || trackArtist;
   const totalMinutes = Math.round(tracks.reduce((sum, track) => sum + (track.durationMs || 0), 0) / 60000);
   const durationLabel = totalMinutes >= 60 ? `${Math.floor(totalMinutes / 60)} hr ${totalMinutes % 60} minutes` : totalMinutes > 0 ? `${totalMinutes} ${totalMinutes === 1 ? "minute" : "minutes"}` : "";
 
