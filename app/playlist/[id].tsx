@@ -10,6 +10,7 @@ import { BlurView } from "expo-blur";
 import { LinearGradient } from "expo-linear-gradient";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { TrackRow } from "../../components/TrackRow";
+import { AppDialog, type AppDialogAction } from "../../components/AppDialog";
 import { goBackOr } from "../../components/navigation";
 import { PlaylistRecommendations } from "../../components/PlaylistRecommendations";
 import { Artwork } from "../../components/Artwork";
@@ -52,6 +53,8 @@ export default function PlaylistScreen() {
   const isShuffled = usePlayerStore((state) => state.isShuffled);
   const createPlaylistWithTracks = useLibraryStore((state) => state.createPlaylistWithTracks);
   const [filter, setFilter] = useState("");
+  // >3-option menus use the custom sheet (Android Alert may truncate).
+  const [menuDialog, setMenuDialog] = useState<{ title: string; actions: AppDialogAction[] } | null>(null);
   const remoteTitle = String(params.title ?? "Playlist");
   const remoteArtwork = String(params.artwork ?? "");
   const remotePlaylist = !localPlaylist && Boolean(id);
@@ -201,23 +204,30 @@ export default function PlaylistScreen() {
   };
 
   const openPlaylistMenu = () => {
+    const close = () => setMenuDialog(null);
     if (localPlaylist) {
-      Alert.alert(playlistTitle, undefined, [
-        { text: "Share playlist", onPress: sharePlaylist },
-        { text: "Edit playlist", onPress: openEdit },
-        { text: "Delete playlist", style: "destructive", onPress: confirmDelete },
-        { text: "Cancel", style: "cancel" }
-      ]);
+      setMenuDialog({
+        title: playlistTitle,
+        actions: [
+          { label: "Share playlist", onPress: () => { close(); sharePlaylist(); } },
+          { label: "Edit playlist", onPress: () => { close(); openEdit(); } },
+          { label: "Delete playlist", destructive: true, onPress: () => { close(); confirmDelete(); } },
+          { label: "Cancel", quiet: true, onPress: close }
+        ]
+      });
     } else {
-      Alert.alert(playlistTitle, undefined, [
-        { text: "Share playlist", onPress: sharePlaylist },
-        ...(savedCopy
-          ? [{ text: "In Library" }]
-          : remoteTracks.length > 0
-            ? [{ text: "Add to Library", onPress: saveToLibrary }]
-            : []),
-        { text: "Cancel", style: "cancel" as const }
-      ]);
+      setMenuDialog({
+        title: playlistTitle,
+        actions: [
+          { label: "Share playlist", onPress: () => { close(); sharePlaylist(); } },
+          ...(savedCopy
+            ? [{ label: "In Library", selected: true, onPress: close }]
+            : remoteTracks.length > 0
+              ? [{ label: "Add to Library", onPress: () => { close(); saveToLibrary(); } }]
+              : []),
+          { label: "Cancel", quiet: true, onPress: close }
+        ]
+      });
     }
   };
 
@@ -384,6 +394,7 @@ export default function PlaylistScreen() {
           </View>
         </View>
       </Modal>
+      <AppDialog visible={menuDialog !== null} title={menuDialog?.title ?? ""} actions={menuDialog?.actions ?? []} onDismiss={() => setMenuDialog(null)} />
     </SafeAreaView></PageEntrance>
   );
 }

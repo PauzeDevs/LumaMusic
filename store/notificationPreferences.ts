@@ -17,10 +17,12 @@ type NotificationPreferencesState = {
 export const useNotificationPreferences = create<NotificationPreferencesState>()(
   persist((set) => ({
     newMusic: true,
-    artistReleases: true,
+    // Followed-artist alerts do not exist yet (no artist following), so this
+    // must never default on or sync to the server as opted-in.
+    artistReleases: false,
     appAnnouncements: true,
     setNewMusic: (newMusic) => set({ newMusic: newMusic === true }),
-    setArtistReleases: (artistReleases) => set({ artistReleases: artistReleases === true }),
+    setArtistReleases: () => set({ artistReleases: false }),
     setAppAnnouncements: (appAnnouncements) => set({ appAnnouncements: appAnnouncements === true }),
     disableAll: () => set({ newMusic: false, artistReleases: false, appAnnouncements: false })
   }), {

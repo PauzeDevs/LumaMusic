@@ -28,7 +28,10 @@ export default function ReleaseScreen() {
   const artist = Array.isArray(params.artist) ? params.artist[0] : params.artist;
   const subtitle = Array.isArray(params.subtitle) ? params.subtitle[0] : params.subtitle;
   const query = useQuery({
-    queryKey: ["youtubeMusic", "release", browseId],
+    // artist/artwork decorate the fetched tracks, so they are part of the
+    // cache identity: the same release opened from another artist page
+    // must not reuse tracks credited/artworked for the first one.
+    queryKey: ["youtubeMusic", "release", browseId, artist ?? "", artwork ?? ""],
     queryFn: () => getYouTubeMusicReleaseTracks(browseId ?? "", 100, { artist, artwork }),
     enabled: Boolean(browseId),
     staleTime: 5 * 60_000

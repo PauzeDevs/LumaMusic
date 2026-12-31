@@ -8,7 +8,35 @@ export type YouTubeMusicVideoPlayerHandle = {
   seekTo: (seconds: number) => void;
 };
 
-const YOUTUBE_ORIGIN_WHITELIST = ["https://*"];
+// Only the hosts the embed actually needs. The previous "https://*"
+ // let the WebView navigate anywhere a page/redirect asked it to.
+const YOUTUBE_ORIGIN_WHITELIST = [
+  "https://www.youtube.com",
+  "https://www.youtube-nocookie.com",
+  "https://m.youtube.com",
+  "https://music.youtube.com",
+  "https://youtube.com",
+  "https://lumamusic.devs.surf",
+  "about:blank"
+];
+const ALLOWED_NAVIGATION_HOSTS = new Set([
+  "www.youtube.com",
+  "www.youtube-nocookie.com",
+  "m.youtube.com",
+  "music.youtube.com",
+  "youtube.com",
+  "lumamusic.devs.surf"
+]);
+
+function isAllowedNavigation(url: string): boolean {
+  if (url === "about:blank" || url.startsWith("data:")) return true;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === "https:" && ALLOWED_NAVIGATION_HOSTS.has(parsed.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
 
 type Props = {
   videoId: string;
@@ -264,9 +292,12 @@ const YouTubeMusicVideoPlayerInner = forwardRef<YouTubeMusicVideoPlayerHandle, P
           ref={webViewRef}
           source={source}
           originWhitelist={YOUTUBE_ORIGIN_WHITELIST}
+          onShouldStartLoadWithRequest={(request) => isAllowedNavigation(request.url)}
           javaScriptEnabled
-          domStorageEnabled
-          thirdPartyCookiesEnabled
+          domStorageEnabled={false}
+          thirdPartyCookiesEnabled={false}
+          sharedCookiesEnabled={false}
+          javaScriptCanOpenWindowsAutomatically={false}
           allowsInlineMediaPlayback
           allowsFullscreenVideo
           mediaPlaybackRequiresUserAction={false}
@@ -308,9 +339,11 @@ class VideoErrorBoundary extends Component<BoundaryProps, { failed: boolean }> {
 
 export const YouTubeMusicVideoPlayer = forwardRef<YouTubeMusicVideoPlayerHandle, Props>(
   function YouTubeMusicVideoPlayer(props, ref) {
+    // Keyed by videoId: a boundary that caught an error for one track must
+    // reset for the next instead of showing black video forever.
     return (
-      <VideoErrorBoundary onError={props.onError}>
-        <YouTubeMusicVideoPlayerInner ref={ref} {...props} />
+      <VideoErrorBoundary key={props.videoId} onError={props.onError}>
+        <YouTubeMusicVideoPlayerInner key={props.videoId} ref={ref} {...props} />
       </VideoErrorBoundary>
     );
   }

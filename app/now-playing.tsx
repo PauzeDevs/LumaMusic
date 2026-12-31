@@ -134,11 +134,12 @@ const LyricWord = memo(function LyricWord({ text, sung, trailingSpace, motionOff
     animation.start();
     return () => animation.stop();
   }, [sung, motionOff, amount]);
-  const color = amount.interpolate({
+  const color = useMemo(() => amount.interpolate({
     inputRange: [0, 1],
     outputRange: ["rgba(255,255,255,0.45)", "rgba(255,255,255,1)"]
-  });
-  return <Animated.Text style={{ color }}>{text}{trailingSpace ? " " : ""}</Animated.Text>;
+  }), [amount]);
+  const wordStyle = useMemo(() => ({ color }), [color]);
+  return <Animated.Text style={wordStyle}>{text}{trailingSpace ? " " : ""}</Animated.Text>;
 });
 
 /**
@@ -147,20 +148,25 @@ const LyricWord = memo(function LyricWord({ text, sung, trailingSpace, motionOff
  * (and therefore scroll targets) never move — no jump when a line
  * activates.
  */
-const LyricLine = memo(function LyricLine({ styles, text, words, playbackPosition, distance, motionOff, onLayout, onPress, onLongPress }: {
+const LyricLine = memo(function LyricLine({ styles, index, text, words, playbackPosition, distance, plain, motionOff, onLayoutLine, onPressLine, onLongPressLine }: {
   styles: NowPlayingStyles;
+  index: number;
   text: string;
   words?: { text: string; time: number }[];
-  playbackPosition: number;
+  /** Only the active line receives the ticking position; every other line
+   * gets undefined so the 50ms lyric tick cannot defeat memo and
+   * re-render the whole list 20x/sec. */
+  playbackPosition?: number;
   distance: number;
+  plain?: boolean;
   motionOff: boolean;
-  onLayout: (y: number) => void;
-  onPress: () => void;
-  onLongPress: () => void;
+  onLayoutLine: (index: number, y: number) => void;
+  onPressLine: (index: number) => void;
+  onLongPressLine: () => void;
 }) {
   const active = distance === 0;
-  const targetOpacity = active ? 1 : distance === 1 ? 0.58 : distance === 2 ? 0.44 : 0.32;
-  const targetScale = active ? 1.03 : 0.98;
+  const targetOpacity = plain ? 0.92 : active ? 1 : distance === 1 ? 0.58 : distance === 2 ? 0.44 : 0.32;
+  const targetScale = plain ? 1 : active ? 1.03 : 0.98;
   const opacity = useRef(new Animated.Value(targetOpacity)).current;
   const scale = useRef(new Animated.Value(targetScale)).current;
   const firstRender = useRef(true);
@@ -178,14 +184,18 @@ const LyricLine = memo(function LyricLine({ styles, text, words, playbackPositio
     animations.forEach((a) => a.start());
     return () => animations.forEach((a) => a.stop());
   }, [targetOpacity, targetScale, motionOff, opacity, scale]);
+  const lineViewStyle = useMemo(
+    () => ({ opacity, transformOrigin: "left center" as const, transform: [{ scale }] }),
+    [opacity, scale]
+  );
   return (
-    <Pressable onLayout={(event) => onLayout(event.nativeEvent.layout.y)}
-      onPress={onPress} onLongPress={onLongPress}
+    <Pressable onLayout={(event) => onLayoutLine(index, event.nativeEvent.layout.y)}
+      onPress={() => onPressLine(index)} onLongPress={onLongPressLine}
       accessibilityRole="button" accessibilityLabel={text}>
-      <Animated.View style={{ opacity, transformOrigin: 'left center', transform: [{ scale }] }}>
+      <Animated.View style={lineViewStyle}>
         <Text style={[styles.lyricLine, active && styles.lyricLineActive]}>
           {words?.length ? words.map((word, wordIndex) => (
-            <LyricWord key={wordIndex} text={word.text} sung={word.time <= playbackPosition}
+            <LyricWord key={wordIndex} text={word.text} sung={word.time <= (playbackPosition ?? -Infinity)}
               trailingSpace={wordIndex < words.length - 1} motionOff={motionOff} />
           )) : text}
         </Text>
@@ -204,6 +214,9 @@ const LyricLine = memo(function LyricLine({ styles, text, words, playbackPositio
 function useLyricsPosition(): number {
   const position = usePlayerStore((s) => s.playbackPosition);
   const isPlaying = usePlayerStore((s) => s.isPlaying);
+  // Same adjusted position as the full lyrics screen: the user's sync
+  // offset applies here too (the overlay used to ignore it).
+  const lyricsSyncOffsetMs = usePreferencesStore((s) => s.lyricsSyncOffsetMs);
   const [now, setNow] = useState(() => Date.now());
   const anchor = useRef({ position, at: Date.now() });
   useEffect(() => { anchor.current = { position, at: Date.now() }; }, [position]);
@@ -212,8 +225,9 @@ function useLyricsPosition(): number {
     const id = setInterval(() => setNow(Date.now()), 50);
     return () => clearInterval(id);
   }, [isPlaying]);
-  if (!isPlaying) return position;
-  return anchor.current.position + (now - anchor.current.at) / 1000 + 0.15;
+  const offsetSeconds = lyricsSyncOffsetMs / 1000;
+  if (!isPlaying) return position - offsetSeconds;
+  return anchor.current.position + (now - anchor.current.at) / 1000 + 0.15 - offsetSeconds;
 }
 
 const LyricsOverlay = memo(function LyricsOverlay({
@@ -251,7 +265,11 @@ const LyricsOverlay = memo(function LyricsOverlay({
   // scrollTo animation on every line change (the old jump/stutter).
   const scrollY = useRef(new Animated.Value(0)).current;
   const scrollAnimation = useRef<Animated.CompositeAnimation | null>(null);
-  const userScrollingUntil = useRef(0);
+  // Hold: after the user drags, auto-scroll stays out of the way until
+  // they tap "Back to current line" (a 3s timeout used to yank the list
+  // back while they were still reading).
+  const [scrollHeld, setScrollHeld] = useState(false);
+  const scrollHeldRef = useRef(false);
   const hasScrolledOnce = useRef(false);
   useEffect(() => {
     const id = scrollY.addListener(({ value }) => {
@@ -264,6 +282,8 @@ const LyricsOverlay = memo(function LyricsOverlay({
     setOverlayLyrics({ status: "loading" });
     lyricLineOffsets.current = [];
     hasScrolledOnce.current = false;
+    scrollHeldRef.current = false;
+    setScrollHeld(false);
     getLyrics(track, lyricsProvider).then((result) => { if (!cancelled) setOverlayLyrics(result); })
       .catch(() => { if (!cancelled) setOverlayLyrics({ status: "error" }); });
     return () => { cancelled = true; };
@@ -274,9 +294,23 @@ const LyricsOverlay = memo(function LyricsOverlay({
     overlayLyrics.lines.forEach((line, index) => { if (line.time !== null && line.time <= playbackPosition) active = index; });
     return active;
   }, [overlayLyrics, playbackPosition]);
+  const overlaySynced = overlayLyrics.status === "available" && overlayLyrics.lines.some((line) => line.time !== null);
+  const scrollToActiveLine = useCallback(() => {
+    const top = lyricLineOffsets.current[activeLyricIndex];
+    if (top === undefined) return;
+    scrollAnimation.current?.stop();
+    scrollY.setValue(Math.max(0, top - 140));
+  }, [activeLyricIndex, scrollY]);
+  const onLayoutLine = useCallback((index: number, y: number) => { lyricLineOffsets.current[index] = y; }, []);
+  const onPressLine = useCallback((index: number) => {
+    if (overlayLyrics.status !== "available") return;
+    const time = overlayLyrics.lines[index]?.time;
+    if (time !== null && time !== undefined) void onSeek(time);
+  }, [overlayLyrics, onSeek]);
+  const onLongPressLine = useCallback(() => router.navigate("/lyrics"), []);
   useEffect(() => {
     if (activeLyricIndex < 0) return;
-    if (Date.now() < userScrollingUntil.current) return;
+    if (scrollHeldRef.current) return;
     const top = lyricLineOffsets.current[activeLyricIndex];
     if (top === undefined) return;
     const target = Math.max(0, top - 140);
@@ -312,26 +346,37 @@ const LyricsOverlay = memo(function LyricsOverlay({
           <Ionicons name="ellipsis-vertical" size={22} color="#FFFFFF" />
         </Pressable>
       </View>
+      {overlayLyrics.status === "available" && !overlaySynced ? (
+        <Text style={styles.lyricsPlainLabel}>Plain lyrics · not synced</Text>
+      ) : null}
       {overlayLyrics.status === "available" ? (
+        <View style={{ flex: 1, minHeight: 0 }}>
         <ScrollView ref={lyricsScrollRef} style={styles.lyricsScroll} showsVerticalScrollIndicator={false} contentContainerStyle={styles.lyricsContent}
           onScrollBeginDrag={() => {
             // User grabbed the list: stop the spring and hold auto-scroll
-            // for a few seconds so it never fights their finger.
+            // until they ask to return, so it never fights their finger.
             scrollAnimation.current?.stop();
-            userScrollingUntil.current = Date.now() + 3000;
-          }}
-          onMomentumScrollEnd={() => { userScrollingUntil.current = Date.now() + 1500; }}>
+            if (overlaySynced) { scrollHeldRef.current = true; setScrollHeld(true); }
+          }}>
           {overlayLyrics.lines.map((line, index) => (
-            <LyricLine key={index} styles={styles} text={line.text}
+            <LyricLine key={index} styles={styles} index={index} text={line.text}
               words={index === activeLyricIndex ? line.words : undefined}
-              playbackPosition={playbackPosition}
+              playbackPosition={index === activeLyricIndex ? playbackPosition : undefined}
               distance={activeLyricIndex < 0 ? 3 : Math.abs(index - activeLyricIndex)}
+              plain={!overlaySynced}
               motionOff={motionOff}
-              onLayout={(y) => { lyricLineOffsets.current[index] = y; }}
-              onPress={() => { if (line.time !== null) void onSeek(line.time); }}
-              onLongPress={() => router.navigate("/lyrics")} />
+              onLayoutLine={onLayoutLine}
+              onPressLine={onPressLine}
+              onLongPressLine={onLongPressLine} />
           ))}
         </ScrollView>
+        {scrollHeld && overlaySynced ? (
+          <Pressable onPress={() => { scrollHeldRef.current = false; setScrollHeld(false); scrollToActiveLine(); }} style={styles.lyricsReturnPill} accessibilityRole="button" accessibilityLabel="Back to current line">
+            <Ionicons name="locate-outline" size={15} color="#FFFFFF" />
+            <Text style={styles.lyricsReturnText}>Back to current line</Text>
+          </Pressable>
+        ) : null}
+        </View>
       ) : (
         <View style={styles.lyricsState}>
           <Text style={styles.lyricsStateText}>{overlayLyrics.status === "loading" ? "Loading lyrics…" : "Lyrics unavailable for this track."}</Text>
@@ -400,16 +445,25 @@ export default function NowPlayingScreen() {
   // Apple Music layout: artwork bleeds edge to edge across the top ~58% of
   // the screen and melts into the background. Compact keeps a shorter hero;
   // vinyl keeps its circular record inside the same hero area.
-  const heroHeight = Math.round(Math.min(windowHeight * (playerStyle === "compact" ? 0.42 : 0.58), windowWidth * 1.18));
+  const heroHeight = Math.round(Math.min(
+    windowHeight * (playerStyle === "compact" ? 0.42 : playerStyle === "poster" ? 0.66 : 0.58),
+    windowWidth * (playerStyle === "poster" ? 1.35 : 1.18)
+  ));
+  // Short screens: the hero must shrink instead of pushing transport and
+  // volume off the bottom (fixed 320pt minimum + fixed stack clipped).
+  const shortScreen = windowHeight < 700;
+  const heroMinHeight = shortScreen ? Math.max(150, Math.round(windowHeight * 0.30)) : Math.min(heroHeight, 320);
   const setPlayerStyle = usePreferencesStore((s) => s.setPlayerStyle);
-  const styles = createStyles(colors, isDark, surfaceStyle, artworkSize);
+  const styles = useMemo(() => createStyles(colors, isDark, surfaceStyle, artworkSize), [colors, isDark, surfaceStyle, artworkSize]);
   const motionStyle = usePreferencesStore((s) => s.motionStyle);
   const animationIntensity = usePreferencesStore((s) => s.animationIntensity);
   const likedTracks = useLibraryStore((s) => s.likedTracks);
   const toggleLike = useLibraryStore((s) => s.toggleLike);
   const { togglePlayback, playNext, playPrevious, toggleShuffle, cycleRepeat, seekTo, setPlaybackRate, setVolume, setSleepTimer } = useAudioEngine();
   const isLocalPlayback = track?.source === "local";
-  const [artworkFailed, setArtworkFailed] = useState(false);
+  // Keyed by URI: a failed artwork must not hide the next track's artwork
+  // for the frame(s) before an effect could reset a bare boolean.
+  const [failedArtworkUri, setFailedArtworkUri] = useState<string | null>(null);
   const [stylePickerVisible, setStylePickerVisible] = useState(false);
   const [menuVisible, setMenuVisible] = useState(false);
   const [sleepTimerVisible, setSleepTimerVisible] = useState(false);
@@ -480,7 +534,6 @@ export default function NowPlayingScreen() {
     return () => animation.stop();
   }, [isPlaying, videoMode, motionStyle, artworkPlayScale]);
   useEffect(() => {
-    setArtworkFailed(false);
     const outgoingArtwork = previousTrackArtwork.current;
     previousTrackArtwork.current = track?.artwork ?? null;
     if (!track?.artwork) {
@@ -676,6 +729,7 @@ export default function NowPlayingScreen() {
   }
 
   const liked = likedTracks.some((item) => item.id === track.id);
+  const artworkFailed = Boolean(track.artwork && failedArtworkUri === track.artwork);
   const cycleSpeed = () => {
     const speeds = [0.75, 1, 1.25, 1.5, 2];
     const index = speeds.indexOf(playbackRate);
@@ -717,25 +771,31 @@ export default function NowPlayingScreen() {
             lyricsProvider={lyricsProvider}
             onToggleLike={() => toggleLike(track)}
             onMenu={() => setMenuVisible(true)}
-            onArtworkError={() => setArtworkFailed(true)}
+            onArtworkError={() => setFailedArtworkUri(track.artwork ?? null)}
             onSeek={seekTo}
           />
         ) : (<>
-        <View style={[styles.hero, { minHeight: Math.min(heroHeight, 320), marginHorizontal: -28, marginTop: -(insets.top + 54) }]}>
+        <View style={[styles.hero, { minHeight: heroMinHeight, marginHorizontal: -28, marginTop: -(insets.top + 54) }]}>
           <Animated.View {...(!videoMode ? artworkGesture.panHandlers : {})} accessibilityRole={videoMode ? undefined : "image"} accessibilityLabel={videoMode ? `${track.title} music video` : `${track.title} artwork. Swipe left or right to change tracks, swipe down to close, or hold to change player style.`} style={StyleSheet.absoluteFill}>
           {musicVideoEnabled && videoMode && hasMusicVideo(videoId, videoMatchTrackId, track) && videoId ? (
             <YouTubeMusicVideoPlayer ref={videoPlayerRef} videoId={videoId} startAt={videoStartPositionRef.current} autoPlay={videoInitialAutoPlayRef.current} onReady={handleVideoReady} onProgress={handleVideoProgress} onStateChange={handleVideoStateChange} onError={handleVideoError} onAutoplayBlocked={handleVideoAutoplayBlocked} />
           ) : playerStyle === "vinyl" ? (
             <Pressable onLongPress={() => setStylePickerVisible(true)} delayLongPress={420} style={[styles.vinylWrap, { width: artworkSize, height: artworkSize, marginTop: insets.top + 70 }]}>
               <Animated.View style={[styles.artFrame, { borderRadius: 999, transform: [{ rotate: vinylRotate }] }]}>
-                {track.artwork && !artworkFailed ? <Animated.Image source={{ uri: track.artwork }} resizeMethod="resize" resizeMode="cover" style={[styles.artwork, { opacity: artworkCrossfade }]} onError={() => setArtworkFailed(true)} /> : <View style={styles.artworkFallback}><Ionicons name="musical-notes" size={56} color={colors.accent} /></View>}
+                {track.artwork && !artworkFailed ? <Animated.Image source={{ uri: track.artwork }} resizeMethod="resize" resizeMode="cover" style={[styles.artwork, { opacity: artworkCrossfade }]} onError={() => setFailedArtworkUri(track.artwork ?? null)} /> : <View style={styles.artworkFallback}><Ionicons name="musical-notes" size={56} color={colors.accent} /></View>}
                 <View pointerEvents="none" style={styles.vinylGrooves}><View style={styles.vinylGrooveOuter} /><View style={styles.vinylGrooveInner} /><View style={styles.vinylSpindle} /></View>
               </Animated.View>
             </Pressable>
           ) : (
-            <Pressable onLongPress={() => setStylePickerVisible(true)} delayLongPress={420} style={StyleSheet.absoluteFill}>
+            <Pressable onLongPress={() => setStylePickerVisible(true)} delayLongPress={420} style={
+              playerStyle === "poster"
+                ? { position: "absolute", left: 18, right: 18, top: insets.top + 64, bottom: 28, borderRadius: 20, overflow: "hidden", borderWidth: 1, borderColor: "rgba(255,255,255,0.28)" }
+                : playerStyle === "compact"
+                  ? { position: "absolute", alignSelf: "center", width: artworkSize, height: artworkSize, top: insets.top + 70, borderRadius: 16, overflow: "hidden" }
+                  : StyleSheet.absoluteFill
+            }>
               {previousArtwork ? <Image source={{ uri: previousArtwork }} resizeMethod="resize" resizeMode="cover" style={[styles.artwork, StyleSheet.absoluteFill]} /> : null}
-              {track.artwork && !artworkFailed ? <Animated.Image source={{ uri: track.artwork }} resizeMethod="resize" resizeMode="cover" style={[styles.artwork, StyleSheet.absoluteFill, { opacity: artworkCrossfade }]} onError={() => setArtworkFailed(true)} /> : <View style={styles.artworkFallback}><Ionicons name="musical-notes" size={56} color={colors.accent} /></View>}
+              {track.artwork && !artworkFailed ? <Animated.Image source={{ uri: track.artwork }} resizeMethod="resize" resizeMode="cover" style={[styles.artwork, StyleSheet.absoluteFill, { opacity: artworkCrossfade }]} onError={() => setFailedArtworkUri(track.artwork ?? null)} /> : <View style={styles.artworkFallback}><Ionicons name="musical-notes" size={56} color={colors.accent} /></View>}
             </Pressable>
           )}
           </Animated.View>
@@ -789,12 +849,12 @@ export default function NowPlayingScreen() {
         />
         {displayIsBuffering ? <Text style={styles.status}>{videoMode ? "Buffering…" : "Buffering audio…"}</Text> : videoMode && videoAutoplayBlocked ? <Text style={styles.status}>Tap play to start the video</Text> : null}
         {playbackError ? <Text style={styles.error}>{playbackError}</Text> : null}
-        <View style={styles.controls}>
+        <View style={[styles.controls, shortScreen && { marginTop: 4, minHeight: 56 }]}>
           <Pressable style={styles.skipButton} onPress={handlePreviousTrack} accessibilityRole="button" accessibilityLabel="Previous track"><Ionicons name="play-back" size={38} color={colors.text} /></Pressable>
           <Pressable style={styles.play} onPress={handlePlaybackToggle} accessibilityRole="button" accessibilityLabel={displayIsPlaying ? "Pause playback" : "Start playback"}><Ionicons name={displayIsPlaying ? "pause" : "play"} size={52} color={colors.text} /></Pressable>
           <Pressable style={styles.skipButton} onPress={handleNextTrack} accessibilityRole="button" accessibilityLabel="Next track"><Ionicons name="play-forward" size={38} color={colors.text} /></Pressable>
         </View>
-        <View style={styles.volumeRow}>
+        <View style={[styles.volumeRow, shortScreen && { marginTop: 6 }]}>
           <Ionicons name="volume-low" size={16} color="rgba(255,255,255,0.55)" />
           <View style={styles.volumeHit} onLayout={(event) => { volumeWidth.current = Math.max(1, event.nativeEvent.layout.width); }} {...volumeResponder.panHandlers} accessibilityRole="adjustable" accessibilityLabel="Volume" accessibilityValue={{ min: 0, max: 100, now: Math.round(volume * 100) }}>
             <View style={styles.volumeTrack}><View style={[styles.volumeFill, { width: `${volume * 100}%` }]} /></View>
@@ -802,7 +862,7 @@ export default function NowPlayingScreen() {
           <Ionicons name="volume-high" size={18} color="rgba(255,255,255,0.55)" />
         </View>
       </View>
-      <View style={styles.bottomGlass}>
+      <View style={[styles.bottomGlass, shortScreen && { height: 48, marginTop: 4 }]}>
         {lyricsEnabled ? <Pressable onPress={() => setShowLyrics((value) => !value)} accessibilityRole="button" accessibilityLabel={showLyrics ? "Hide lyrics" : "Show lyrics"} accessibilityState={{ selected: showLyrics }} style={({ pressed }) => [styles.bottomPillAction, pressed && styles.bottomPillActionPressed]}>
           <LyricsQuoteIcon active={showLyrics} />
         </Pressable> : <View style={styles.bottomPillAction} />}
@@ -824,6 +884,7 @@ export default function NowPlayingScreen() {
             <Text style={styles.stylePickerTitle} numberOfLines={1}>{track.title}</Text>
             <Text style={styles.stylePickerSubtitle}>{track.artist}{streamQuality && streamQuality.label !== "Unknown" ? " · " + streamQuality.label + (streamQuality.bitrateKbps ? " " + streamQuality.bitrateKbps + " kbps" : "") : ""}</Text>
             {streamQuality?.note ? <Text style={styles.stylePickerSubtitle}>{streamQuality.note}</Text> : null}
+            <ScrollView style={{ flexGrow: 0 }} showsVerticalScrollIndicator={false}>
             {([
               { icon: "shuffle", label: "Shuffle", value: isShuffled ? "On" : "Off", active: isShuffled, action: () => toggleShuffle() },
               { icon: "repeat", label: "Repeat", value: repeatMode === "off" ? "Off" : repeatMode === "one" ? "One" : "All", active: repeatMode !== "off", action: () => cycleRepeat() },
@@ -840,6 +901,7 @@ export default function NowPlayingScreen() {
                 {item.value ? <Text style={[styles.menuValue, item.active && { color: colors.accent }]}>{item.value}</Text> : <Ionicons name="chevron-forward" size={17} color={colors.subtle} />}
               </Pressable>
             ))}
+            </ScrollView>
           </Pressable>
         </Pressable>
       </Modal>
@@ -977,6 +1039,9 @@ function createStyles(colors: ThemePalette, isDark: boolean, surfaceStyle: Surfa
   lyricLine: { color: "#FFFFFF", fontSize: 31, lineHeight: 42, fontWeight: "800", letterSpacing: -0.4, paddingLeft: 4 },
   lyricLineActive: { color: "#FFFFFF" },
   lyricsState: { flex: 1, alignItems: "flex-start", gap: 14, paddingTop: 30 },
+  lyricsPlainLabel: { color: "rgba(255,255,255,0.62)", fontSize: 13, fontWeight: "600", marginBottom: 14 },
+  lyricsReturnPill: { position: "absolute", alignSelf: "center", bottom: 18, flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: "rgba(28,28,30,0.92)", borderWidth: StyleSheet.hairlineWidth, borderColor: "rgba(255,255,255,0.28)", borderRadius: 999, paddingHorizontal: 14, minHeight: 38, zIndex: 3 },
+  lyricsReturnText: { color: "#FFFFFF", fontSize: 13, fontWeight: "700" },
   lyricsStateText: { color: "rgba(255,255,255,0.75)", fontSize: 20, fontWeight: "700" },
   quoteIconActive: { color: "#FFFFFF", backgroundColor: "rgba(255,255,255,0.22)", borderRadius: 8, overflow: "hidden", paddingHorizontal: 5 },
   volumeRow: { flexDirection: "row", alignItems: "center", gap: 12, marginTop: 18, paddingHorizontal: 4, zIndex: 2 },
@@ -992,7 +1057,7 @@ function createStyles(colors: ThemePalette, isDark: boolean, surfaceStyle: Surfa
   bottomAction: { flexGrow: 1, flexBasis: 0, minWidth: 0, flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 5, paddingVertical: 5 },
   bottomText: { color: colors.muted, fontSize: 11, lineHeight: 16, textAlign: "center", includeFontPadding: false, flexShrink: 0, width: "100%" },
   stylePickerBackdrop: { flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(0,0,0,0.62)", padding: 12 },
-  stylePickerSheet: { borderRadius: 28, paddingHorizontal: 20, paddingTop: 12, paddingBottom: 22, backgroundColor: isDark ? "#1B1B20" : "#F7F6F8", borderWidth: 1, borderColor: colors.border },
+  stylePickerSheet: { maxHeight: "88%", borderRadius: 28, paddingHorizontal: 20, paddingTop: 12, paddingBottom: 22, backgroundColor: isDark ? "#1B1B20" : "#F7F6F8", borderWidth: 1, borderColor: colors.border },
   stylePickerHandle: { alignSelf: "center", width: 38, height: 4, borderRadius: 3, backgroundColor: colors.subtle, marginBottom: 20 },
   stylePickerEyebrow: { color: colors.accent, fontSize: 9, fontWeight: "900", letterSpacing: 1.8 },
   stylePickerTitle: { color: colors.text, fontSize: 22, fontWeight: "700", letterSpacing: -0.3, marginTop: 5 },

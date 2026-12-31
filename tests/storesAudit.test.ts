@@ -100,9 +100,11 @@ test("notification preferences never re-opt-in from corrupt data", () => {
     artistReleases: false,
     appAnnouncements: false
   });
+  // Followed-artist alerts do not exist yet, so even a stored opt-in is
+  // forced off rather than synced to the server as a live category.
   assert.deepEqual(
     sanitizeNotificationPreferences({ newMusic: false, artistReleases: true }),
-    { newMusic: false, artistReleases: true, appAnnouncements: false }
+    { newMusic: false, artistReleases: false, appAnnouncements: false }
   );
 });
 
