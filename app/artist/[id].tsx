@@ -76,7 +76,14 @@ export default function ArtistScreen() {
     enabled: Boolean(artistId?.startsWith("UC")),
     staleTime: 60_000
   });
-  const tracks = tracksQuery.data ?? [];
+  // Stamp the artist's channel id/photo onto their tracks so listening
+  // stats capture the artist image (Re'cap top-artist card), not just the
+  // song artwork.
+  const tracks = (tracksQuery.data ?? []).map((track) => ({
+    ...track,
+    artistId: track.artistId ?? (artistId?.startsWith("UC") ? artistId : undefined),
+    artistArtwork: track.artistArtwork ?? (artistArtwork || undefined)
+  }));
   const releasesQuery = useQuery({
     queryKey: ["youtubeMusic", "artistReleases", artistId],
     queryFn: () => getYouTubeMusicArtistReleases(artistId ?? "", 120),
