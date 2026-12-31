@@ -7,11 +7,22 @@ import type {
   AudioSourceKind,
 } from "../../../services/audioEngine/types";
 
+/**
+ * Media-session transport routed through JS so intent, crossfade state and
+ * the queue stay authoritative: lock screen / media card / headset /
+ * Android Auto play, pause, seek, stop, next, previous, repeat, shuffle.
+ */
+export type NativeTransportControlEvent =
+  | { action: "next" | "previous" | "play" | "pause" | "stop" }
+  | { action: "seek"; positionSeconds: number }
+  | { action: "repeat"; repeatMode: "off" | "all" | "one" }
+  | { action: "shuffle"; shuffleEnabled: boolean };
+
 type NativeAudioEventMap = {
   onStateChange: AudioEngineState;
   onCrossfadeComplete: { trackId: string };
   onMediaItemRequested: { trackId: string };
-  onTransportControlRequested: { direction: "next" | "previous" };
+  onTransportControlRequested: NativeTransportControlEvent;
 };
 
 type NativeAudioEngineModule = {
@@ -21,7 +32,8 @@ type NativeAudioEngineModule = {
   clearWebViewData?(): Promise<void>;
   completeMediaItemRequest(trackId: string): Promise<void>;
   getState(): Promise<AudioEngineState>;
-  load(track: AudioEngineTrack, startPositionSeconds?: number): Promise<void>;
+  load(track: AudioEngineTrack, startPositionSeconds?: number, autoPlay?: boolean): Promise<void>;
+  pauseIfCurrentTrack(trackId: string): Promise<void>;
   prepareNext(track: AudioEngineTrack): Promise<void>;
   startCrossfade(durationSeconds: number): Promise<void>;
   cancelCrossfade(): Promise<void>;
@@ -77,9 +89,24 @@ export async function getNativeAudioEngineState(): Promise<AudioEngineState> {
   return nativeModule.getState();
 }
 
-export async function loadNativeAudioTrack(track: AudioEngineTrack, startPositionSeconds = 0): Promise<void> {
+/**
+ * Load a track into the native deck. autoPlay is the JS playback intent at
+ * load time: the deck must not arm playWhenReady for a track the user has
+ * already paused during stream resolution (audible burst on ready).
+ */
+export async function loadNativeAudioTrack(track: AudioEngineTrack, startPositionSeconds = 0, autoPlay = true): Promise<void> {
   if (!nativeModule) throw new Error("Native audio engine is not installed in this build.");
-  return nativeModule.load(track, startPositionSeconds);
+  return nativeModule.load(track, startPositionSeconds, autoPlay);
+}
+
+/**
+ * Pause the native deck only if it still holds `trackId`. A superseded
+ * load request uses this so its armed deck cannot burst audibly, without
+ * pausing a newer track that has already replaced it.
+ */
+export async function pauseNativeAudioIfCurrentTrack(trackId: string): Promise<void> {
+  if (!nativeModule) return;
+  return nativeModule.pauseIfCurrentTrack(trackId);
 }
 
 export async function prepareNativeNextTrack(track: AudioEngineTrack): Promise<void> {
@@ -146,7 +173,7 @@ export function addNativeAudioMediaItemRequestedListener(listener: (event: { tra
   return nativeModule.addListener("onMediaItemRequested", listener);
 }
 
-export function addNativeAudioTransportControlListener(listener: (event: { direction: "next" | "previous" }) => void): EventSubscription | null {
+export function addNativeAudioTransportControlListener(listener: (event: NativeTransportControlEvent) => void): EventSubscription | null {
   if (!nativeModule) return null;
   return nativeModule.addListener("onTransportControlRequested", listener);
 }
