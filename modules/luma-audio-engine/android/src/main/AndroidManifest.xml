@@ -3,6 +3,8 @@
   <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+  <!-- Media controls / media-style notification on Android 13+ -->
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
   <application>
     <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/automotive_app_desc" />
     <service

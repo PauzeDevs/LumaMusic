@@ -79,11 +79,27 @@ export function clearMuzoCache() {
   inFlight.clear();
 }
 
+/**
+ * Drop one track's cached resolution. Forced-refresh recovery after a
+ * source error must not retry the identical (possibly dead/expired) cached
+ * FLAC URL for 24h; invalidating here makes the next resolve spend one
+ * fresh resolver call instead.
+ */
+export function invalidateMuzoCache(videoId: string) {
+  cache.delete(videoId);
+  inFlight.delete(videoId);
+}
+
 function pickFlacUrl(payload: unknown): string | null {
   if (!payload || typeof payload !== "object") return null;
   const record = payload as Record<string, unknown>;
   const nested = (record.data && typeof record.data === "object" ? record.data : {}) as Record<string, unknown>;
-  const candidates: unknown[] = [record.url, record.losslessUrl, record.flacUrl, record.streamUrl, nested.url, nested.losslessUrl, nested.flacUrl];
+  const candidates: unknown[] = [
+    record.url, record.losslessUrl, record.flacUrl, record.streamUrl,
+    record.lossless_url, record.flac_url, record.stream_url, record.cdnUrl,
+    nested.url, nested.losslessUrl, nested.flacUrl, nested.streamUrl,
+    nested.lossless_url, nested.flac_url, nested.cdnUrl
+  ];
   if (Array.isArray(record.cdnInstances)) {
     for (const instance of record.cdnInstances) {
       if (typeof instance === "string") candidates.push(instance);
@@ -101,7 +117,15 @@ function pickFlacUrl(payload: unknown): string | null {
       // actually be Muzo's FLAC route — never hand the player an arbitrary
       // URL a compromised/mocked response invented.
       if (parsed.protocol !== "https:" || parsed.username || parsed.password) continue;
-      if (!parsed.pathname.includes("/muzo/cdn/flac/")) continue;
+      // Accept Muzo's known FLAC route, and FLAC-looking paths on the
+      // API/CDN hosts the response itself came from. The exact CDN path
+      // shape is unverified against the live API, so requiring only
+      // "/muzo/cdn/flac/" could silently reject every real FLAC URL and
+      // fall back to lossy — but a bare .mp3 on an unknown host (the
+      // mocked/compromised case) is still rejected.
+      const path = parsed.pathname.toLowerCase();
+      const looksFlac = path.includes("/muzo/cdn/flac/") || path.includes("/flac/") || path.endsWith(".flac");
+      if (!looksFlac) continue;
       return parsed.toString();
     } catch {
       continue;
@@ -126,8 +150,22 @@ async function counterpartVideoId(videoId: string, apiKey: string, fetchFn: Muzo
     });
     if (!response.ok) return null;
     const payload = (await response.json()) as Record<string, unknown>;
-    for (const candidate of [payload.songId, payload.musicVideoId, payload.counterpartVideoId]) {
-      if (typeof candidate === "string" && VIDEO_ID.test(candidate) && candidate !== videoId) return candidate;
+    const nested = (payload.data && typeof payload.data === "object" ? payload.data : {}) as Record<string, unknown>;
+    // Field names are unverified against the live API; check the plausible
+    // spellings at both levels rather than silently never retrying.
+    const fields = [
+      "songId", "musicVideoId", "counterpartVideoId", "counterpartId",
+      "atvId", "omvId", "audioVideoId", "videoId",
+      "song_id", "music_video_id", "counterpart_video_id", "counterpart_id",
+      "atv_id", "omv_id", "audio_video_id", "video_id"
+    ];
+    for (const source of [payload, nested]) {
+      for (const field of fields) {
+        const candidate = source[field];
+        if (typeof candidate === "string" && VIDEO_ID.test(candidate) && candidate !== videoId) {
+          return candidate;
+        }
+      }
     }
     return null;
   } catch {
@@ -180,8 +218,12 @@ async function resolveUncached(videoId: string, apiKey: string, fetchFn: MuzoFet
     throw new MuzoError("bad-response", "Muzo Data sent an unreadable response. Playing the standard stream.");
   }
   const record = (payload ?? {}) as Record<string, unknown>;
-  const bitDepthRaw = Number(record.bitDepth ?? record.bit_depth);
-  const sampleRateRaw = Number(record.sampleRateHz ?? record.sampleRate ?? record.sample_rate);
+  const nested = (record.data && typeof record.data === "object" ? record.data : {}) as Record<string, unknown>;
+  const bitDepthRaw = Number(record.bitDepth ?? record.bit_depth ?? nested.bitDepth ?? nested.bit_depth);
+  const sampleRateRaw = Number(
+    record.sampleRateHz ?? record.sampleRate ?? record.sample_rate ??
+    nested.sampleRateHz ?? nested.sampleRate ?? nested.sample_rate
+  );
   const url = pickFlacUrl(payload);
   if (!url) {
     throw new MuzoError("bad-response", "Muzo Data did not return a FLAC stream for this track. Playing the standard stream.");

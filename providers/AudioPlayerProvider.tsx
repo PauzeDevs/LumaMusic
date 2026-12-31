@@ -1,8 +1,9 @@
 import { Audio, AudioContext, PlaybackNotificationManager, useAudioTagContext, type AudioTagHandle, type ConvolverNode, type GainNode, type MediaElementAudioSourceNode, type StereoPannerNode } from "react-native-audio-api";
 import { useAudioPlayer, useAudioPlayerStatus, setAudioModeAsync } from "expo-audio";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type PropsWithChildren } from "react";
-import { AppState, Platform, View } from "react-native";
-import { resolveYouTubeMusicAudio } from "../services/youtubePlayback";
+import { AppState, PermissionsAndroid, Platform, View } from "react-native";
+import { markStreamSourceFailed, resolveYouTubeMusicAudio, type ResolvedYouTubeAudio } from "../services/youtubePlayback";
+import { extractYouTubeVideoId } from "../services/youtubeMusicParsing";
 import {
   addNativeAudioStateListener,
   addNativeAudioCrossfadeCompleteListener,
@@ -87,6 +88,37 @@ function ignoreRejection(value: unknown): void {
   void Promise.resolve(value as Promise<unknown> | undefined).catch(() => undefined);
 }
 
+/**
+ * Headers for a resolved stream. Lossless (Muzo) streams must carry their
+ * Authorization header and must NOT get YouTube Origin/Referer — the
+ * crossfade preload used to hardcode the YouTube headers and drop Muzo
+ * auth, so a crossfaded FLAC track could 403. One helper, every route.
+ */
+function streamHeadersFor(stream: ResolvedYouTubeAudio): Record<string, string> {
+  return stream.isLossless
+    ? { "User-Agent": stream.userAgent, ...(stream.headers ?? {}) }
+    : {
+        "User-Agent": stream.userAgent,
+        Origin: "https://www.youtube.com",
+        Referer: "https://www.youtube.com/"
+      };
+}
+
+/** Honest quality label: Lossless only for a real Muzo FLAC stream. */
+function streamQualityFor(stream: ResolvedYouTubeAudio) {
+  const bitrateKbps = stream.bitrate && stream.bitrate > 0 ? Math.round(stream.bitrate / 1000) : null;
+  return {
+    label: stream.isLossless ? "Lossless" as const
+      : bitrateKbps !== null && bitrateKbps >= 256 ? "HD" as const
+      : bitrateKbps !== null ? "Standard" as const : "Unknown" as const,
+    bitrateKbps: stream.isLossless ? null : bitrateKbps,
+    codec: stream.mimeType.split(";")[0]?.trim() || null,
+    note: stream.fallbackNote,
+    bitDepth: stream.bitDepth,
+    sampleRateHz: stream.sampleRateHz
+  };
+}
+
 /** Current Audio Lab settings, read imperatively so EQ drags do not change playTrack's identity. */
 function nativeLabConfig() {
   const prefs = usePreferencesStore.getState();
@@ -150,7 +182,8 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
   const audioRef = useRef<AudioTagHandle>(null);
   const nativePlaybackActive = useRef(false);
   const nativeEndedHandled = useRef(false);
-  const preloadedNativeNextTrack = useRef<{ track: MusicTrack; fromTrackId: string; requestId: number; ready: boolean; starting: boolean; streamDurationSeconds?: number } | null>(null);
+  const preloadedNativeNextTrack = useRef<{ track: MusicTrack; fromTrackId: string; requestId: number; ready: boolean; starting: boolean; streamDurationSeconds?: number; streamQuality?: ReturnType<typeof streamQualityFor> } | null>(null);
+  const notificationPermissionRequested = useRef(false);
   const crossfadeTriggeredForTrack = useRef<string | null>(null);
   // Shuffle "next" is rolled once and cached until the track, queue or
   // shuffle setting invalidates it; re-rolling on every 250ms native status
@@ -637,7 +670,7 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
     graphRef.current = null;
   }, []);
 
-  const playTrack = useCallback(async (track: MusicTrack, nextQueue?: MusicTrack[], queueIndex?: number, resumePosition?: number, forceStreamRefresh = false, androidAutoRequest = false) => {
+  const playTrack = useCallback(async (track: MusicTrack, nextQueue?: MusicTrack[], queueIndex?: number, resumePosition?: number, forceStreamRefresh = false, androidAutoRequest = false, preferAlternateSource = false) => {
     if (androidAutoRequest) androidAutoSessionActive.current = true;
     pendingResumePositionRef.current = Number.isFinite(resumePosition) && resumePosition !== undefined && resumePosition > 0 ? resumePosition : null;
     if (!isExternalTrack(track) && !isLocalTrack(track)) throw new Error("This track has no supported playback source.");
@@ -668,11 +701,20 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
     useLibraryStore.getState().addRecentTrack(track);
     useListeningStatsStore.getState().beginTrack();
 
+    // Android 13+ media controls need POST_NOTIFICATIONS granted at
+    // runtime; it was declared but never requested, so the media card
+    // could not show. Fire-and-forget on first play — never block audio.
+    if (Platform.OS === "android" && !notificationPermissionRequested.current) {
+      notificationPermissionRequested.current = true;
+      void PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS)
+        .catch(() => undefined);
+    }
+
     if (isExternalTrack(track)) {
       setLocalSource(null);
       usePlayerStore.getState().setPlaybackStatus({ isPlaying: false, isBuffering: true, playbackPosition: 0, playbackDuration: Math.max(0, track.durationMs / 1000), playbackError: null });
       try {
-        const stream = await resolveYouTubeMusicAudio(track, forceStreamRefresh);
+        const stream = await resolveYouTubeMusicAudio(track, forceStreamRefresh, { preferAlternate: preferAlternateSource });
         // Ignore stale resolver results before they can update metadata for a newer selection.
         if (requestId !== playbackRequestSequence.current) return;
         streamDuration.current = { trackId: track.id, seconds: stream.durationSeconds };
@@ -682,24 +724,8 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
           usePlayerStore.getState().setPlaybackStatus({ isPlaying: false, isBuffering: false, playbackPosition: resumePosition ?? 0, playbackDuration: stream.durationSeconds, playbackError: null });
           return;
         }
-        const bitrateKbps = stream.bitrate && stream.bitrate > 0 ? Math.round(stream.bitrate / 1000) : null;
-        // Lossless is labelled only when the resolver actually returned Muzo
-        // FLAC. YouTube streams are lossy; HD needs a reported high bitrate.
-        usePlayerStore.getState().setStreamQuality({
-          label: stream.isLossless ? "Lossless" : bitrateKbps !== null && bitrateKbps >= 256 ? "HD" : bitrateKbps !== null ? "Standard" : "Unknown",
-          bitrateKbps: stream.isLossless ? null : bitrateKbps,
-          codec: stream.mimeType.split(";")[0]?.trim() || null,
-          note: stream.fallbackNote,
-          bitDepth: stream.bitDepth,
-          sampleRateHz: stream.sampleRateHz
-        });
-        const streamHeaders: Record<string, string> = stream.isLossless
-          ? { "User-Agent": stream.userAgent, ...(stream.headers ?? {}) }
-          : {
-              "User-Agent": stream.userAgent,
-              Origin: "https://www.youtube.com",
-              Referer: "https://www.youtube.com/"
-            };
+        usePlayerStore.getState().setStreamQuality(streamQualityFor(stream));
+        const streamHeaders = streamHeadersFor(stream);
         let usingNativePlayback = false;
         if (useNativeExternalPlayback) {
           try {
@@ -708,6 +734,7 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
               uri: stream.url,
               title: track.title,
               artist: track.artist,
+              ...(track.artwork ? { artworkUri: track.artwork } : {}),
               mimeType: stream.mimeType,
               headers: streamHeaders,
               durationSeconds: stream.durationSeconds,
@@ -889,8 +916,8 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
     // therefore never re-syncs the Android Auto catalog.
   }, [cancelCrossfadePreload, chosenNext, disconnectGraph, ensureAudioContext, player, setPlaybackError]);
 
-  const playTrackSafely = useCallback(async (track: MusicTrack, queue: MusicTrack[], queueIndex?: number, resumePosition?: number, forceStreamRefresh = false, androidAutoRequest = false) => {
-    try { await playTrack(track, queue, queueIndex, resumePosition, forceStreamRefresh, androidAutoRequest); }
+  const playTrackSafely = useCallback(async (track: MusicTrack, queue: MusicTrack[], queueIndex?: number, resumePosition?: number, forceStreamRefresh = false, androidAutoRequest = false, preferAlternateSource = false) => {
+    try { await playTrack(track, queue, queueIndex, resumePosition, forceStreamRefresh, androidAutoRequest, preferAlternateSource); }
     catch (error) { setPlaybackError(error instanceof Error ? error.message : "Unable to open this track."); }
   }, [playTrack, setPlaybackError]);
 
@@ -911,12 +938,16 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
     }
     if (!status.error || !isExternalTrack(track) || status.isBuffering || storeIsBuffering) return;
     if (!usePlayerStore.getState().playbackIntent) return;
-    if (automaticRecovery.current.attempts >= 1) return;
+    if (automaticRecovery.current.attempts >= 2) return;
 
-    // Retry one failed external stream automatically. The bounded attempt count
-    // prevents a persistent 403/network failure from creating an infinite loop.
+    // Two bounded strategies, then stop (no infinite loop): first a forced
+    // fresh resolve of the same source (dead/403 URL), then a verified
+    // alternate upload — retrying the same blocked/age-restricted source
+    // again is what left 505/18+ tracks stuck on a source error.
     automaticRecovery.current.attempts += 1;
-    ignoreRejection(playTrackSafely(track, usePlayerStore.getState().queue, usePlayerStore.getState().currentQueueIndex, usePlayerStore.getState().playbackPosition, true));
+    const preferAlternate = automaticRecovery.current.attempts >= 2;
+    if (preferAlternate) markStreamSourceFailed(extractYouTubeVideoId(track));
+    ignoreRejection(playTrackSafely(track, usePlayerStore.getState().queue, usePlayerStore.getState().currentQueueIndex, usePlayerStore.getState().playbackPosition, true, false, preferAlternate));
   }, [status.error, status.isBuffering, storeIsBuffering, currentTrack?.id, playTrackSafely]);
 
   useEffect(() => {
@@ -1356,6 +1387,9 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
         streamDuration.current = { trackId: promoted.id, seconds: preload.streamDurationSeconds };
       }
       latest.promoteCrossfadeTrack(promoted);
+      if (preload?.streamQuality) {
+        usePlayerStore.getState().setStreamQuality(preload.streamQuality);
+      }
       useLibraryStore.getState().addRecentTrack(promoted);
       useListeningStatsStore.getState().beginTrack();
       nativeEndedHandled.current = false;
@@ -1388,15 +1422,24 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
         playbackDuration: duration,
         playbackError: nativeState.error ?? null
       });
+      if (nativeState.isPlaying && !nativeState.error) {
+        // Healthy playback earns a fresh recovery window for a later error.
+        if (automaticRecovery.current.trackId === track.id) {
+          automaticRecovery.current = { trackId: track.id, attempts: 0 };
+        }
+      }
       if (nativeState.error && latest.playbackIntent && !nativeState.isPlaying) {
-        // Source error (e.g. Coach): the resolved URL may be 403/throttled.
-        // Retry once with a forced fresh resolve (alternate clients/ID)
-        // instead of leaving the track buffering/errored.
+        // Source error (e.g. Coach, 505, 18+): strategy 1 is a forced
+        // fresh resolve (dead/403 URL, all caches invalidated); strategy 2
+        // marks this videoId as a failed source and resolves a verified
+        // alternate upload instead of re-extracting the same blocked one.
         if (automaticRecovery.current.trackId !== track.id) automaticRecovery.current = { trackId: track.id, attempts: 0 };
-        if (automaticRecovery.current.attempts < 1) {
+        if (automaticRecovery.current.attempts < 2) {
           automaticRecovery.current.attempts += 1;
+          const preferAlternate = automaticRecovery.current.attempts >= 2;
+          if (preferAlternate) markStreamSourceFailed(extractYouTubeVideoId(track));
           nativePlaybackActive.current = false;
-          ignoreRejection(playTrackSafely(track, latest.queue, latest.currentQueueIndex, Math.max(0, nativeState.positionSeconds), true));
+          ignoreRejection(playTrackSafely(track, latest.queue, latest.currentQueueIndex, Math.max(0, nativeState.positionSeconds), true, false, preferAlternate));
           return;
         }
       }
@@ -1432,7 +1475,7 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
         preloadedNativeNextTrack.current.fromTrackId !== track.id ||
         preloadedNativeNextTrack.current.track.id !== validNext.track.id
       )) {
-        const preload = { track: validNext.track, fromTrackId: track.id, requestId: playbackRequestSequence.current, ready: false, starting: false, streamDurationSeconds: undefined as number | undefined };
+        const preload = { track: validNext.track, fromTrackId: track.id, requestId: playbackRequestSequence.current, ready: false, starting: false, streamDurationSeconds: undefined as number | undefined, streamQuality: undefined as ReturnType<typeof streamQualityFor> | undefined };
         preloadedNativeNextTrack.current = preload;
         ignoreRejection((async () => {
           try {
@@ -1456,7 +1499,7 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
               artist: validNext.track.artist,
               artworkUri: validNext.track.artwork,
               mimeType: stream.mimeType,
-              headers: { "User-Agent": stream.userAgent, Origin: "https://www.youtube.com", Referer: "https://www.youtube.com/" },
+              headers: streamHeadersFor(stream),
               durationSeconds: stream.durationSeconds,
               sourceKind: "youtube_music"
             });
@@ -1469,6 +1512,7 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
               return;
             }
             preload.streamDurationSeconds = stream.durationSeconds;
+            preload.streamQuality = streamQualityFor(stream);
             preload.ready = true;
           } catch {
             if (preloadedNativeNextTrack.current === preload) preloadedNativeNextTrack.current = null;
@@ -1518,16 +1562,10 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
       }
 
       if (nativeState.error) {
-        if (automaticRecovery.current.trackId !== track.id) {
-          automaticRecovery.current = { trackId: track.id, attempts: 0 };
-        }
         if (!latest.playbackIntent) return;
-        if (automaticRecovery.current.attempts < 1) {
-          automaticRecovery.current.attempts += 1;
-          ignoreRejection(playTrackSafely(track, latest.queue, latest.currentQueueIndex, nativeState.positionSeconds, true));
-        } else {
-          setPlaybackError(nativeState.error);
-        }
+        // Both recovery strategies already ran above; surface the error
+        // instead of looping. A manual Play re-resolves from scratch.
+        setPlaybackError(nativeState.error);
         return;
       }
 

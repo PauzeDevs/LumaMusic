@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { hasMusicVideo, selectMusicVideoMatch, type VideoCandidate } from "../services/youtubeMusicVideoMatch";
+import { candidateFrom, hasMusicVideo, isVerifiedVideoChannel, selectMusicVideoMatch, type VideoCandidate } from "../services/youtubeMusicVideoMatch";
 import type { MusicTrack } from "../types/music";
 
 const track: MusicTrack = {
@@ -20,6 +20,7 @@ const candidate = (overrides: Partial<VideoCandidate>): VideoCandidate => ({
   title: "Brownie (Official Video) Cheema Y",
   artist: "Cheema Y",
   durationSeconds: 165,
+  channel: "Cheema Y",
   ...overrides
 });
 
@@ -121,4 +122,90 @@ test("hasMusicVideo requires a valid id matched to the current track", () => {
   assert.equal(hasMusicVideo("", track.id, track), false);
   assert.equal(hasMusicVideo("video123456", "youtube:other", track), false);
   assert.equal(hasMusicVideo("video123456", track.id, null), false);
+});
+
+test("channel gate: random re-upload channel is rejected even with exact title/artist", () => {
+  // Luxury on device: exact title + credited artist, wrong uploading channel.
+  for (const channel of ["Punjabi Vibes 4K", "Cheema Y Fan Club", "Lyrics Status Hub", ""]) {
+    assert.equal(
+      selectMusicVideoMatch(luxury, [candidate({
+        title: "Luxury (Official Video) Cheema Y, Gur Sidhu",
+        artist: "Cheema Y, Gur Sidhu",
+        durationSeconds: 195,
+        channel
+      })]),
+      null,
+      channel || "(no channel)"
+    );
+  }
+  // No channel at all = unverified = no video offered.
+  const { channel: _dropped, ...withoutChannel } = candidate({
+    title: "Luxury (Official Video) Cheema Y, Gur Sidhu",
+    artist: "Cheema Y, Gur Sidhu",
+    durationSeconds: 195
+  });
+  assert.equal(selectMusicVideoMatch(luxury, [withoutChannel]), null);
+});
+
+test("channel gate: artist variants and label channels are accepted", () => {
+  for (const channel of [
+    "Cheema Y", "CheemaYVEVO", "Cheema Y - Topic", "Cheema Y Official",
+    "Gur Sidhu", "GurSidhuVEVO", "Speed Records", "T-Series"
+  ]) {
+    assert.equal(
+      selectMusicVideoMatch(luxury, [candidate({
+        title: "Luxury (Official Video) Cheema Y, Gur Sidhu",
+        artist: "Cheema Y, Gur Sidhu",
+        durationSeconds: 195,
+        channel
+      })]),
+      "video123456",
+      channel
+    );
+  }
+});
+
+test("channel gate: impostor label channels and title-credited labels", () => {
+  const base = {
+    title: "Luxury (Official Video) Cheema Y, Gur Sidhu",
+    artist: "Cheema Y, Gur Sidhu",
+    durationSeconds: 195
+  };
+  for (const channel of ["Speed Records Fan Club", "TSeriesFan", "Sony Music Fan"]) {
+    assert.equal(selectMusicVideoMatch(luxury, [candidate({ ...base, channel })]), null, channel);
+  }
+  // Unknown label credited in the title tail + uploading under that name.
+  assert.equal(
+    selectMusicVideoMatch(luxury, [candidate({
+      ...base,
+      title: "Luxury (Official Video) Cheema Y, Gur Sidhu | Brown Town Records",
+      channel: "Brown Town Records"
+    })]),
+    "video123456"
+  );
+  assert.equal(isVerifiedVideoChannel(luxury, candidate({ ...base, channel: "Random Uploader" })), false);
+});
+
+test("candidateFrom extracts the uploading channel, not just credited artist", () => {
+  const fromVideoRenderer = candidateFrom({
+    title: { runs: [{ text: "Luxury (Official Video) Cheema Y, Gur Sidhu" }] },
+    ownerText: { runs: [{ text: "Speed Records", navigationEndpoint: { browseEndpoint: { browseId: "UCspeedrecords123" } } }] },
+    lengthText: { simpleText: "3:15" },
+    videoId: "video123456"
+  });
+  assert.equal(fromVideoRenderer?.channel, "Speed Records");
+
+  const fromListItem = candidateFrom({
+    flexColumns: [
+      { musicResponsiveListItemFlexColumnRenderer: { text: { runs: [{ text: "Luxury (Official Video)" }] } } },
+      { musicResponsiveListItemFlexColumnRenderer: { text: { runs: [
+        { text: "Video" }, { text: " • " },
+        { text: "Punjabi Vibes 4K", navigationEndpoint: { browseEndpoint: { browseId: "UCrandomchannel12" } } },
+        { text: " • 3:15" }
+      ] } } }
+    ],
+    playlistItemData: { videoId: "video123456" }
+  });
+  assert.equal(fromListItem?.channel, "Punjabi Vibes 4K");
+  assert.equal(selectMusicVideoMatch(luxury, fromListItem ? [fromListItem] : []), null);
 });

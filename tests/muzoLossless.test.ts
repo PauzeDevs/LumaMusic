@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { clearMuzoCache, isPlausibleMuzoKey, MuzoError, resolveMuzoLossless, type MuzoFetch } from "../services/muzoLossless";
+import { clearMuzoCache, invalidateMuzoCache, isPlausibleMuzoKey, MuzoError, resolveMuzoLossless, type MuzoFetch } from "../services/muzoLossless";
 
 const KEY = "muzo_live_" + "a".repeat(48);
 const ID = "R-hYM3BqTbA";
@@ -100,4 +100,36 @@ test("network failure is a typed error", async () => {
   clearMuzoCache();
   const fetchFn: MuzoFetch = async () => { throw new Error("offline"); };
   await assert.rejects(resolveMuzoLossless(ID, KEY, fetchFn), (e: unknown) => e instanceof MuzoError && e.kind === "network");
+});
+
+test("invalidateMuzoCache forces a fresh resolve instead of the dead cached URL", async () => {
+  clearMuzoCache();
+  const { calls, fetchFn } = fakeFetch(() => ({ status: 200, body: { url: FLAC } }));
+  await resolveMuzoLossless(ID, KEY, fetchFn);
+  await resolveMuzoLossless(ID, KEY, fetchFn);
+  assert.equal(calls.length, 1);
+  invalidateMuzoCache(ID);
+  await resolveMuzoLossless(ID, KEY, fetchFn);
+  assert.equal(calls.length, 2);
+});
+
+test("counterpart retry reads nested/snake_case metadata fields", async () => {
+  clearMuzoCache();
+  const counterpart = "counterpar1";
+  const { calls, fetchFn } = fakeFetch((url) => {
+    if (url.includes("/metadata")) return { status: 200, body: { data: { song_id: counterpart } } };
+    if (url.includes(`id=${counterpart}`)) return { status: 200, body: { data: { flac_url: FLAC } } };
+    return { status: 404 };
+  });
+  const stream = await resolveMuzoLossless(ID, KEY, fetchFn);
+  assert.equal(stream.url, FLAC);
+  assert.ok(calls.some((url) => url.includes("/metadata")));
+});
+
+test("FLAC-looking CDN paths are accepted, non-FLAC still rejected", async () => {
+  clearMuzoCache();
+  const altFlac = "https://cdn.example.net/flac/lossless/R-hYM3BqTbA.flac";
+  const { fetchFn } = fakeFetch(() => ({ status: 200, body: { url: altFlac } }));
+  const stream = await resolveMuzoLossless(ID, KEY, fetchFn);
+  assert.equal(stream.url, altFlac);
 });

@@ -162,6 +162,13 @@ class LumaMediaLibraryService : MediaLibraryService() {
         }
       }
       .build()
+    // Register the session with MediaSessionService. Without addSession()
+    // Media3's DefaultMediaNotificationProvider never observes the player,
+    // so the placeholder "Audio is playing" notification (id 1001) was
+    // never replaced by the media-style card and no prev/play/next media
+    // controls showed during normal in-app playback (nothing binds to this
+    // service outside Android Auto).
+    librarySession?.let { addSession(it) }
     activeSession = librarySession
   }
 
@@ -169,6 +176,7 @@ class LumaMediaLibraryService : MediaLibraryService() {
     librarySession
 
   override fun onDestroy() {
+    librarySession?.let { removeSession(it) }
     librarySession?.release()
     librarySession = null
     activeSession = null
