@@ -159,6 +159,55 @@ function hasNonVideoMarker(trackTitle: string, candidateTitle: string): boolean 
   return NON_VIDEO_MARKERS.test(remainder);
 }
 
+const TITLE_FILLER = new Set([
+  "official", "music", "video", "mv", "new", "latest", "full", "song", "songs",
+  "punjabi", "hindi", "album", "single", "ep", "out", "now", "hd", "4k"
+]);
+
+function sameTokens(a: string[], b: string[]): boolean {
+  return a.length === b.length && a.every((token, index) => token === b[index]);
+}
+
+/**
+ * Exact title-segment match. Subset matching let "Jackpot (Official Video)
+ * Cheema Y | Gur Sidhu | Luxury" pass for the song "Luxury" merely because
+ * the word appeared in a later segment (album/label tail), so the user got
+ * Jackpot's video. The track title must now be the candidate's title
+ * segment itself — optionally preceded only by the artist name
+ * ("Cheema Y - Luxury (Official Video)") — with no other song-title
+ * segment before it and no extra title tokens glued onto it
+ * ("Luxury Jackpot" is a different upload).
+ */
+function hasExactTitleSegment(track: MusicTrack, candidateTitle: string): boolean {
+  const titleWords = normalizedWords(track.title);
+  if (titleWords.length === 0) return false;
+  const artistWords = new Set(normalizedWords(track.artist));
+  const segments = candidateTitle
+    .split(/[|•·/\\()[\]{}:;–—]+|\s-\s/)
+    .map((segment) => normalizedWords(segment).filter(
+      (token) => !artistWords.has(token) && !(TITLE_FILLER.has(token) && !titleWords.includes(token)) && !/^(19|20)\d{2}$/.test(token)
+    ))
+    .filter((segment) => segment.length > 0);
+  if (segments.length === 0) return false;
+  // First surviving segment must be exactly the title. Artist-only and
+  // filler-only segments were stripped above, so anything else first
+  // (e.g. "Jackpot") is a different song, whatever follows it. A title
+  // that itself contains a separator ("Song: Part 2") may span segments,
+  // but only as an exact prefix consuming whole segments.
+  const joined: string[] = [];
+  for (const segment of segments) {
+    joined.push(...segment);
+    if (joined.length >= titleWords.length) break;
+  }
+  return sameTokens(joined, titleWords);
+}
+
+/** Primary artist = first name before , & x feat. — must be fully present. */
+function primaryArtistWords(artist: string): string[] {
+  const primary = artist.split(/\s*(?:,|&|\bx\b|\bfeat\.?\b|\bfeaturing\b|\bft\.?\b)\s*/i)[0] ?? artist;
+  return normalizedWords(primary);
+}
+
 function scoreCandidate(track: MusicTrack, candidate: VideoCandidate): number {
   if (!isValidYouTubeVideoId(candidate.videoId)) return -1;
   // The song's own audio upload is not a music video. Offering it made the
@@ -169,21 +218,28 @@ function scoreCandidate(track: MusicTrack, candidate: VideoCandidate): number {
   if (!MUSIC_VIDEO_MARKER.test(candidate.title)) return -1;
   if (hasNonVideoMarker(track.title, candidate.title)) return -1;
 
-  const titleWords = normalizedWords(track.title);
   const candidateTitleWords = normalizedWords(candidate.title);
-  const titleScore = tokenCoverage(titleWords, candidateTitleWords);
-  if (titleScore < 0.8) return -1;
+  // Exact title segment required — containing the title word somewhere in
+  // a longer/different title ("Jackpot … | Luxury") is a different song.
+  if (!hasExactTitleSegment(track, candidate.title)) return -1;
+  const titleScore = 1;
 
   const artistWords = normalizedWords(track.artist);
   const candidateArtistWords = normalizedWords(candidate.artist);
+  const candidateWords = [...candidateArtistWords, ...candidateTitleWords];
+  // Artist AND title both required: every token of the primary artist
+  // must appear in the candidate's artist or title. Featured/collab
+  // artists ("Cheema Y, Gur Sidhu") only need the primary present, since
+  // uploads often credit just one name.
+  const primaryWords = primaryArtistWords(track.artist);
+  if (track.artist !== "Unknown Artist" && primaryWords.length > 0
+      && tokenCoverage(primaryWords, candidateWords) < 1) return -1;
   const artistScore = artistWords.length === 0 || track.artist === "Unknown Artist"
     ? 0.6
     : Math.max(
-        tokenCoverage(artistWords, candidateArtistWords),
-        tokenCoverage(artistWords, candidateTitleWords) * 0.8
+        tokenCoverage(artistWords, candidateWords),
+        tokenCoverage(primaryWords, candidateWords) * 0.9
       );
-  // Single-word titles ("Luxury") match many uploads; require strong
-  // artist agreement so another artist's same-titled video is rejected.
   if (artistScore < 0.75) return -1;
 
   // The video is muted and synced to the song audio, so its length must be
@@ -252,7 +308,7 @@ async function searchMusicVideo(track: MusicTrack): Promise<string | null> {
       },
       body: JSON.stringify({
         context: CONTEXT,
-        query: `${track.title} ${track.artist}`.slice(0, 300),
+        query: `"${track.title}" ${track.artist} official video`.slice(0, 300),
         params: FILTER_VIDEOS
       })
     });
