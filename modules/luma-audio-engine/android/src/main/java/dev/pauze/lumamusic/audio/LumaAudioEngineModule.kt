@@ -246,10 +246,25 @@ class LumaAudioEngineModule : Module() {
     }
 
     AsyncFunction("setLibraryCatalog") { catalog: Map<String, Any?>, promise: Promise ->
-      runOnMain(promise) {
+      // Not runOnMain: updateCatalog serializes/persists on its own
+      // background thread and only posts the notify calls to main, so a
+      // whole-library sync never blocks playback/UI on the main thread.
+      try {
         val context = appContext.reactContext?.applicationContext
           ?: throw IllegalStateException("React context is not available.")
         LumaMediaLibraryService.updateCatalog(catalog, context)
+        promise.resolve(null)
+      } catch (error: Throwable) {
+        promise.reject("ERR_CATALOG_SYNC", error.message, error)
+      }
+    }
+
+    AsyncFunction("failMediaItemRequest") { trackId: String, message: String, promise: Promise ->
+      runOnMain(promise) {
+        LumaMediaLibraryService.failTrackRequest(
+          trackId,
+          message.ifBlank { "LumaMusic could not play this track." }
+        )
         null
       }
     }

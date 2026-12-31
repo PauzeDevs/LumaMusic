@@ -171,6 +171,11 @@ export function shouldStartCrossfade(args: {
   durationSeconds: number;
   positionSeconds: number;
   crossfadeDurationSeconds: number;
+  /** Playback rate (0.5–2). The native fade runs in real time, so the
+   * remaining *media* seconds it needs scale with the rate: at 0.5x a 5s
+   * fade only consumes 2.5 media-seconds (starting at 5 media-seconds left
+   * cut the tail), at 2x it needs 10 (starting at 5 snapped the fade). */
+  playbackRate?: number;
   preparedTrackId: string | null | undefined;
   nextTrackId: string | null | undefined;
   nextStillInQueue: boolean;
@@ -179,8 +184,25 @@ export function shouldStartCrossfade(args: {
   if (args.sleepTimerMinutes === -1 || args.repeatMode === "one") return false;
   if (!args.preparedTrackId || args.preparedTrackId !== args.nextTrackId || !args.nextStillInQueue) return false;
   if (!Number.isFinite(args.durationSeconds) || args.durationSeconds <= 0) return false;
+  const rate = Number.isFinite(args.playbackRate)
+    ? Math.max(0.5, Math.min(2, args.playbackRate as number))
+    : 1;
   const remaining = args.durationSeconds - Math.max(0, args.positionSeconds || 0);
-  return remaining <= Math.max(1, Math.min(12, args.crossfadeDurationSeconds || 5));
+  return remaining <= Math.max(1, Math.min(12, args.crossfadeDurationSeconds || 5)) * rate;
+}
+
+/**
+ * The track a crossfade may preload: only the *true* next track, and only
+ * when it is external (native deck). Picking the next external track instead
+ * scanned past local tracks, so crossfade skipped them and — via the shared
+ * cached-next — manual Next and shuffle inherited the skip. A local true
+ * next simply means no crossfade; it plays normally at track end.
+ */
+export function crossfadeNextSelection<T extends Identified>(
+  selection: { track: T; index: number } | null,
+  isExternal: (track: T) => boolean
+): { track: T; index: number } | null {
+  return selection && isExternal(selection.track) ? selection : null;
 }
 
 /**
@@ -255,4 +277,106 @@ export function toggleAction(args: {
   if (args.intentPlaying) return "pause";
   if (args.hasError || !args.sourceReady) return "retry";
   return "play";
+}
+
+/**
+ * Automatic stream-recovery budget for one track.
+ *
+ * The counter used to reset on *any* isPlaying tick, so a stream that
+ * played for a second and then errored re-earned both recovery strategies
+ * forever — an endless re-extraction loop draining data. Now the budget
+ * only refills after sustained healthy playback (~30s continuous), or
+ * after a long quiet window since the last attempt (a genuinely new
+ * incident later in the session). That caps recovery at
+ * RECOVERY_MAX_ATTEMPTS per window no matter how the stream flaps.
+ */
+export const RECOVERY_MAX_ATTEMPTS = 2;
+export const RECOVERY_SUSTAINED_HEALTHY_MS = 30_000;
+export const RECOVERY_WINDOW_MS = 5 * 60_000;
+
+export type RecoveryWindow = {
+  trackId: string | null;
+  attempts: number;
+  lastAttemptAtMs: number | null;
+  healthySinceMs: number | null;
+  lastHealthyAtMs: number | null;
+};
+
+export const emptyRecoveryWindow = (trackId: string | null = null): RecoveryWindow => ({
+  trackId,
+  attempts: 0,
+  lastAttemptAtMs: null,
+  healthySinceMs: null,
+  lastHealthyAtMs: null
+});
+
+/** Note an isPlaying tick. A gap in ticks breaks the healthy streak. */
+export function noteHealthyPlayback(
+  window: RecoveryWindow,
+  trackId: string,
+  nowMs: number
+): RecoveryWindow {
+  if (window.trackId !== trackId) {
+    return { ...emptyRecoveryWindow(trackId), healthySinceMs: nowMs, lastHealthyAtMs: nowMs };
+  }
+  const streakBroken =
+    window.lastHealthyAtMs === null || nowMs - window.lastHealthyAtMs > 2_000 || nowMs < window.lastHealthyAtMs;
+  const healthySinceMs = streakBroken ? nowMs : window.healthySinceMs ?? nowMs;
+  if (window.attempts > 0 && nowMs - healthySinceMs >= RECOVERY_SUSTAINED_HEALTHY_MS) {
+    // Sustained playback earns a fresh budget for a later, unrelated error.
+    return { trackId, attempts: 0, lastAttemptAtMs: null, healthySinceMs, lastHealthyAtMs: nowMs };
+  }
+  return { ...window, healthySinceMs, lastHealthyAtMs: nowMs };
+}
+
+/** Playback stopped/errored: the healthy streak ends, attempts stay spent. */
+export function noteUnhealthyPlayback(window: RecoveryWindow, trackId: string): RecoveryWindow {
+  if (window.trackId !== trackId) return emptyRecoveryWindow(trackId);
+  return { ...window, healthySinceMs: null, lastHealthyAtMs: null };
+}
+
+/**
+ * Try to spend one recovery attempt. Returns the updated window and the
+ * 1-based attempt number, or null when the budget for this window is
+ * exhausted (the caller then surfaces the error instead of looping).
+ */
+export function spendRecoveryAttempt(
+  window: RecoveryWindow,
+  trackId: string,
+  nowMs: number
+): { window: RecoveryWindow; attempt: number } | null {
+  let current = window.trackId === trackId ? window : emptyRecoveryWindow(trackId);
+  if (
+    current.attempts >= RECOVERY_MAX_ATTEMPTS &&
+    current.lastAttemptAtMs !== null &&
+    nowMs - current.lastAttemptAtMs >= RECOVERY_WINDOW_MS
+  ) {
+    current = emptyRecoveryWindow(trackId);
+  }
+  if (current.attempts >= RECOVERY_MAX_ATTEMPTS) return null;
+  const attempts = current.attempts + 1;
+  return {
+    window: { ...current, attempts, lastAttemptAtMs: nowMs, healthySinceMs: null, lastHealthyAtMs: null },
+    attempt: attempts
+  };
+}
+
+/**
+ * A seek tapped while the stream is still resolving. It used to no-op
+ * (nothing loaded to seek) and playback then started from 0; now the
+ * target is kept and consumed as the start position once a source loads.
+ */
+export type PendingSeek = { trackId: string; seconds: number };
+
+export function consumePendingSeek(
+  pending: PendingSeek | null,
+  trackId: string,
+  fallbackSeconds: number | undefined
+): { startSeconds: number; pending: PendingSeek | null } {
+  if (pending && pending.trackId === trackId && Number.isFinite(pending.seconds) && pending.seconds >= 0) {
+    return { startSeconds: pending.seconds, pending: null };
+  }
+  // A pending seek for another track is stale (the user moved on); drop it
+  // rather than applying it if that track happens to play later.
+  return { startSeconds: fallbackSeconds ?? 0, pending: null };
 }

@@ -3,6 +3,7 @@ import { usePreferencesStore } from "../store/preferences";
 import { readBoundedJson } from "./boundedResponse";
 import { resolveWithNewPipe } from "./newPipeResolver";
 import { racePreferredAttempts } from "./streamAttemptRace";
+import { childAbort, createDeadline, ResolveDeadlineError, withDeadline } from "./resolveDeadline";
 import { DATA_SAVER_CAP, selectBestYouTubeAudioFormat } from "./youtubeAudioFormat";
 import { extractYouTubeVideoId, isValidVideoId } from "./youtubeMusicParsing";
 import { boundedExpiry, safeBitrate, safeDuration, validateStreamUrl } from "./youtubeStreamValidation";
@@ -278,9 +279,14 @@ async function tryAlternateVideoId(
   track: MusicTrack,
   originalVideoId: string,
   quality: "standard" | "high" | "very_high",
-  dataSaverEnabled: boolean
+  dataSaverEnabled: boolean,
+  signal?: AbortSignal
 ): Promise<ResolvedYouTubeAudio | null> {
-  const results = await searchYouTubeMusicTracks(`${track.title} ${track.artist}`, 15);
+  // The search itself has no abort plumbing; race it against the overall
+  // resolve deadline so a hung search cannot eat the whole budget.
+  const results = signal
+    ? await withDeadline(searchYouTubeMusicTracks(`${track.title} ${track.artist}`, 15), signal)
+    : await searchYouTubeMusicTracks(`${track.title} ${track.artist}`, 15);
   const candidates: string[] = [];
   for (const result of results) {
     const candidateId = extractYouTubeVideoId(result);
@@ -301,11 +307,17 @@ async function tryAlternateVideoId(
   // (~7s each) before playing. First success wins; failures are remembered
   // so the next recovery doesn't re-extract the same dead upload.
   for (let start = 0; start < candidates.length; start += 2) {
+    if (signal?.aborted) throw new ResolveDeadlineError();
     const batch = candidates.slice(start, start + 2);
-    const attempts = batch.map((candidateId) =>
-      resolveYouTubeMusicAudioUncached(track, candidateId, quality, dataSaverEnabled, 1)
+    // Each candidate gets a child signal so the pair's loser is aborted
+    // (NewPipe extraction cancelled) the moment a winner lands, instead of
+    // extracting to completion in the background.
+    const childSignals = batch.map(() => childAbort(signal));
+    const attempts = batch.map((candidateId, index) =>
+      resolveYouTubeMusicAudioUncached(track, candidateId, quality, dataSaverEnabled, 1, childSignals[index].signal)
         .catch((error) => {
-          markStreamSourceFailed(candidateId);
+          // A deadline/loser abort is not evidence the upload is dead.
+          if (!childSignals[index].signal.aborted) markStreamSourceFailed(candidateId);
           throw error;
         })
     );
@@ -323,8 +335,11 @@ async function tryAlternateVideoId(
       // The original is a known-bad source for this session now.
       markStreamSourceFailed(originalVideoId);
       return stream;
-    } catch {
+    } catch (error) {
+      if (signal?.aborted) throw new ResolveDeadlineError();
       // Both in this batch failed; try the next pair.
+    } finally {
+      childSignals.forEach((child) => { child.abort(); child.dispose(); });
     }
   }
   return null;
@@ -334,7 +349,7 @@ async function tryAlternateVideoId(
  * Resolves a playable YouTube audio stream. Android uses NewPipe first so signed
  * and throttled URLs are deciphered; InnerTube client profiles remain fallback.
  */
-async function resolveYouTubeMusicAudioUncached(track: MusicTrack, videoId: string, quality: "standard" | "high" | "very_high", dataSaverEnabled: boolean, alternateDepth = 0): Promise<ResolvedYouTubeAudio> {
+async function resolveYouTubeMusicAudioUncached(track: MusicTrack, videoId: string, quality: "standard" | "high" | "very_high", dataSaverEnabled: boolean, alternateDepth = 0, signal?: AbortSignal): Promise<ResolvedYouTubeAudio> {
   const errors: string[] = [];
   const effectiveQuality = dataSaverEnabled ? "standard" : quality;
 
@@ -343,7 +358,11 @@ async function resolveYouTubeMusicAudioUncached(track: MusicTrack, videoId: stri
   // delay was pure startup latency whenever extraction was slow). NewPipe
   // is still preferred for its signed URLs: if InnerTube lands first we
   // give NewPipe a short grace (NEWPIPE_GRACE_MS) before taking InnerTube.
-  const newPipeAttempt = resolveNewPipeStream(videoId, track, undefined, effectiveQuality, dataSaverEnabled)
+  // NewPipe gets a real AbortSignal (it was undefined, so extraction could
+  // never be cancelled): the overall deadline, and loser cancellation when
+  // InnerTube wins, both abort it.
+  const newPipeChild = childAbort(signal);
+  const newPipeAttempt = resolveNewPipeStream(videoId, track, newPipeChild.signal, effectiveQuality, dataSaverEnabled)
     .catch((error) => {
       errors.push(error instanceof Error ? `NewPipe: ${error.message}` : `NewPipe: ${String(error)}`);
       return null;
@@ -351,11 +370,15 @@ async function resolveYouTubeMusicAudioUncached(track: MusicTrack, videoId: stri
 
   // InnerTube profiles are raced with a preference score: a fast
   // manifest-only result must not beat a slightly slower direct stream.
+  const innerTubeControllers: AbortController[] = [];
+  const abortInnerTube = () => innerTubeControllers.forEach((c) => { if (!c.signal.aborted) c.abort(); });
   const innerTubeAttempt = (async (): Promise<ResolvedYouTubeAudio | null> => {
-  const controllers: AbortController[] = [];
+  const controllers = innerTubeControllers;
   const profileAttempts = INNERTUBE_PLAYER_CLIENTS.map(async (profile) => {
     const controller = new AbortController();
     controllers.push(controller);
+    if (signal?.aborted) controller.abort();
+    else signal?.addEventListener("abort", () => controller.abort(), { once: true });
     const timeout = setTimeout(() => controller.abort(), INNERTUBE_PROFILE_TIMEOUT_MS);
     try {
       const response = await fetch(PLAYER_URL, {
@@ -452,12 +475,20 @@ async function resolveYouTubeMusicAudioUncached(track: MusicTrack, videoId: stri
     newPipeAttempt.then((stream) => ({ stream, source: "newpipe" as const })),
     innerTubeAttempt.then((stream) => ({ stream, source: "innertube" as const }))
   ]);
-  if (first.stream && first.source === "newpipe") return first.stream;
+  if (first.stream && first.source === "newpipe") {
+    abortInnerTube();
+    newPipeChild.dispose();
+    return first.stream;
+  }
   if (first.stream) {
     const grace = await Promise.race([
       newPipeAttempt,
       new Promise<null>((resolve) => setTimeout(() => resolve(null), NEWPIPE_GRACE_MS))
     ]);
+    // Winner chosen: cancel the loser instead of letting it extract on.
+    if (grace) abortInnerTube();
+    else newPipeChild.abort();
+    newPipeChild.dispose();
     return grace ?? first.stream;
   }
   // First route failed: take whichever the other route produces.
@@ -465,15 +496,23 @@ async function resolveYouTubeMusicAudioUncached(track: MusicTrack, videoId: stri
     newPipeAttempt,
     new Promise<null>((resolve) => setTimeout(() => resolve(null), NEWPIPE_WAIT_AFTER_INNERTUBE_FAILURE_MS))
   ]);
+  newPipeChild.abort();
+  newPipeChild.dispose();
   if (second) return second;
+  if (signal?.aborted) throw new ResolveDeadlineError();
 
   // Last resort: the same song under a different videoId (Topic/audio
   // uploads are often embeddable, not age-restricted and not bot-blocked
   // when the official video is). One level only, verified candidates.
   if (alternateDepth === 0) {
-    const alternate = await tryAlternateVideoId(track, videoId, quality, dataSaverEnabled).catch(() => null);
+    const alternate = await tryAlternateVideoId(track, videoId, quality, dataSaverEnabled, signal)
+      .catch((error) => {
+        if (signal?.aborted) throw new ResolveDeadlineError();
+        return null;
+      });
     if (alternate) return alternate;
   }
+  if (signal?.aborted) throw new ResolveDeadlineError();
 
   // Remember blocked sources (18+, unavailable, bot check) so a replay or
   // recovery goes straight to an alternate upload instead of paying the
@@ -545,13 +584,28 @@ export async function resolveYouTubeMusicAudio(
   // original ID in parallel below when not skipping it.
   const preferAlternate = options.preferAlternate === true || isStreamSourceFailed(videoId);
 
+  // Overall deadline for the whole YouTube route (primary + alternate
+  // search + alternate pairs). Aborting it cancels NewPipe extraction and
+  // every InnerTube profile still in flight. See resolveDeadline.ts for
+  // why 25s does not break slow-network legit plays.
+  const deadline = createDeadline();
   const resolveYouTubeRoute = async (): Promise<ResolvedYouTubeAudio> => {
-    if (preferAlternate) {
-      const alternate = await tryAlternateVideoId(track, videoId, quality, dataSaverEnabled)
-        .catch(() => null);
-      if (alternate) return alternate;
+    try {
+      if (preferAlternate) {
+        const alternate = await tryAlternateVideoId(track, videoId, quality, dataSaverEnabled, deadline.signal)
+          .catch((error) => {
+            if (deadline.signal.aborted) throw new ResolveDeadlineError();
+            return null;
+          });
+        if (alternate) return alternate;
+      }
+      return await withDeadline(
+        resolveYouTubeMusicAudioUncached(track, videoId, quality, dataSaverEnabled, 0, deadline.signal),
+        deadline.signal
+      );
+    } finally {
+      deadline.cancel();
     }
-    return resolveYouTubeMusicAudioUncached(track, videoId, quality, dataSaverEnabled);
   };
 
   // Coalesce with an in-flight extraction for the same track (prefetch +
@@ -565,6 +619,7 @@ export async function resolveYouTubeMusicAudio(
     : null;
   const version = (resolutionVersions.get(cacheKey) ?? 0) + 1;
   resolutionVersions.set(cacheKey, version);
+  if (existingPending || cachedFallback) deadline.cancel();
   const youtubeRequest = existingPending ?? (cachedFallback
     ? Promise.resolve(cachedFallback)
     : resolveYouTubeRoute())
@@ -612,7 +667,11 @@ export async function resolveYouTubeMusicAudio(
         throw new MuzoError("network", "Lossless is Wi-Fi only in Modules. Playing the standard stream.");
       }
     }
-    const muzo = await resolveMuzoLossless(videoId, apiKey);
+    // Bound Muzo separately: a hung lossless lookup must fall back to the
+    // (already running) YouTube route, not hang playback forever.
+    const muzoDeadline = createDeadline();
+    const muzo = await withDeadline(resolveMuzoLossless(videoId, apiKey), muzoDeadline.signal)
+      .finally(() => muzoDeadline.cancel());
     const stream: ResolvedYouTubeAudio = {
       url: muzo.url,
       mimeType: "audio/flac",

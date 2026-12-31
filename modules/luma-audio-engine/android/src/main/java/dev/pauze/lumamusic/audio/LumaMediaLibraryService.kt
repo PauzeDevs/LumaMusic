@@ -26,6 +26,8 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -260,26 +262,56 @@ class LumaMediaLibraryService : MediaLibraryService() {
         override fun seekToPreviousMediaItem() { if (!requestTransportControl(false)) super.seekToPreviousMediaItem() }
       }
 
+    // Catalog serialization/persistence runs on a single background thread:
+    // a whole-library JSONObject build + SharedPreferences write on the
+    // main thread ~750ms after every track start was visible jank. The
+    // generation counter drops stale syncs, the serialized-form hash skips
+    // unchanged catalogs, and only the (cheap) notify calls return to main.
+    private val catalogExecutor = Executors.newSingleThreadExecutor { runnable ->
+      Thread(runnable, "luma-catalog-sync").apply { isDaemon = true }
+    }
+    private val catalogGeneration = AtomicLong(0)
+    @Volatile private var lastCatalogHash: Int? = null
+
     fun updateCatalog(value: Map<String, Any?>, context: Context? = null) {
+      val generation = catalogGeneration.incrementAndGet()
       catalog = value
-      try {
-        JSONObject(value).toString().also { serialized ->
-          val storageContext = context?.applicationContext ?: appContext
-          storageContext?.getSharedPreferences(CATALOG_PREFERENCES, Context.MODE_PRIVATE)
-            ?.edit()?.putString(CATALOG_KEY, serialized)?.apply()
+      val storageContext = context?.applicationContext ?: appContext
+      catalogExecutor.execute {
+        // A newer sync superseded this one before it ran; it owns the
+        // persist + notify, so this stale snapshot must not overwrite it.
+        if (generation != catalogGeneration.get()) return@execute
+        var serialized: String? = null
+        try {
+          serialized = JSONObject(value).toString()
+        } catch (_: Exception) {
+          // Keep the in-memory catalog available if a future metadata field is not JSON-compatible.
         }
-      } catch (_: Exception) {
-        // Keep the in-memory catalog available if a future metadata field is not JSON-compatible.
-      }
-      activeSession?.let { session ->
-        session.notifyChildrenChanged(ROOT_ID, 4, null)
-        session.notifyChildrenChanged(LIKED_ID, trackList("likedTracks").size, null)
-        session.notifyChildrenChanged(RECENT_ID, trackList("recentTracks").size, null)
-        session.notifyChildrenChanged(LOCAL_ID, trackList("localTracks").size, null)
-        session.notifyChildrenChanged(PLAYLISTS_ID, playlistList().size, null)
-        playlistList().forEach { playlist ->
-          val id = playlist["id"] as? String ?: return@forEach
-          session.notifyChildrenChanged("playlist:$id", (playlist["tracks"] as? List<*>)?.size ?: 0, null)
+        val hash = serialized?.hashCode()
+        if (hash != null && hash == lastCatalogHash) return@execute
+        if (serialized != null) {
+          lastCatalogHash = hash
+          try {
+            storageContext?.getSharedPreferences(CATALOG_PREFERENCES, Context.MODE_PRIVATE)
+              ?.edit()?.putString(CATALOG_KEY, serialized)?.apply()
+          } catch (_: Exception) {
+            // In-memory catalog above is still correct for this session.
+          }
+        }
+        if (generation != catalogGeneration.get()) return@execute
+        requestHandler.post {
+          if (generation != catalogGeneration.get()) return@post
+          activeSession?.let { session ->
+            session.notifyChildrenChanged(ROOT_ID, 4, null)
+            session.notifyChildrenChanged(LIKED_ID, trackList("likedTracks").size, null)
+            session.notifyChildrenChanged(RECENT_ID, trackList("recentTracks").size, null)
+            session.notifyChildrenChanged(LOCAL_ID, trackList("localTracks").size, null)
+            session.notifyChildrenChanged(PLAYLISTS_ID, playlistList().size, null)
+            playlistList().forEach { playlist ->
+              val id = playlist["id"] as? String ?: return@forEach
+              session.notifyChildrenChanged("playlist:$id", (playlist["tracks"] as? List<*>)?.size ?: 0, null)
+            }
+          }
         }
       }
     }
@@ -287,6 +319,7 @@ class LumaMediaLibraryService : MediaLibraryService() {
     private fun restoreCatalog(context: Context) {
       val serialized = context.getSharedPreferences(CATALOG_PREFERENCES, Context.MODE_PRIVATE)
         .getString(CATALOG_KEY, null) ?: return
+      lastCatalogHash = serialized.hashCode()
       catalog = try {
         jsonValue(JSONObject(serialized)) as? Map<String, Any?> ?: emptyMap()
       } catch (_: Exception) {
@@ -309,6 +342,14 @@ class LumaMediaLibraryService : MediaLibraryService() {
       val pending = pendingTrackRequests.remove(trackId) ?: return false
       requestHandler.removeCallbacks(pending.timeout)
       return pending.future.set(mutableListOf(mediaItem))
+    }
+
+    /** Fail a pending Android Auto request now (resolve failure / unknown
+     * track) instead of leaving the car UI hanging until the timeout. */
+    fun failTrackRequest(trackId: String, message: String): Boolean {
+      val pending = pendingTrackRequests.remove(trackId) ?: return false
+      requestHandler.removeCallbacks(pending.timeout)
+      return pending.future.setException(IllegalStateException(message))
     }
 
     private fun trackList(key: String): List<Map<String, Any?>> =
@@ -451,7 +492,9 @@ class LumaMediaLibraryService : MediaLibraryService() {
       }
       val pendingRequest = PendingTrackRequest(future, timeout)
       pendingTrackRequests[trackId] = pendingRequest
-      requestHandler.postDelayed(timeout, 45_000L)
+      // Backstop only: JS fails the request on every non-success path and
+      // stream resolution itself is deadline-bounded (25s).
+      requestHandler.postDelayed(timeout, 30_000L)
 
       // Media-library callbacks may arrive off the UI thread. Dispatch the
       // React Native event on the main looper and ignore requests already
