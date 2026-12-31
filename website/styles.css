@@ -129,3 +129,22 @@ footer{background:var(--bg-tint);color:var(--ink-2);font-size:13px;padding:28px 
   .card,.btn,.faq summary::after{transition:none}
   .card:hover{transform:none}
 }
+
+/* Legal pages (privacy / terms / attribution) */
+.legal{padding:64px 0 96px;background:var(--bg)}
+.legal-wrap{max-width:780px;margin:0 auto;padding:0 22px}
+.legal .back-link{display:inline-block;font-size:14px;font-weight:600;letter-spacing:.04em;margin-bottom:28px}
+.legal h1{font-size:clamp(38px,6vw,48px);line-height:1.08}
+.legal .updated{font-size:13px;font-weight:600;letter-spacing:.06em;color:var(--ink-3);margin-top:16px}
+.legal .notice{background:var(--bg-tint);border-radius:var(--radius);padding:20px 22px;
+  font-size:15px;line-height:1.6;color:var(--ink-2);margin-top:28px}
+.legal h2{font-size:clamp(22px,3.4vw,27px);line-height:1.2;margin:48px 0 12px;
+  padding-top:32px;border-top:1px solid var(--hairline)}
+.legal p{font-size:17px;line-height:1.65;color:#333336;margin-top:12px}
+.legal ul{margin:12px 0 0 22px}
+.legal li{font-size:17px;line-height:1.65;color:#333336;margin-top:8px}
+.legal strong{font-weight:600;color:var(--ink)}
+@media(max-width:720px){
+  .legal{padding:40px 0 64px}
+  .legal h2{margin-top:36px;padding-top:24px}
+}

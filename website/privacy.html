@@ -1,4 +1,29 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#0b0b10"><title>Privacy Policy — LumaMusic</title><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Inter+Tight:wght@600;700;800;900&display=swap" rel="stylesheet"><link rel="stylesheet" href="./styles.css?v=15"></head><body><header class="nav wrap"><a class="brand" href="./index.html" target="_blank" rel="noopener noreferrer"><img class="brand-logo" src="./assets/lumamusic-logo.svg" alt="LumaMusic"></a><a class="nav-cta" href="./index.html" target="_blank" rel="noopener noreferrer">Back to LumaMusic ↗</a></header><main class="legal-page wrap"><a class="back-link" href="./index.html" target="_blank" rel="noopener noreferrer">← LUMAMUSIC</a><h1>Privacy policy.</h1><div class="updated">LAST UPDATED: 31 DECEMBER 2026</div><div class="notice">This policy describes the current LumaMusic app and website. The app is an early-stage project. Features and data practices may change; this page must be revised before introducing accounts, analytics, advertising, or payments.</div>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#fbfbfd">
+<title>Privacy Policy — LumaMusic</title>
+<link rel="icon" href="./assets/lumamusic-icon.png" type="image/png">
+<link rel="stylesheet" href="./styles.css?v=21">
+</head>
+<body>
+<header class="nav">
+  <div class="nav-inner">
+    <a class="brand" href="./index.html"><img src="./assets/lumamusic-icon.png" alt="" width="22" height="22">LumaMusic</a>
+    <nav aria-label="Primary">
+      <a href="./index.html#overview">Overview</a>
+      <a href="./index.html#features">Features</a>
+      <a href="./index.html#reviews">Reviews</a>
+      <a href="./index.html#faq">FAQ</a>
+    </nav>
+    <a class="btn btn-dark btn-small" href="https://github.com/PauzeDevs/LumaMusic/releases" target="_blank" rel="noopener">Download</a>
+  </div>
+</header>
+<main class="legal">
+  <div class="legal-wrap">
+<a class="back-link" href="./index.html">← LUMAMUSIC</a><h1>Privacy policy.</h1><div class="updated">LAST UPDATED: 31 DECEMBER 2026</div><div class="notice">This policy describes the current LumaMusic app and website. The app is an early-stage project. Features and data practices may change; this page must be revised before introducing accounts, analytics, advertising, or payments.</div>
 <h2>1. Who operates LumaMusic</h2><p>LumaMusic is an independent software project developed by PauzeDevs. It is not affiliated with, endorsed by, or operated by Spotify, Apple, or Google/YouTube.</p>
 <h2>2. Information stored on your device</h2><p>The app stores liked tracks, recently played history, local playlists and playlist covers, favourite artists, listening statistics (play counts and listening time, used for Stats and Re'cap), appearance/audio preferences, notification preferences, and any modules or custom looks you create, on your device using local application storage. Audio files you import are copied into the app's own folder. If you add your own Muzo Data API key for lossless playback, it is kept in the device's secure storage (platform keystore), not in ordinary app storage. A local copy of your liked/recent/local tracks and playlists is kept for Android Auto browsing, and the music-video player (a WebView) may store cookies and site data from YouTube on the device. If the app crashes, a crash log is saved on the device (see section 5). These items are not associated with a LumaMusic user account or a cloud-sync service, and on Android they are excluded from cloud backup and device-to-device transfer.</p><p>The in-app Privacy screen's "Clear local data" action deletes this on-device data, including imported copies, favourite artists, the crash log, the Android Auto library copy, WebView cookies and site data, and the push registration described below. It does not delete your original audio files outside the app. Uninstalling the app or clearing its app data in system settings also removes local information. The project does not currently provide an account-based export or recovery feature.</p>
 <h2>3. Push notifications</h2><p>If you allow notifications and remote push is active in your build, the app registers an Expo push token, your platform, and your notification category preferences with LumaMusic's notification service (hosted on Supabase), and alerts are delivered through Expo and, on Android, Firebase Cloud Messaging. To limit abuse of the registration endpoint, the service also stores a one-way hash of the caller's IP address with each registration attempt; those rate-limit rows are pruned after a day and no client can read them. Turning every notification category off, or clearing local data, removes that registration. Registrations that have not been seen for 180 days are pruned. There is currently no automatic detection of new releases from artists you follow; alerts are sent manually for new music and app announcements.</p>
@@ -10,4 +35,29 @@
 <h2>9. Data retention and deletion</h2><p>Locally stored library, history and statistics data remain on the device until removed with the in-app "Clear local data" action, app data is cleared in system settings, or the app is uninstalled. Push registrations are removed when you turn every category off or clear local data, and are pruned after 180 days without use; IP-hash rate-limit rows are pruned after a day. Third-party service logs are controlled by those providers and their retention policies.</p>
 <h2>10. Children</h2><p>LumaMusic is not designed to collect personal information from children. If you believe personal information has been submitted to the project through a channel we control, contact the project maintainers through the repository so the concern can be reviewed.</p>
 <h2>11. Security and changes</h2><p>No software or internet transmission can be guaranteed completely secure. We work to keep the project and its dependencies maintained, but cannot promise uninterrupted or risk-free operation. This policy may change as the app evolves. The latest version will be published on this page.</p>
-<h2>12. Contact</h2><p>For privacy questions, use the <a href="https://github.com/PauzeDevs/LumaMusic/issues" target="_blank" rel="noopener noreferrer">LumaMusic GitHub issue tracker</a>. Do not post sensitive personal data publicly.</p><div class="legal-footer">LumaMusic · PauzeDevs · <a href="./terms.html" target="_blank" rel="noopener noreferrer">Terms</a> · <a href="./attribution.html" target="_blank" rel="noopener noreferrer">Attribution</a></div></main></body></html>
+<h2>12. Contact</h2><p>For privacy questions, use the <a href="https://github.com/PauzeDevs/LumaMusic/issues">LumaMusic GitHub issue tracker</a>. Do not post sensitive personal data publicly.</p>
+  </div>
+</main>
+<footer>
+  <div class="container">
+    <p class="footer-note">LumaMusic is an independent project by PauzeDevs. It is not affiliated with Apple Inc. Apple Music is a trademark of Apple Inc.</p>
+    <div class="footer-grid">
+      <nav aria-label="Product"><h3>Product</h3>
+        <a href="./index.html#overview">Overview</a><a href="./index.html#features">Features</a><a href="./index.html#reviews">Reviews</a><a href="./index.html#faq">FAQ</a></nav>
+      <nav aria-label="Download"><h3>Download</h3>
+        <a href="https://github.com/PauzeDevs/LumaMusic/releases" target="_blank" rel="noopener">GitHub Releases</a>
+        <a href="https://github.com/PauzeDevs/LumaMusic/issues" target="_blank" rel="noopener">Report an issue</a></nav>
+      <nav aria-label="Legal"><h3>Legal</h3>
+        <a href="./privacy.html">Privacy</a><a href="./terms.html">Terms</a><a href="./attribution.html">Attribution</a></nav>
+      <nav aria-label="Project"><h3>Project</h3>
+        <a href="https://github.com/PauzeDevs/LumaMusic" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/PauzeDevs" target="_blank" rel="noopener">PauzeDevs</a></nav>
+    </div>
+    <div class="footer-bottom">
+      <p>Copyright © 2026 PauzeDevs. All rights reserved.</p>
+      <p><a href="./privacy.html">Privacy Policy</a> <span aria-hidden="true">|</span> <a href="./terms.html">Terms of Use</a> <span aria-hidden="true">|</span> <a href="./attribution.html">Attribution</a></p>
+    </div>
+  </div>
+</footer>
+</body>
+</html>
