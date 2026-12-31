@@ -57,7 +57,11 @@ export function rankTracksForQuery(tracks: MusicTrack[], query: string): MusicTr
   return scored.map(({ track }) => track).filter((track) => {
     const title = normalizeForMatch(track.title);
     const artist = normalizeForMatch(track.artist);
-    const key = title || artist ? `${title}|${artist}` : `id:${track.id}`;
+    // Duration bucket (~15s) in the key: title|artist alone deleted
+    // distinct versions (radio edit vs extended, intro vs full) that
+    // share a name, while true duplicate uploads land in one bucket.
+    const durationBucket = track.durationMs > 0 ? Math.round(track.durationMs / 15_000) : 0;
+    const key = title || artist ? `${title}|${artist}|${durationBucket}` : `id:${track.id}`;
     if (seen.has(key)) return false;
     seen.add(key);
     return true;

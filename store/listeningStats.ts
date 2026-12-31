@@ -10,7 +10,8 @@ export type ListeningDay = SanitizedDay;
 type StatsState = {
   days: Record<string, ListeningDay>;
   beginTrack: () => void;
-  recordProgress: (track: MusicTrack, position: number, playing: boolean) => void;
+  /** nowMs is injectable for tests; production callers omit it. */
+  recordProgress: (track: MusicTrack, position: number, playing: boolean, nowMs?: number) => void;
   clearStats: () => void;
 };
 
@@ -25,7 +26,7 @@ export function playCountThresholdSeconds(durationMs: number): number {
   return Math.min(30, Math.max(5, durationSeconds / 2));
 }
 
-let lastSample: { id: string; position: number } | null = null;
+let lastSample: { id: string; position: number; atMs: number } | null = null;
 let pendingSeconds = 0;
 let pendingTrack: MusicTrack | null = null;
 let pendingDateKey: string | null = null;
@@ -105,7 +106,7 @@ export const useListeningStatsStore = create<StatsState>()(persist((set) => ({
     sessionPlayCounted = false;
     suppressedTrackId = null;
   },
-  recordProgress: (track, position, playing) => {
+  recordProgress: (track, position, playing, nowMs = Date.now()) => {
     // Stats/Re'cap module off: record nothing (existing history is kept).
     if (!usePreferencesStore.getState().statsEnabled) { lastSample = null; return; }
     if (!track || typeof track.id !== "string" || !track.id) return;
@@ -127,15 +128,26 @@ export const useListeningStatsStore = create<StatsState>()(persist((set) => ({
       lastSample = null;
     }
     if (lastSample?.id === track.id) {
-      const delta = position - lastSample.position;
-      // Seeks and status jumps are not listening time.
-      if (delta > 0 && delta <= 2.5) {
+      const positionDelta = position - lastSample.position;
+      const wallDelta = (nowMs - lastSample.atMs) / 1000;
+      // Listening time is wall-clock time, cross-checked against position:
+      // - 2x playback advances position 2s per wall second but is 1s of
+      //   listening (position-seconds used to double-count it);
+      // - background gaps between status ticks still count (a >2.5s
+      //   position jump used to credit zero);
+      // - seeks (position jump, little wall time), buffering (position
+      //   frozen) and clock jumps credit ~nothing.
+      // min(wall, 2*position) covers 0.5x-2x rates exactly.
+      const credited = positionDelta > 0 && wallDelta > 0
+        ? Math.min(wallDelta, positionDelta * 2)
+        : 0;
+      if (credited > 0) {
         const sampleDate = dateKey();
         if (pendingDateKey && pendingDateKey !== sampleDate) flushPending(set);
-        pendingSeconds += delta;
+        pendingSeconds += credited;
         pendingTrack = track;
         pendingDateKey = sampleDate;
-        sessionSeconds += delta;
+        sessionSeconds += credited;
         if (!sessionPlayCounted && sessionSeconds >= playCountThresholdSeconds(track.durationMs)) {
           sessionPlayCounted = true;
           applyDelta(set, track, sampleDate, 0, true);
@@ -143,7 +155,7 @@ export const useListeningStatsStore = create<StatsState>()(persist((set) => ({
         if (pendingSeconds >= FLUSH_AFTER_SECONDS) flushPending(set);
       }
     }
-    lastSample = { id: track.id, position };
+    lastSample = { id: track.id, position, atMs: nowMs };
   },
   clearStats: () => {
     // Suppress the currently playing track so the next status tick does not

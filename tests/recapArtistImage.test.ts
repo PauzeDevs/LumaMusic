@@ -142,9 +142,12 @@ test("stats recording captures artist id/photo and backfills old rows", () => {
     id: "youtube:abc123XYZ_-", title: "Luxury", artist: "Cheema Y",
     artwork: "https://img/song.jpg", durationMs: 180_000, source: "youtube_music"
   };
+  // Listening time is wall-clock based: simulate 1s per position step.
+  let now = 2_000_000;
+  const tick = (track: MusicTrack, position: number, playing: boolean) => { now += 1000; store.recordProgress(track, position, playing, now); };
   // First recorded without artist identity (the old wiring).
-  for (let position = 0; position <= 20; position += 1) store.recordProgress(base, position, true);
-  store.recordProgress(base, 20, false);
+  for (let position = 0; position <= 20; position += 1) tick(base, position, true);
+  tick(base, 20, false);
   let rows = Object.values(useListeningStatsStore.getState().days).flatMap((day) => Object.values(day.tracks));
   assert.equal(rows[0]?.artistId, "");
   assert.equal(rows[0]?.artistArtwork, "");
@@ -152,8 +155,8 @@ test("stats recording captures artist id/photo and backfills old rows", () => {
   // A later play carrying the artist photo backfills the same row.
   const withArtist: MusicTrack = { ...base, artistId: ARTIST_ID, artistArtwork: "https://img/artist.jpg" };
   store.beginTrack();
-  for (let position = 0; position <= 20; position += 1) store.recordProgress(withArtist, position, true);
-  store.recordProgress(withArtist, 20, false);
+  for (let position = 0; position <= 20; position += 1) tick(withArtist, position, true);
+  tick(withArtist, 20, false);
   rows = Object.values(useListeningStatsStore.getState().days).flatMap((day) => Object.values(day.tracks));
   assert.equal(rows.length, 1);
   assert.equal(rows[0]?.artistId, ARTIST_ID);
