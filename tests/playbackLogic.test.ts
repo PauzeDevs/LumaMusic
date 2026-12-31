@@ -3,13 +3,18 @@ import assert from "node:assert/strict";
 import {
   earlyEndInfo,
   isCachedNextValid,
+  manualRetryPlan,
   popPlaybackHistory,
   preloadWindowSeconds,
   pushPlaybackHistory,
+  radioFetchOutcome,
+  reconcileNativeIntent,
   resolveNextTrack,
   resolvePreviousTrack,
   shouldPreloadNextTrack,
+  shouldShowRnaaNotification,
   shouldStartCrossfade,
+  shouldStartupFallback,
   toggleAction
 } from "../services/playbackLogic";
 
@@ -194,4 +199,118 @@ test("toggle keys off intent so buffering can pause and double-tap toggles twice
   assert.equal(toggleAction({ intentPlaying: false, hasError: false, sourceReady: true }), "play");
   assert.equal(toggleAction({ intentPlaying: false, hasError: true, sourceReady: true }), "retry");
   assert.equal(toggleAction({ intentPlaying: false, hasError: false, sourceReady: false }), "retry");
+});
+
+// --- native intent reconciliation (media card / headset / noisy) --------------
+
+test("external pause flips intent off, focus suppression does not", () => {
+  const base = {
+    intentPlaying: true, isPlaying: false, isBuffering: false,
+    isEnded: false, hasError: false, sourceReady: true
+  };
+  // Card/headset/becoming-noisy pause: playWhenReady flips false.
+  assert.equal(reconcileNativeIntent({ ...base, playWhenReady: false }), false);
+  // Audio-focus suppression (call): playWhenReady stays true, isPlaying
+  // false — intent must survive so playback resumes on focus regain.
+  assert.equal(reconcileNativeIntent({
+    ...base, playWhenReady: true, playbackSuppressionReason: 1
+  }), null);
+  // Ordinary buffering with intent on: nothing to reconcile.
+  assert.equal(reconcileNativeIntent({ ...base, playWhenReady: true, isBuffering: true }), null);
+  // Ended/error states own their own intent handling.
+  assert.equal(reconcileNativeIntent({ ...base, playWhenReady: false, isEnded: true }), null);
+  assert.equal(reconcileNativeIntent({ ...base, playWhenReady: false, hasError: true }), null);
+  // Still resolving (no source loaded): a paused old deck must not
+  // withdraw intent for the track being loaded.
+  assert.equal(reconcileNativeIntent({ ...base, playWhenReady: false, sourceReady: false }), null);
+  // Older native build without playWhenReady: unknown, leave intent alone.
+  assert.equal(reconcileNativeIntent({ ...base, playWhenReady: undefined }), null);
+});
+
+test("external play after in-app pause adopts intent so track end advances", () => {
+  const base = {
+    intentPlaying: false, isEnded: false, hasError: false, sourceReady: true
+  };
+  assert.equal(reconcileNativeIntent({
+    ...base, playWhenReady: true, isPlaying: true, isBuffering: false
+  }), true);
+  assert.equal(reconcileNativeIntent({
+    ...base, playWhenReady: true, isPlaying: false, isBuffering: true
+  }), true);
+  // Merely armed but silent (load autoplay while intent off) must not
+  // resurrect intent by itself.
+  assert.equal(reconcileNativeIntent({
+    ...base, playWhenReady: true, isPlaying: false, isBuffering: false
+  }), null);
+  // Suppressed playback is not audible external play.
+  assert.equal(reconcileNativeIntent({
+    ...base, playWhenReady: true, isPlaying: false, isBuffering: true,
+    playbackSuppressionReason: 1
+  }), null);
+  // Paused stays paused.
+  assert.equal(reconcileNativeIntent({
+    ...base, playWhenReady: false, isPlaying: false, isBuffering: false
+  }), null);
+});
+
+// --- manual retry after error --------------------------------------------------
+
+test("manual retry after error forces fresh resolve and resets counters", () => {
+  assert.deepEqual(manualRetryPlan({ hasError: true, sourceMarkedFailed: false }), {
+    forceStreamRefresh: true, preferAlternateSource: false, resetRecoveryCounters: true
+  });
+  // Source already marked failed (505/18+): go straight to the alternate.
+  assert.deepEqual(manualRetryPlan({ hasError: true, sourceMarkedFailed: true }), {
+    forceStreamRefresh: true, preferAlternateSource: true, resetRecoveryCounters: true
+  });
+  // Pause-during-resolution retry keeps the cheap cached resolve.
+  assert.deepEqual(manualRetryPlan({ hasError: false, sourceMarkedFailed: true }), {
+    forceStreamRefresh: false, preferAlternateSource: false, resetRecoveryCounters: false
+  });
+});
+
+// --- startup fallback timer -----------------------------------------------------
+
+test("startup fallback only fires for a genuinely stalled buffering start", () => {
+  assert.equal(shouldStartupFallback({ intentPlaying: true, isPlaying: false, isBuffering: true }), true);
+  // Paused from the media card inside the startup window: not buffering,
+  // intent off — the fallback must not resurrect playback.
+  assert.equal(shouldStartupFallback({ intentPlaying: false, isPlaying: false, isBuffering: false }), false);
+  assert.equal(shouldStartupFallback({ intentPlaying: true, isPlaying: false, isBuffering: false }), false);
+  // Already playing (timer is also cleared on first isPlaying).
+  assert.equal(shouldStartupFallback({ intentPlaying: true, isPlaying: true, isBuffering: false }), false);
+});
+
+// --- Up-Next radio intent --------------------------------------------------------
+
+test("radio fetch respects a pause during the fetch, manual Next included", () => {
+  assert.equal(radioFetchOutcome({ intentPlaying: true, freshTrackCount: 20 }), "play");
+  // Next pressed, then pause (or sleep timer) while recommendations load:
+  // queue them instead of autoplaying over the pause.
+  assert.equal(radioFetchOutcome({ intentPlaying: false, freshTrackCount: 20 }), "queue");
+  assert.equal(radioFetchOutcome({ intentPlaying: true, freshTrackCount: 0 }), "exhausted");
+  assert.equal(radioFetchOutcome({ intentPlaying: false, freshTrackCount: 0 }), "exhausted");
+});
+
+// --- competing media sessions ------------------------------------------------------
+
+test("RNAA notification only shows on the element fallback route", () => {
+  // Native route active or about to be (external track resolving): the
+  // Media3 session owns the card; RNAA would be a second session.
+  assert.equal(shouldShowRnaaNotification({
+    nativeEngineAvailable: true, nativePlaybackActive: true, nativeRouteTrack: true
+  }), false);
+  assert.equal(shouldShowRnaaNotification({
+    nativeEngineAvailable: true, nativePlaybackActive: false, nativeRouteTrack: true
+  }), false);
+  // Element fallback: local track outside Auto, or native load failed
+  // over to the element (not a native-route track any more is decided by
+  // the caller passing nativeRouteTrack for the current track/route).
+  assert.equal(shouldShowRnaaNotification({
+    nativeEngineAvailable: true, nativePlaybackActive: false, nativeRouteTrack: false
+  }), true);
+  // No native engine (iOS / module missing): RNAA is the only card.
+  assert.equal(shouldShowRnaaNotification({
+    nativeEngineAvailable: false, nativePlaybackActive: false, nativeRouteTrack: true
+  }), true);
 });

@@ -61,6 +61,11 @@ internal object LumaSharedPlayer {
             .build(),
           true
         )
+        // Headphone unplug / Bluetooth disconnect must pause instead of
+        // blasting the speaker. ExoPlayer defaults this to false; JS
+        // reconciles playback intent from the resulting playWhenReady
+        // flip so opening the app does not resurrect the track.
+        setHandleAudioBecomingNoisy(true)
       }
     sharedProcessor = processor
     sharedPlayer = created

@@ -159,7 +159,7 @@ test("sleep timer remaining minutes", () => {
 
 test("recap duration under a minute is seconds, not 0m", () => {
   const recap = buildListeningRecap({
-    period: "Monthly", label: "December", seconds: 42, plays: 1, songs: 1, artists: 1, albums: 1
+    period: "Monthly", label: "December", seconds: 42, plays: 1, songs: 1, artists: 1, albums: 1, topTracks: []
   });
   assert.match(recap, /42s listened/);
 });
