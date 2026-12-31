@@ -65,7 +65,7 @@ h1{font-size:clamp(56px,9vw,104px);line-height:.98;letter-spacing:-.035em;
 
 /* ---------- Phone mockups ---------- */
 .phones{display:flex;justify-content:center;align-items:flex-end;gap:clamp(10px,3vw,36px);margin-top:56px}
-.phone{margin:0}.phone figcaption{color:var(--faint);font-size:13px;margin-top:14px;font-weight:600}
+.phone{margin:0}.hero-shot{display:block;width:250px;height:auto;border:3px solid #33333d;border-radius:40px;box-shadow:0 40px 90px rgba(0,0,0,.6);background:var(--surface)}.phone-main .hero-shot{width:280px}.phone figcaption{color:var(--faint);font-size:13px;margin-top:14px;font-weight:600}
 .screen{width:250px;height:510px;background:var(--surface);border:3px solid #33333d;border-radius:40px;
   overflow:hidden;position:relative;text-align:left;padding:18px;box-shadow:0 40px 90px rgba(0,0,0,.6);
   font-size:15px;line-height:1.45}
@@ -244,7 +244,7 @@ footer{margin-top:var(--section-y);border-top:1px solid var(--line);color:var(--
   .footer-brand{grid-column:span 2}
 }
 @media(max-width:560px){
-  .phone-main .screen{width:min(280px,86vw);height:540px}
+  .phone-main .screen{width:min(280px,86vw);height:540px}.phone-main .hero-shot{width:min(280px,86vw)}
   .tour-phone .screen{width:min(280px,86vw)}
   .cta .btn{width:100%}
   .download-panel{padding:48px 22px}
