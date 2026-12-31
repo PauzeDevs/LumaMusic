@@ -279,17 +279,21 @@ test("instant skips do not count as plays; sustained listening does, once", () =
   store.clearStats();
   store.beginTrack();
   const song = track({ id: "stats-song", durationMs: 180_000 });
+  // Listening time is wall-clock based, so simulate a clock advancing
+  // 1s per position step.
+  let now = 1_000_000;
+  const tick = (position: number, playing: boolean) => { now += 1000; store.recordProgress(song, position, playing, now); };
   // 3 seconds then skip: no play.
-  for (let position = 0; position <= 3; position += 1) store.recordProgress(song, position, true);
-  store.recordProgress(song, 3, false);
+  for (let position = 0; position <= 3; position += 1) tick(position, true);
+  tick(3, false);
   let days = Object.values(useListeningStatsStore.getState().days);
   assert.equal(days.reduce((sum, day) => sum + day.plays, 0), 0);
   // Resume same session and listen past 30s total: exactly one play, and
   // pause/resume does not recount.
-  for (let position = 3; position <= 40; position += 1) store.recordProgress(song, position, true);
-  store.recordProgress(song, 40, false);
-  for (let position = 40; position <= 60; position += 1) store.recordProgress(song, position, true);
-  store.recordProgress(song, 60, false);
+  for (let position = 3; position <= 40; position += 1) tick(position, true);
+  tick(40, false);
+  for (let position = 40; position <= 60; position += 1) tick(position, true);
+  tick(60, false);
   days = Object.values(useListeningStatsStore.getState().days);
   assert.equal(days.reduce((sum, day) => sum + day.plays, 0), 1);
   assert.ok(days.reduce((sum, day) => sum + day.seconds, 0) >= 55);
