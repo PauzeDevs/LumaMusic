@@ -55,6 +55,66 @@ test("rejects a different song or artist", () => {
   );
 });
 
+const luxury: MusicTrack = {
+  ...track,
+  id: "youtube:luxuryAudio",
+  title: "Luxury",
+  artist: "Cheema Y, Gur Sidhu",
+  durationMs: 193_000,
+  youtubeVideoId: "luxuryAudio",
+  sourceTrackId: "luxuryAudio"
+};
+
+test("Luxury does not match the Jackpot video (reported on device)", () => {
+  for (const title of [
+    "Jackpot (Official Video) Cheema Y | Gur Sidhu",
+    // The word "Luxury" in a later album/label segment must not pass:
+    // subset matching accepted this and played Jackpot's video.
+    "Jackpot (Official Video) Cheema Y | Gur Sidhu | Luxury",
+    "Jackpot - Luxury (Official Video) Cheema Y, Gur Sidhu",
+    "Luxury Jackpot (Official Video) Cheema Y, Gur Sidhu"
+  ]) {
+    assert.equal(
+      selectMusicVideoMatch(luxury, [candidate({ title, artist: "Cheema Y, Gur Sidhu", durationSeconds: 195 })]),
+      null,
+      title
+    );
+  }
+});
+
+test("Luxury matches its own official video, artist credited either way", () => {
+  for (const [title, artist] of [
+    ["Luxury (Official Video) Cheema Y, Gur Sidhu", "Cheema Y, Gur Sidhu"],
+    ["Luxury (Official Music Video) | Cheema Y | Gur Sidhu | New Punjabi Song 2026", "Cheema Y"],
+    ["Cheema Y - Luxury (Official Video)", "Cheema Y"]
+  ] as const) {
+    assert.equal(
+      selectMusicVideoMatch(luxury, [candidate({ title, artist, durationSeconds: 195 })]),
+      "video123456",
+      title
+    );
+  }
+});
+
+test("exact title still requires the primary artist and close duration", () => {
+  assert.equal(
+    selectMusicVideoMatch(luxury, [candidate({
+      title: "Luxury (Official Video) Someone Else",
+      artist: "Someone Else",
+      durationSeconds: 195
+    })]),
+    null
+  );
+  assert.equal(
+    selectMusicVideoMatch(luxury, [candidate({
+      title: "Luxury (Official Video) Cheema Y, Gur Sidhu",
+      artist: "Cheema Y, Gur Sidhu",
+      durationSeconds: 260
+    })]),
+    null
+  );
+});
+
 test("hasMusicVideo requires a valid id matched to the current track", () => {
   assert.equal(hasMusicVideo("video123456", track.id, track), true);
   assert.equal(hasMusicVideo(null, track.id, track), false);
