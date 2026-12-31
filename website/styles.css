@@ -298,3 +298,11 @@ header.nav.wrap{display:flex;align-items:center;justify-content:space-between;ga
 .rating-num{color:var(--text);font-size:16px;letter-spacing:0;font-weight:700}
 .rating-breakdown{list-style:none;margin:16px 0;padding:0;display:grid;gap:8px;color:var(--muted)}
 .rating-breakdown b{color:var(--text);float:right}
+
+/* Showcase: real app screenshots */
+.showcase-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:24px}
+.showcase-card{margin:0;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:16px}
+.showcase-card img{display:block;width:100%;height:auto;border-radius:calc(var(--radius) - 8px)}
+.showcase-card figcaption{padding:16px 4px 4px}
+.showcase-card figcaption b{display:block;font-family:var(--font-display);font-size:19px;letter-spacing:-.02em;margin-bottom:4px}
+.showcase-card figcaption span{color:var(--muted);font-size:15px;line-height:1.5}
