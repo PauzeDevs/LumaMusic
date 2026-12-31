@@ -651,13 +651,16 @@ export default function NowPlayingScreen() {
   }, [exitVideoMode]);
   // Mochy-inspired player gestures: swipe the artwork to change tracks and
   // swipe down to dismiss. Keep taps and the transport controls untouched.
-  const [volume, setVolumeState] = useState(1);
+  // Volume lives in the player store (applied on every route); the slider
+  // reads it back so reopening Now Playing shows the real volume instead
+  // of resetting to 100%.
+  const volume = usePlayerStore((s) => s.volume);
   const volumeWidth = useRef(1);
   const volumeResponder = useMemo(() => PanResponder.create({
     onStartShouldSetPanResponder: () => true,
     onMoveShouldSetPanResponder: () => true,
-    onPanResponderGrant: (event) => { const v = Math.max(0, Math.min(1, event.nativeEvent.locationX / volumeWidth.current)); setVolumeState(v); setVolume(v); },
-    onPanResponderMove: (event) => { const v = Math.max(0, Math.min(1, event.nativeEvent.locationX / volumeWidth.current)); setVolumeState(v); setVolume(v); }
+    onPanResponderGrant: (event) => { const v = Math.max(0, Math.min(1, event.nativeEvent.locationX / volumeWidth.current)); setVolume(v); },
+    onPanResponderMove: (event) => { const v = Math.max(0, Math.min(1, event.nativeEvent.locationX / volumeWidth.current)); setVolume(v); }
   }), [setVolume]);
   const artworkGesture = useMemo(() => PanResponder.create({
     onMoveShouldSetPanResponder: (_event, gesture) =>
