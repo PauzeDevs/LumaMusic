@@ -411,14 +411,16 @@ test("songs with Live/Cover in their own title can still match a video", () => {
     videoId: "video123456",
     title: "Live Forever (Official Video)",
     artist: "Artist",
-    durationSeconds: 182
+    durationSeconds: 182,
+    channel: "Artist"
   }]), "video123456");
   // But a live upload of a studio track is still rejected.
   assert.equal(selectMusicVideoMatch(track(), [{
     videoId: "video123456",
     title: "Brownie (Live) (Official Video)",
     artist: "Cheema Y",
-    durationSeconds: 165
+    durationSeconds: 165,
+    channel: "Cheema Y"
   }]), null);
 });
 

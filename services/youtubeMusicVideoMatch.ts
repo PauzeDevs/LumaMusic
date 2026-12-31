@@ -21,6 +21,12 @@ export type VideoCandidate = {
   title: string;
   artist: string;
   durationSeconds: number;
+  /**
+   * Uploading channel name (ownerText / linked byline run), NOT the credited
+   * artist parsed from the subtitle. A video is only offered when this
+   * channel is the artist's own or their label's; unknown channel = no video.
+   */
+  channel?: string;
 };
 
 function readText(value: any): string {
@@ -106,7 +112,36 @@ export function candidateFrom(item: RecordValue): VideoCandidate | null {
     .filter((part) => !/^[\d,.]+\s*[kmb]?\s+views?$/i.test(part))
     .join(" ");
 
-  return { videoId, title, artist, durationSeconds };
+  // Uploading channel: videoRenderer carries ownerText/longBylineText;
+  // music list items link the channel in the byline runs (browseId UC…).
+  // The credited artist in the subtitle is NOT the channel — a re-upload
+  // channel credits the real artist too, which is how random videos passed.
+  const bylineSources = [
+    item.ownerText,
+    item.longBylineText,
+    item.shortBylineText,
+    item.flexColumns?.[1]?.musicResponsiveListItemFlexColumnRenderer?.text,
+    item.subtitle
+  ];
+  const linkedChannelNames: string[] = [];
+  for (const source of bylineSources) {
+    const runs: any[] = Array.isArray(source?.runs) ? source.runs : [];
+    for (const run of runs) {
+      const browseId = run?.navigationEndpoint?.browseEndpoint?.browseId ?? "";
+      const name = readText(run).trim();
+      if (typeof browseId === "string" && browseId.startsWith("UC") && name
+          && !linkedChannelNames.includes(name)) {
+        linkedChannelNames.push(name);
+      }
+    }
+  }
+  const channel = (
+    readText(item.ownerText).trim() ||
+    readText(item.longBylineText).trim() ||
+    linkedChannelNames.join(" ")
+  ).trim();
+
+  return { videoId, title, artist, durationSeconds, channel };
 }
 
 function normalizedWords(value: string): string[] {
@@ -121,6 +156,9 @@ function normalizedWords(value: string): string[] {
     .split(/\s+/)
     .filter(Boolean);
 }
+
+/** Shared title/artist normalization for alternate-upload verification. */
+export { normalizedWords as normalizeTrackWords };
 
 function tokenCoverage(expected: string[], actual: string[]): number {
   if (expected.length === 0) return 0;
@@ -208,6 +246,87 @@ function primaryArtistWords(artist: string): string[] {
   return normalizedWords(primary);
 }
 
+function creditedArtists(artist: string): string[] {
+  return artist
+    .split(/\s*(?:,|&|\bx\b|\bfeat\.?\b|\bfeaturing\b|\bft\.?\b)\s*/i)
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
+
+const squash = (value: string): string => normalizedWords(value).join("");
+
+/**
+ * Known label channels (squashed). The catalogue carries no label field, so
+ * a label upload can only be recognised by name; exact-name matching keeps
+ * fan/impostor channels ("TSeriesFan", "Speed Records Fan Club") out. This
+ * list is a recognition aid, not the only route: a label credited in the
+ * video title tail is accepted below too.
+ */
+const KNOWN_LABEL_CHANNELS = new Set([
+  "tseries", "speedrecords", "sonymusicindia", "sonymusic", "zeemusiccompany",
+  "zeemusic", "saregama", "saregamamusic", "tipsofficial", "tipsmusic",
+  "venus", "whitehillmusic", "geetmp3", "sagamusic", "desimusicfactory",
+  "warnerrecords", "universalmusicindia", "universalmusicgroup",
+  "warnermusicindia", "punjabimusic", "humblemusic",
+  "timesmusic", "planetrecordz", "brownstudios", "collabcreations",
+  "jassrecords", "ghaintrecords", "thuglife", "rhythmboyz",
+  "freshmediarecords", "outlawrecords", "nupurmusic", "haryanvimusic",
+  "vevo", "atlanticrecords", "interscoperecords", "republicrecords",
+  "capitolrecords", "columbiarecords", "rcarecords",
+  "defjamrecordings", "epicrecords"
+]);
+
+const LABELISH_TOKENS = new Set([
+  "records", "recordz", "music", "entertainment", "films", "film",
+  "productions", "production", "studios", "studio", "label", "official"
+]);
+
+/**
+ * Aarav's rule: only show a video uploaded by a channel that has the
+ * artist's name or their label's name. No verified channel = no video,
+ * instead of a random re-upload that merely credits the artist.
+ */
+export function isVerifiedVideoChannel(track: MusicTrack, candidate: VideoCandidate): boolean {
+  const channel = typeof candidate.channel === "string" ? candidate.channel.trim() : "";
+  if (!channel) return false;
+  const channelWords = normalizedWords(channel);
+  const channelSquash = channelWords.join("");
+  if (!channelSquash) return false;
+
+  // Artist's own channel, incl. "ArtistVEVO", "Artist - Topic",
+  // "Artist Official", "Official Artist". Extra words beyond those
+  // variants (fan club, lyrics, status…) mean a different channel.
+  const CHANNEL_VARIANT_SUFFIXES = ["vevo", "topic", "official", "music", "records", "recordz"];
+  for (const artist of creditedArtists(track.artist)) {
+    const artistSquash = squash(artist);
+    if (!artistSquash) continue;
+    if (channelSquash === artistSquash) return true;
+    if (CHANNEL_VARIANT_SUFFIXES.some((suffix) => channelSquash === artistSquash + suffix)) return true;
+    if (channelSquash === "official" + artistSquash) return true;
+    // "Cheema Y | Gur Sidhu" style joint channel: every channel token is
+    // part of a credited artist's name.
+    const allArtistWords = new Set(normalizedWords(track.artist));
+    if (channelWords.length > 0 && channelWords.every((word) => allArtistWords.has(word))) return true;
+  }
+
+  // Label channel recognised by exact known name.
+  if (KNOWN_LABEL_CHANNELS.has(channelSquash)) return true;
+
+  // Label credited in the title tail ("… | Speed Records") and uploading
+  // under that exact name, with a label-ish token so a random channel that
+  // merely repeats a title word cannot pass.
+  const titleSquash = squash(candidate.title);
+  if (
+    channelWords.length >= 2 &&
+    channelWords.some((word) => LABELISH_TOKENS.has(word)) &&
+    titleSquash.includes(channelSquash)
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
 function scoreCandidate(track: MusicTrack, candidate: VideoCandidate): number {
   if (!isValidYouTubeVideoId(candidate.videoId)) return -1;
   // The song's own audio upload is not a music video. Offering it made the
@@ -217,6 +336,9 @@ function scoreCandidate(track: MusicTrack, candidate: VideoCandidate): number {
   // uploads: search returns those for almost every song, video or not.
   if (!MUSIC_VIDEO_MARKER.test(candidate.title)) return -1;
   if (hasNonVideoMarker(track.title, candidate.title)) return -1;
+  // Channel gate (Aarav's rule): artist-name or label channel only. Title /
+  // credited-artist matching alone let random re-uploads through for Luxury.
+  if (!isVerifiedVideoChannel(track, candidate)) return -1;
 
   const candidateTitleWords = normalizedWords(candidate.title);
   // Exact title segment required — containing the title word somewhere in

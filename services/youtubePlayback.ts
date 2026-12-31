@@ -8,8 +8,20 @@ import { extractYouTubeVideoId, isValidVideoId } from "./youtubeMusicParsing";
 import { boundedExpiry, safeBitrate, safeDuration, validateStreamUrl } from "./youtubeStreamValidation";
 import { getMuzoApiKey } from "./muzoKeyStore";
 import { searchYouTubeMusicTracks } from "./youtubeMusic";
-import { friendlyStreamError } from "./streamError";
-import { MuzoError, resolveMuzoLossless } from "./muzoLossless";
+import { classifyStreamFailure, friendlyStreamError } from "./streamError";
+import { invalidateMuzoCache, MuzoError, resolveMuzoLossless } from "./muzoLossless";
+import {
+  isStreamSourceFailed,
+  isVerifiedAlternateCandidate,
+  markStreamSourceFailed
+} from "./streamRecovery";
+
+export {
+  clearFailedStreamSources,
+  isStreamSourceFailed,
+  isVerifiedAlternateCandidate,
+  markStreamSourceFailed
+} from "./streamRecovery";
 
 export { extractYouTubeVideoId };
 
@@ -39,6 +51,36 @@ const MAX_STREAM_CACHE_ENTRIES = 24;
 // Coalesce playlist prefetch and foreground playback requests for the same video.
 const inFlightResolutions = new Map<string, Promise<ResolvedYouTubeAudio>>();
 const resolutionVersions = new Map<string, number>();
+
+// --- Extraction latency budget (code constants, not device measurements) ---
+// InnerTube profiles race in parallel, so this timeout is only paid when
+// every profile hangs; 7s made blocked tracks feel frozen before the
+// alternate-upload fallback even started.
+const INNERTUBE_PROFILE_TIMEOUT_MS = 5_000;
+// When InnerTube lands first we used to wait a further 800ms for NewPipe's
+// signed URL on *every* tap. A direct InnerTube stream is already playable;
+// 300ms keeps most of the signed-URL benefit without a fixed 0.8s tax.
+const NEWPIPE_GRACE_MS = 300;
+// Same for a manifest-only InnerTube result waiting on a direct stream.
+const MANIFEST_GRACE_MS = 300;
+const NEWPIPE_WAIT_AFTER_INNERTUBE_FAILURE_MS = 5_000;
+
+/** Dev-only extraction timing, so tap-to-play latency can be measured on
+ * device (Metro/logcat) instead of guessed. No-op in production builds. */
+function logResolveTiming(route: string, startedAt: number): void {
+  if (typeof process !== "undefined" && process.env?.NODE_ENV === "production") return;
+  // eslint-disable-next-line no-console
+  console.log(`[LumaMusic] stream resolve ${route} ${Date.now() - startedAt}ms`);
+}
+
+export type ResolveStreamOptions = {
+  /**
+   * Skip the track's own videoId and resolve a verified alternate upload
+   * first (recovery after the original source-errored / is age-restricted).
+   * Falls back to the original only if no alternate resolves.
+   */
+  preferAlternate?: boolean;
+};
 
 function getCachedStream(videoId: string) {
   const cached = streamCache.get(videoId);
@@ -238,22 +280,51 @@ async function tryAlternateVideoId(
   quality: "standard" | "high" | "very_high",
   dataSaverEnabled: boolean
 ): Promise<ResolvedYouTubeAudio | null> {
-  const results = await searchYouTubeMusicTracks(`${track.title} ${track.artist}`, 10);
-  const trackSeconds = (track.durationMs || 0) / 1000;
+  const results = await searchYouTubeMusicTracks(`${track.title} ${track.artist}`, 15);
   const candidates: string[] = [];
   for (const result of results) {
     const candidateId = extractYouTubeVideoId(result);
-    if (!isValidVideoId(candidateId) || candidateId === originalVideoId || candidates.includes(candidateId)) continue;
-    const candidateSeconds = (result.durationMs || 0) / 1000;
-    if (trackSeconds > 0 && candidateSeconds > 0 && Math.abs(candidateSeconds - trackSeconds) > 20) continue;
+    if (
+      !isValidVideoId(candidateId) ||
+      candidateId === originalVideoId ||
+      candidates.includes(candidateId) ||
+      isStreamSourceFailed(candidateId)
+    ) {
+      continue;
+    }
+    if (!isVerifiedAlternateCandidate(track, result)) continue;
     candidates.push(candidateId);
-    if (candidates.length >= 2) break;
+    if (candidates.length >= 4) break;
   }
-  for (const candidateId of candidates) {
+  // Resolve alternates in parallel pairs: sequential re-resolution made a
+  // blocked/18+ track wait through up to two full extraction timeouts
+  // (~7s each) before playing. First success wins; failures are remembered
+  // so the next recovery doesn't re-extract the same dead upload.
+  for (let start = 0; start < candidates.length; start += 2) {
+    const batch = candidates.slice(start, start + 2);
+    const attempts = batch.map((candidateId) =>
+      resolveYouTubeMusicAudioUncached(track, candidateId, quality, dataSaverEnabled, 1)
+        .catch((error) => {
+          markStreamSourceFailed(candidateId);
+          throw error;
+        })
+    );
     try {
-      return await resolveYouTubeMusicAudioUncached(track, candidateId, quality, dataSaverEnabled, 1);
+      // First success wins (manual Promise.any for older Hermes runtimes).
+      const stream = await new Promise<ResolvedYouTubeAudio>((resolve, reject) => {
+        let remaining = attempts.length;
+        for (const attempt of attempts) {
+          attempt.then(resolve, (error) => {
+            remaining -= 1;
+            if (remaining === 0) reject(error);
+          });
+        }
+      });
+      // The original is a known-bad source for this session now.
+      markStreamSourceFailed(originalVideoId);
+      return stream;
     } catch {
-      // Try the next candidate; the caller reports the friendly error.
+      // Both in this batch failed; try the next pair.
     }
   }
   return null;
@@ -271,7 +342,7 @@ async function resolveYouTubeMusicAudioUncached(track: MusicTrack, videoId: stri
   // same time instead of NewPipe getting a 3s sequential head start (that
   // delay was pure startup latency whenever extraction was slow). NewPipe
   // is still preferred for its signed URLs: if InnerTube lands first we
-  // give NewPipe a short 800ms grace before taking the InnerTube stream.
+  // give NewPipe a short grace (NEWPIPE_GRACE_MS) before taking InnerTube.
   const newPipeAttempt = resolveNewPipeStream(videoId, track, undefined, effectiveQuality, dataSaverEnabled)
     .catch((error) => {
       errors.push(error instanceof Error ? `NewPipe: ${error.message}` : `NewPipe: ${String(error)}`);
@@ -285,7 +356,7 @@ async function resolveYouTubeMusicAudioUncached(track: MusicTrack, videoId: stri
   const profileAttempts = INNERTUBE_PLAYER_CLIENTS.map(async (profile) => {
     const controller = new AbortController();
     controllers.push(controller);
-    const timeout = setTimeout(() => controller.abort(), 7000);
+    const timeout = setTimeout(() => controller.abort(), INNERTUBE_PROFILE_TIMEOUT_MS);
     try {
       const response = await fetch(PLAYER_URL, {
         method: "POST",
@@ -310,7 +381,9 @@ async function resolveYouTubeMusicAudioUncached(track: MusicTrack, videoId: stri
       const status = payload?.playabilityStatus?.status;
       if (status !== "OK") {
         const reason = payload?.playabilityStatus?.reason || status || "Unavailable";
-        throw new Error(`${profile.name}: ${String(reason)}`);
+        // Keep the status (LOGIN_REQUIRED = age-restricted) in the error
+        // so classification/recovery can tell 18+ apart from a bot check.
+        throw new Error(`${profile.name}: ${String(status)}: ${String(reason)}`);
       }
 
       const streamingData = payload?.streamingData;
@@ -357,7 +430,7 @@ async function resolveYouTubeMusicAudioUncached(track: MusicTrack, videoId: stri
       ({ stream, isManifest }) => (isManifest ? 0 : 1_000_000 + (stream.bitrate ?? 0)),
       // Accept a direct stream immediately; give a manifest-only result
       // a short grace period for a direct stream to arrive.
-      { graceMs: 700, acceptScore: 1_000_000 }
+      { graceMs: MANIFEST_GRACE_MS, acceptScore: 1_000_000 }
     );
     resolvedStream = preferred.stream;
   } catch (error) {
@@ -383,108 +456,184 @@ async function resolveYouTubeMusicAudioUncached(track: MusicTrack, videoId: stri
   if (first.stream) {
     const grace = await Promise.race([
       newPipeAttempt,
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), 800))
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), NEWPIPE_GRACE_MS))
     ]);
     return grace ?? first.stream;
   }
   // First route failed: take whichever the other route produces.
   const second = first.source === "newpipe" ? await innerTubeAttempt : await Promise.race([
     newPipeAttempt,
-    new Promise<null>((resolve) => setTimeout(() => resolve(null), 7000))
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), NEWPIPE_WAIT_AFTER_INNERTUBE_FAILURE_MS))
   ]);
   if (second) return second;
 
   // Last resort: the same song under a different videoId (Topic/audio
-  // uploads are often embeddable and not bot-blocked when the official
-  // video is). One level only, duration-matched, max two candidates.
+  // uploads are often embeddable, not age-restricted and not bot-blocked
+  // when the official video is). One level only, verified candidates.
   if (alternateDepth === 0) {
     const alternate = await tryAlternateVideoId(track, videoId, quality, dataSaverEnabled).catch(() => null);
     if (alternate) return alternate;
   }
 
+  // Remember blocked sources (18+, unavailable, bot check) so a replay or
+  // recovery goes straight to an alternate upload instead of paying the
+  // full extraction timeout on the same dead videoId again. Plain network
+  // failures are not remembered — those heal on their own.
+  const kind = classifyStreamFailure(errors);
+  if (kind === "age-restricted" || kind === "unavailable" || kind === "bot-check") {
+    markStreamSourceFailed(videoId);
+  }
   throw new Error(friendlyStreamError(track.title, errors));
 }
 
 /**
  * Resolve once per video when possible. A forced retry starts a fresh lookup;
  * version guards prevent an older, slower request from overwriting its cache.
+ *
+ * Latency: when Lossless is selected, the Muzo attempt and the YouTube
+ * extraction now run in parallel instead of sequentially — previously a
+ * Muzo miss (quota/key/catalog/network) added its full round-trip(s) before
+ * YouTube extraction even started, on every tap. If Muzo wins, the YouTube
+ * result is simply discarded (it also warms the stream cache).
  */
-export async function resolveYouTubeMusicAudio(track: MusicTrack, forceRefresh = false): Promise<ResolvedYouTubeAudio> {
+export async function resolveYouTubeMusicAudio(
+  track: MusicTrack,
+  forceRefresh = false,
+  options: ResolveStreamOptions = {}
+): Promise<ResolvedYouTubeAudio> {
+  const startedAt = Date.now();
   const videoId = extractYouTubeVideoId(track);
   if (!isValidVideoId(videoId)) throw new Error("Invalid YouTube video ID for this track.");
   const preferences = usePreferencesStore.getState();
   const dataSaverEnabled = preferences.dataSaverEnabled;
-  // Lossless is a Muzo FLAC attempt first; the YouTube route underneath is
-  // always the Very High lossy stream, labelled as such on fallback.
   // Selecting Lossless quality is the opt-in; do not also require the
   // Modules toggle, or a key entered + quality set silently never tries Muzo.
   const wantsLossless = preferences.audioQuality === "lossless" && !dataSaverEnabled;
   const quality = preferences.audioQuality === "lossless" ? "very_high" : preferences.audioQuality;
   const cacheKey = `${videoId}:${dataSaverEnabled ? "data-saver" : wantsLossless ? "lossless" : quality}`;
-  if (wantsLossless && !forceRefresh) {
+
+  if (forceRefresh) {
+    // A forced refresh is recovery from a dead source: drop every cached
+    // layer for this track, including the Muzo resolution, or the identical
+    // dead FLAC URL is retried and the one recovery attempt is wasted.
+    streamCache.delete(cacheKey);
+    streamCache.delete(`${videoId}:lossless`);
+    streamCache.delete(`${videoId}:very_high`);
+    invalidateMuzoCache(videoId);
+  } else if (wantsLossless) {
     const cachedLossless = getCachedStream(cacheKey);
     // Only a real FLAC entry may satisfy a lossless request. A lossy
     // fallback cached under this key (older builds) must not poison it.
-    if (cachedLossless?.isLossless) return cachedLossless;
-    if (cachedLossless) streamCache.delete(cacheKey);
-  }
-  let fallbackNote: string | undefined;
-  if (wantsLossless) {
-    try {
-      if (preferences.muzoWifiOnly) {
-        const Network = await import("expo-network");
-        const state = await Network.getNetworkStateAsync().catch(() => null);
-        if (state && state.type !== Network.NetworkStateType.WIFI) {
-          throw new MuzoError("network", "Lossless is Wi-Fi only in Modules. Playing the standard stream.");
-        }
-      }
-      const apiKey = await getMuzoApiKey();
-      const muzo = await resolveMuzoLossless(videoId, apiKey);
-      const stream: ResolvedYouTubeAudio = {
-        url: muzo.url,
-        mimeType: "audio/flac",
-        durationSeconds: safeDuration((track.durationMs || 0) / 1000),
-        userAgent: "Mozilla/5.0",
-        expiresAt: Date.now() + 24 * 60 * 60 * 1000,
-        isLossless: true,
-        bitDepth: muzo.bitDepth,
-        sampleRateHz: muzo.sampleRateHz,
-        headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : undefined
-      };
-      cacheStream(cacheKey, stream);
-      return stream;
-    } catch (error) {
-      fallbackNote = error instanceof MuzoError ? error.message : "Lossless unavailable. Playing the standard stream.";
+    if (cachedLossless?.isLossless) {
+      logResolveTiming("lossless-cache", startedAt);
+      return cachedLossless;
     }
-  }
-  if (forceRefresh) {
-    streamCache.delete(cacheKey);
+    if (cachedLossless) streamCache.delete(cacheKey);
   } else {
     const cached = getCachedStream(cacheKey);
-    if (cached && (!wantsLossless || cached.isLossless)) return cached;
+    if (cached) {
+      logResolveTiming("cache", startedAt);
+      return cached;
+    }
     const pending = inFlightResolutions.get(cacheKey);
-    if (pending) return pending;
+    if (pending && !options.preferAlternate) return pending;
   }
 
+  // Known-bad source (18+ / unavailable / source-errored earlier this
+  // session) or explicit recovery: verified alternate upload first, the
+  // original only if no alternate resolves. Lossless still applies to the
+  // original ID in parallel below when not skipping it.
+  const preferAlternate = options.preferAlternate === true || isStreamSourceFailed(videoId);
+
+  const resolveYouTubeRoute = async (): Promise<ResolvedYouTubeAudio> => {
+    if (preferAlternate) {
+      const alternate = await tryAlternateVideoId(track, videoId, quality, dataSaverEnabled)
+        .catch(() => null);
+      if (alternate) return alternate;
+    }
+    return resolveYouTubeMusicAudioUncached(track, videoId, quality, dataSaverEnabled);
+  };
+
+  // Coalesce with an in-flight extraction for the same track (prefetch +
+  // tap), and reuse a cached Very High stream as the lossless fallback
+  // instead of re-extracting it behind the Muzo attempt.
+  const existingPending = !forceRefresh && !preferAlternate
+    ? inFlightResolutions.get(cacheKey)
+    : undefined;
+  const cachedFallback = wantsLossless && !forceRefresh && !preferAlternate
+    ? getCachedStream(`${videoId}:very_high`)
+    : null;
   const version = (resolutionVersions.get(cacheKey) ?? 0) + 1;
   resolutionVersions.set(cacheKey, version);
-  const request = resolveYouTubeMusicAudioUncached(track, videoId, quality, dataSaverEnabled)
+  const youtubeRequest = existingPending ?? (cachedFallback
+    ? Promise.resolve(cachedFallback)
+    : resolveYouTubeRoute())
     .then((resolved) => {
-      const stream = fallbackNote ? { ...resolved, fallbackNote } : resolved;
       if (resolutionVersions.get(cacheKey) === version) {
         // Never cache a lossy fallback under the lossless key: one Muzo
         // miss (quota/key/catalog) would block FLAC for hours even after
         // the cause is fixed. Cache it as the Very High stream it is.
-        cacheStream(wantsLossless ? `${videoId}:very_high` : cacheKey, stream);
+        cacheStream(wantsLossless ? `${videoId}:very_high` : cacheKey, resolved);
         resolutionVersions.delete(cacheKey);
       }
-      return stream;
+      return resolved;
     })
     .finally(() => {
-      if (inFlightResolutions.get(cacheKey) === request) inFlightResolutions.delete(cacheKey);
+      if (inFlightResolutions.get(cacheKey) === youtubeRequest) {
+        inFlightResolutions.delete(cacheKey);
+      }
       if (resolutionVersions.get(cacheKey) === version) resolutionVersions.delete(cacheKey);
     });
+  inFlightResolutions.set(cacheKey, youtubeRequest);
+  // If Muzo wins below, nobody may await this; keep its rejection handled.
+  youtubeRequest.catch(() => undefined);
 
-  inFlightResolutions.set(cacheKey, request);
-  return request;
+  if (!wantsLossless) {
+    return youtubeRequest.then((stream) => {
+      logResolveTiming(preferAlternate ? "alternate" : "youtube", startedAt);
+      return stream;
+    });
+  }
+
+  try {
+    // Key read and Wi-Fi check in parallel — both used to serialize ahead
+    // of the resolver call.
+    const [apiKey, networkState] = await Promise.all([
+      getMuzoApiKey(),
+      preferences.muzoWifiOnly
+        ? import("expo-network")
+            .then((Network) => Network.getNetworkStateAsync().catch(() => null))
+            .catch(() => null)
+        : Promise.resolve(null)
+    ]);
+    if (preferences.muzoWifiOnly && networkState) {
+      const Network = await import("expo-network").catch(() => null);
+      if (Network && networkState.type !== Network.NetworkStateType.WIFI) {
+        throw new MuzoError("network", "Lossless is Wi-Fi only in Modules. Playing the standard stream.");
+      }
+    }
+    const muzo = await resolveMuzoLossless(videoId, apiKey);
+    const stream: ResolvedYouTubeAudio = {
+      url: muzo.url,
+      mimeType: "audio/flac",
+      durationSeconds: safeDuration((track.durationMs || 0) / 1000),
+      userAgent: "Mozilla/5.0",
+      expiresAt: Date.now() + 24 * 60 * 60 * 1000,
+      isLossless: true,
+      bitDepth: muzo.bitDepth,
+      sampleRateHz: muzo.sampleRateHz,
+      headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : undefined
+    };
+    cacheStream(cacheKey, stream);
+    logResolveTiming("lossless", startedAt);
+    return stream;
+  } catch (error) {
+    const fallbackNote = error instanceof MuzoError
+      ? error.message
+      : "Lossless unavailable. Playing the standard stream.";
+    // YouTube extraction has been running in parallel the whole time.
+    const resolved = await youtubeRequest;
+    logResolveTiming("lossless-fallback-youtube", startedAt);
+    return { ...resolved, fallbackNote };
+  }
 }
