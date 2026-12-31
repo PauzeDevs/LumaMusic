@@ -1,7 +1,7 @@
 import { Ionicons } from "@react-native-vector-icons/ionicons/static";
 import { router, usePathname } from "expo-router";
-import { useEffect, useRef } from "react";
-import { Animated, Pressable, StyleSheet, Text, View } from "react-native";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Animated, PanResponder, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { LiquidGlassView } from "../modules/liquid-glass/src";
 import { BlurView } from "expo-blur";
@@ -9,20 +9,64 @@ import { useAudioEngine } from "../providers/AudioPlayerProvider";
 import { usePlayerStore } from "../store/player";
 import { usePreferencesStore } from "../store/preferences";
 import { useTheme } from "../theme/useTheme";
+import { createCoalescedCall } from "../services/coalescedCall";
 import { Artwork } from "./Artwork";
 import { LosslessBadge } from "./LosslessBadge";
 
 const TAB_PATHS = new Set(["/", "/search", "/library", "/profile"]);
 
-/** Isolated so per-second position updates do not re-render the whole player. */
+/**
+ * Seekable progress strip. Isolated so per-second position updates do not
+ * re-render the whole player. Dragging scrubs: the fill follows the finger
+ * locally and seek calls are coalesced (80ms, latest wins, flush on
+ * release) like every other Audio Lab / transport slider, so a drag can
+ * never flood the native bridge.
+ */
 function MiniProgress() {
   const { colors } = useTheme();
   const position = usePlayerStore((s) => s.playbackPosition);
   const duration = usePlayerStore((s) => s.playbackDuration);
-  const progress = duration > 0 ? Math.min(100, Math.max(0, (position / duration) * 100)) : 0;
+  const { seekTo } = useAudioEngine();
+  const width = useRef(1);
+  const [scrubRatio, setScrubRatio] = useState<number | null>(null);
+  const seekRef = useRef(seekTo);
+  seekRef.current = seekTo;
+  const durationRef = useRef(duration);
+  durationRef.current = duration;
+  const coalescedRef = useRef<ReturnType<typeof createCoalescedCall<number>> | null>(null);
+  if (!coalescedRef.current) {
+    coalescedRef.current = createCoalescedCall<number>((seconds) => { void seekRef.current(seconds); }, 80);
+  }
+  useEffect(() => () => coalescedRef.current?.cancel(), []);
+  const update = (x: number) => {
+    const ratio = Math.max(0, Math.min(1, x / width.current));
+    setScrubRatio(ratio);
+    if (durationRef.current > 0) coalescedRef.current?.push(ratio * durationRef.current);
+  };
+  const finish = () => { coalescedRef.current?.flush(); setScrubRatio(null); };
+  const responder = useMemo(() => PanResponder.create({
+    onStartShouldSetPanResponder: () => durationRef.current > 0,
+    onMoveShouldSetPanResponder: () => durationRef.current > 0,
+    onPanResponderGrant: (event) => update(event.nativeEvent.locationX),
+    onPanResponderMove: (event) => update(event.nativeEvent.locationX),
+    onPanResponderRelease: finish,
+    onPanResponderTerminate: finish
+  }), []);
+  const progress = scrubRatio !== null
+    ? scrubRatio * 100
+    : duration > 0 ? Math.min(100, Math.max(0, (position / duration) * 100)) : 0;
   return (
-    <View style={[styles.progressTrack, { backgroundColor: colors.border }]}>
-      <View style={[styles.progressFill, { width: `${progress}%` as `${number}%`, backgroundColor: colors.accent }]} />
+    <View
+      {...responder.panHandlers}
+      onLayout={(event) => { width.current = Math.max(1, event.nativeEvent.layout.width); }}
+      style={styles.progressTouch}
+      accessibilityRole="adjustable"
+      accessibilityLabel="Seek"
+      accessibilityValue={{ min: 0, max: Math.round(duration), now: Math.round(scrubRatio !== null ? scrubRatio * duration : position) }}
+    >
+      <View style={[styles.progressTrack, scrubRatio !== null && styles.progressTrackActive, { backgroundColor: colors.border }]}>
+        <View style={[styles.progressFill, { width: `${progress}%` as `${number}%`, backgroundColor: colors.accent }]} />
+      </View>
     </View>
   );
 }
@@ -39,7 +83,7 @@ export function MiniPlayer() {
   const pathname = usePathname();
   const track = usePlayerStore((s) => s.currentTrack);
   const isPlaying = usePlayerStore((s) => s.isPlaying);
-  const { togglePlayback, playNext } = useAudioEngine();
+  const { togglePlayback, playNext, playPrevious } = useAudioEngine();
   const motionStyle = usePreferencesStore((s) => s.motionStyle);
   const entrance = useRef(new Animated.Value(0)).current;
   const wasVisible = useRef(false);
@@ -103,6 +147,9 @@ export function MiniPlayer() {
           <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}><Text numberOfLines={1} style={[styles.miniArtist, { color: colors.muted, flexShrink: 1 }]}>{track.artist}</Text><LosslessBadge compact /></View>
         </View>
       </Pressable>
+      <Pressable onPress={() => void playPrevious()} hitSlop={8} style={styles.transportButton} accessibilityRole="button" accessibilityLabel="Previous track">
+        <Ionicons name="play-back" size={24} color={colors.text} />
+      </Pressable>
       <Pressable onPress={togglePlayback} hitSlop={10} style={styles.transportButton} accessibilityRole="button" accessibilityLabel={isPlaying ? "Pause" : "Play"}>
         <Ionicons name={isPlaying ? "pause" : "play"} size={28} color={colors.text} />
       </Pressable>
@@ -125,7 +172,11 @@ const styles = StyleSheet.create({
   miniCopy: { flex: 1, gap: 1, minWidth: 0 },
   miniTitle: { fontSize: 15, fontWeight: "600" },
   miniArtist: { fontSize: 13 },
-  transportButton: { width: 38, height: 44, alignItems: "center", justifyContent: "center" },
-  progressTrack: { position: "absolute", bottom: 0, left: 0, right: 0, height: 2 },
-  progressFill: { height: 2 }
+  transportButton: { width: 34, height: 44, alignItems: "center", justifyContent: "center" },
+  // Tall invisible hit strip along the bottom edge; the visible bar stays
+  // thin and thickens slightly while scrubbing.
+  progressTouch: { position: "absolute", bottom: 0, left: 0, right: 0, height: 20, justifyContent: "flex-end" },
+  progressTrack: { height: 2 },
+  progressTrackActive: { height: 4 },
+  progressFill: { height: "100%" }
 });
