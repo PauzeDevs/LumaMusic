@@ -10,9 +10,13 @@ export type RecapCard = {
   headline: string;
   subline: string;
   artwork?: string;
+  /** Shown if `artwork` fails to load (e.g. song cover behind an artist photo). */
+  fallbackArtwork?: string;
+  /** Artwork-derived blurred wash behind the card, so cards differ without new colours. */
+  backgroundArtwork?: string;
   /** Sampled artwork colours, when a caller has them (see recapTheme). */
   artworkColours?: string[];
-  /** Numeric headline value for count-up animation (minutes, days). */
+  /** Numeric headline value for count-up animation (minutes, days, genre %). */
   value?: number;
   /** Unit shown under a numeric headline, e.g. "minutes of music". */
   unit?: string;
@@ -30,7 +34,8 @@ export type RecapSummary = {
   activeDays: number; longestStreak: number;
   peakDay?: { label: string; minutes: number };
   topTrack?: { title: string; artist: string; artwork?: string; seconds: number; plays: number };
-  topArtist?: { name: string; seconds: number; artwork?: string };
+  /** `artwork` is the artist's photo; `fallbackArtwork` is a song cover, used only when no artist image exists. */
+  topArtist?: { name: string; seconds: number; artwork?: string; fallbackArtwork?: string };
   topAlbum?: { name: string; seconds: number; artwork?: string };
   /** Ranked tracks/artists for the top-5 cards; only present facets render. */
   topTracks?: { title: string; artist: string; artwork?: string; seconds: number }[];
@@ -55,15 +60,17 @@ const cleanList = <T,>(items: T[] | undefined): T[] => (Array.isArray(items) ? i
  * the entry point stays hidden instead of showing a hollow story.
  * Partial data degrades card by card: top-5 lists need at least two real
  * entries, artwork is optional everywhere, and genre appears only when
- * recorded genre metadata exists.
+ * recorded genre metadata exists. The top-artist card carries the
+ * artist's photo, with a song cover only as load-failure fallback.
  */
 export function buildRecapCards(summary: RecapSummary): RecapCard[] {
   if (!summary || summary.seconds <= 0) return [];
   const totalMinutes = Math.round(summary.seconds / 60);
   const topTracks = cleanList(summary.topTracks).filter((track) => track.title?.trim()).slice(0, 5);
   const topArtists = cleanList(summary.topArtists).filter((artist) => artist.name?.trim()).slice(0, 5);
+  const artistArtwork = summary.topArtist?.artwork || summary.topArtist?.fallbackArtwork || undefined;
   const collage = [...new Set(
-    [summary.topTrack?.artwork, summary.topArtist?.artwork, ...topTracks.map((t) => t.artwork), summary.topAlbum?.artwork]
+    [summary.topTrack?.artwork, artistArtwork, ...topTracks.map((t) => t.artwork), summary.topAlbum?.artwork]
       .filter((artwork): artwork is string => Boolean(artwork))
   )].slice(0, 4);
 
@@ -71,7 +78,8 @@ export function buildRecapCards(summary: RecapSummary): RecapCard[] {
     id: "intro", kind: "intro", eyebrow: summary.periodLabel,
     headline: "Your Re'cap is here",
     subline: `${formatListeningTime(summary.seconds)} · ${plural(summary.plays, "play", "plays")} · ${plural(summary.artists, "artist", "artists")}`,
-    artwork: collage[0], artworks: collage.length > 1 ? collage : undefined
+    artwork: collage[0], artworks: collage.length > 1 ? collage : undefined,
+    backgroundArtwork: summary.topTrack?.artwork || artistArtwork
   }, {
     id: "minutes", kind: "minutes", eyebrow: "My Minutes Listened",
     headline: totalMinutes.toLocaleString("en-IN"), value: totalMinutes, unit: "minutes of music",
@@ -79,19 +87,22 @@ export function buildRecapCards(summary: RecapSummary): RecapCard[] {
       ? `My listening peaked on ${summary.peakDay.label} at ${summary.peakDay.minutes.toLocaleString("en-IN")} ${summary.peakDay.minutes === 1 ? "minute" : "minutes"}`
       : `${formatListeningTime(summary.seconds)} of music · ${plural(summary.plays, "play", "plays")}`,
     detail: summary.peakDay ? `Peak day · ${summary.peakDay.label}` : undefined,
-    artwork: summary.topTrack?.artwork || undefined
+    artwork: summary.topTrack?.artwork || undefined,
+    backgroundArtwork: summary.topTrack?.artwork || undefined
   }];
   if (summary.topTrack) cards.push({
     id: "top-song", kind: "top-song", eyebrow: "Your top song", headline: summary.topTrack.title,
     subline: `${summary.topTrack.artist} · ${formatListeningTime(summary.topTrack.seconds)}`,
     detail: summary.topTrack.plays > 0 ? plural(summary.topTrack.plays, "play", "plays") : undefined,
-    artwork: summary.topTrack.artwork || undefined
+    artwork: summary.topTrack.artwork || undefined,
+    backgroundArtwork: summary.topTrack.artwork || undefined
   });
   if (topTracks.length >= 2) cards.push({
     id: "top-songs", kind: "top-songs", eyebrow: "On repeat",
     headline: `Top ${topTracks.length} songs`,
     subline: "The tracks that owned your period",
     artwork: topTracks[0].artwork || undefined,
+    backgroundArtwork: topTracks[0].artwork || undefined,
     list: topTracks.map((track) => ({
       title: track.title, subtitle: track.artist,
       artwork: track.artwork || undefined, valueLabel: formatListeningTime(track.seconds)
@@ -101,13 +112,16 @@ export function buildRecapCards(summary: RecapSummary): RecapCard[] {
     id: "top-artist", kind: "top-artist", eyebrow: "Your top artist", headline: summary.topArtist.name,
     subline: `${formatListeningTime(summary.topArtist.seconds)} together`,
     detail: formatListeningTime(summary.topArtist.seconds),
-    artwork: summary.topArtist.artwork || undefined
+    artwork: artistArtwork,
+    fallbackArtwork: summary.topArtist.artwork ? summary.topArtist.fallbackArtwork || undefined : undefined,
+    backgroundArtwork: artistArtwork
   });
   if (topArtists.length >= 2) cards.push({
     id: "top-artists", kind: "top-artists", eyebrow: "Heavy rotation",
     headline: `Top ${topArtists.length} artists`,
     subline: "Who you kept coming back to",
     artwork: topArtists[0].artwork || undefined,
+    backgroundArtwork: artistArtwork || topArtists[0].artwork || undefined,
     list: topArtists.map((artist) => ({
       title: artist.name, artwork: artist.artwork || undefined,
       valueLabel: formatListeningTime(artist.seconds)
@@ -117,14 +131,16 @@ export function buildRecapCards(summary: RecapSummary): RecapCard[] {
     id: "top-album", kind: "top-album", eyebrow: "Your top album", headline: summary.topAlbum.name,
     subline: formatListeningTime(summary.topAlbum.seconds),
     detail: formatListeningTime(summary.topAlbum.seconds),
-    artwork: summary.topAlbum.artwork || undefined
+    artwork: summary.topAlbum.artwork || undefined,
+    backgroundArtwork: summary.topAlbum.artwork || undefined
   });
   if (summary.activeDays > 0) cards.push({
     id: "days", kind: "days", eyebrow: "You showed up",
     headline: plural(summary.activeDays, "day", "days"), value: summary.activeDays,
     unit: summary.activeDays === 1 ? "day of listening" : "days of listening",
     subline: summary.longestStreak > 1 ? `Longest streak: ${plural(summary.longestStreak, "day", "days")} in a row` : "of listening",
-    detail: summary.longestStreak > 1 ? `${summary.longestStreak}-day streak` : undefined
+    detail: summary.longestStreak > 1 ? `${summary.longestStreak}-day streak` : undefined,
+    backgroundArtwork: summary.topAlbum?.artwork || summary.topArtist?.artwork || undefined
   });
   const genre = typeof summary.topGenre === "string"
     ? { name: summary.topGenre.trim(), sharePercent: undefined }
@@ -140,7 +156,8 @@ export function buildRecapCards(summary: RecapSummary): RecapCard[] {
       subline: sharePercent !== undefined
         ? `${sharePercent}% of your listening with genre data`
         : "Your sound this period",
-      sharePercent, value: sharePercent
+      sharePercent, value: sharePercent,
+      backgroundArtwork: summary.topTrack?.artwork || undefined
     });
   }
   cards.push({
@@ -148,6 +165,8 @@ export function buildRecapCards(summary: RecapSummary): RecapCard[] {
     headline: summary.topArtist?.name ?? "Your music",
     subline: `${formatListeningTime(summary.seconds)} · ${plural(summary.artists, "artist", "artists")} · ${plural(summary.albums, "album", "albums")}`,
     artwork: summary.topArtist?.artwork || summary.topTrack?.artwork || undefined,
+    fallbackArtwork: summary.topArtist?.artwork && summary.topTrack?.artwork ? summary.topTrack.artwork : undefined,
+    backgroundArtwork: summary.topArtist?.artwork || summary.topTrack?.artwork || undefined,
     list: [
       { title: totalMinutes.toLocaleString("en-IN"), subtitle: "Minutes" },
       { title: summary.plays.toLocaleString("en-IN"), subtitle: summary.plays === 1 ? "Play" : "Plays" },

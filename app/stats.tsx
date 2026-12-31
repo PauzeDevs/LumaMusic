@@ -2,14 +2,26 @@ import { Ionicons } from "@react-native-vector-icons/ionicons/static";
 import { BackButton } from "../components/BackButton";
 import { router } from "expo-router";
 import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Image, Modal, Pressable, ScrollView, Share, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useListeningStatsStore, type ListeningTrackStat } from "../store/listeningStats";
 import { buildListeningRecap } from "../services/listeningRecap";
 import { buildRecapCards, longestStreak } from "../services/recapCards";
+import { createArtistImageResolver } from "../services/recapArtistImage";
 import { RecapStory } from "../components/RecapStory";
+import { getYouTubeMusicArtistHeroImage, searchYouTubeMusicArtists } from "../services/youtubeMusic";
+
 import { useTheme } from "../theme/useTheme";
 import type { ThemePalette } from "../theme/colors";
+
+// Module-level so the artist-photo cache survives screen remounts and
+// period switches; resolves by channel id when stats captured one, else
+// by name (stats recorded before artist ids existed).
+const recapArtistImageResolver = createArtistImageResolver({
+  searchArtists: (name) => searchYouTubeMusicArtists(name, 5),
+  fetchHeroImage: (artistId) => getYouTubeMusicArtistHeroImage(artistId)
+});
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const COLORS = ["#3687E8", "#E47739", "#16A078", "#9C6BE8", "#D8B84B", "#E45E7B"];
@@ -57,7 +69,7 @@ export default function ListeningStatsScreen() {
       seconds += day.seconds; plays += day.plays;
       for (const track of Object.values(day.tracks)) {
         const previous = tracks.get(track.id);
-        tracks.set(track.id, previous ? { ...previous, seconds: previous.seconds + track.seconds, plays: previous.plays + track.plays } : { ...track });
+        tracks.set(track.id, previous ? { ...previous, seconds: previous.seconds + track.seconds, plays: previous.plays + track.plays, artistId: previous.artistId || track.artistId, artistArtwork: previous.artistArtwork || track.artistArtwork } : { ...track });
         artists.add(track.artist);
         artistSeconds.set(track.artist, (artistSeconds.get(track.artist) ?? 0) + track.seconds);
         if (track.album) { albums.add(track.album); albumSeconds.set(track.album, (albumSeconds.get(track.album) ?? 0) + track.seconds); }
@@ -76,13 +88,22 @@ export default function ListeningStatsScreen() {
     const topAlbumEntry = [...albumSeconds.entries()].sort((a, b) => b[1] - a[1])[0];
     return { seconds, plays, tracks: topTracks, artists: artists.size, albums: albums.size, genres: topGenres, timeline, days: selectedDays.length,
       activeDayKeys: selectedDays.filter(([, day]) => day.seconds > 0).map(([key]) => key),
-      // Artist/album photo: artwork of the most-played track by that
-      // artist / from that album, from recorded listening data.
-      topArtist: topArtistEntry ? { name: topArtistEntry[0], seconds: topArtistEntry[1], artwork: topTracks.find((track) => track.artist === topArtistEntry[0] && track.artwork)?.artwork } : undefined,
+      // Top artist: the artist's own photo when stats captured one, plus
+      // their channel id for render-time resolution. A song cover is only
+      // the last-resort fallback — never presented as the artist photo.
+      topArtist: topArtistEntry ? (() => {
+        const byArtist = topTracks.filter((track) => track.artist === topArtistEntry[0]);
+        return {
+          name: topArtistEntry[0], seconds: topArtistEntry[1],
+          artistId: byArtist.find((track) => track.artistId)?.artistId || undefined,
+          storedArtistArtwork: byArtist.find((track) => track.artistArtwork)?.artistArtwork || undefined,
+          fallbackArtwork: byArtist.find((track) => track.artwork)?.artwork || undefined
+        };
+      })() : undefined,
       topAlbum: topAlbumEntry ? { name: topAlbumEntry[0], seconds: topAlbumEntry[1], artwork: topTracks.find((track) => track.album === topAlbumEntry[0] && track.artwork)?.artwork } : undefined,
       topArtists: [...artistSeconds.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([name, artistTotal]) => ({
         name, seconds: artistTotal,
-        artwork: topTracks.find((track) => track.artist === name && track.artwork)?.artwork
+        artwork: topTracks.find((track) => track.artist === name && track.artistArtwork)?.artistArtwork || undefined
       })),
       peakDay: (() => { const peak = selectedDays.filter(([, day]) => day.seconds > 0).sort((a, b) => b[1].seconds - a[1].seconds)[0];
         if (!peak) return undefined; const d = dateParts(peak[0]);
@@ -110,17 +131,33 @@ export default function ListeningStatsScreen() {
     await Share.share({ message, title: "Your LumaMusic recap" });
   };
 
+  // Resolve the top artist's photo at render time when stats did not
+  // capture one (all pre-existing history): artist search avatar first,
+  // then the artist-page hero. Cached in the resolver, so period switches
+  // and story navigation do not refetch.
+  const artistImageQuery = useQuery({
+    queryKey: ["recapArtistImage", summary.topArtist?.artistId ?? summary.topArtist?.name],
+    queryFn: () => recapArtistImageResolver.resolve(summary.topArtist?.name ?? "", summary.topArtist?.artistId),
+    enabled: Boolean(summary.topArtist && !summary.topArtist.storedArtistArtwork),
+    staleTime: 24 * 60 * 60 * 1000,
+    retry: false
+  });
+  const topArtistArtwork = summary.topArtist?.storedArtistArtwork || artistImageQuery.data || undefined;
+
   const recapCards = useMemo(() => buildRecapCards({
     periodLabel: titlePeriod + " Re'cap", seconds: summary.seconds, plays: summary.plays,
     songs: summary.tracks.length, artists: summary.artists, albums: summary.albums,
     activeDays: summary.activeDayKeys.length, longestStreak: longestStreak(summary.activeDayKeys),
     topTrack: summary.tracks[0] ? { title: summary.tracks[0].title, artist: summary.tracks[0].artist, artwork: summary.tracks[0].artwork, seconds: summary.tracks[0].seconds, plays: summary.tracks[0].plays } : undefined,
     topTracks: summary.tracks.slice(0, 5).map((track) => ({ title: track.title, artist: track.artist, artwork: track.artwork, seconds: track.seconds })),
-    topArtist: summary.topArtist, topArtists: summary.topArtists, topAlbum: summary.topAlbum,
+    topArtist: summary.topArtist ? { name: summary.topArtist.name, seconds: summary.topArtist.seconds, artwork: topArtistArtwork, fallbackArtwork: summary.topArtist.fallbackArtwork } : undefined,
+    // The resolved top-artist photo also heads the Top 5 artists list.
+    topArtists: summary.topArtists.map((artist) => artist.name === summary.topArtist?.name && topArtistArtwork ? { ...artist, artwork: topArtistArtwork } : artist),
+    topAlbum: summary.topAlbum,
     // Genre share is of genre-tagged listening only, labelled as such on the card.
     topGenre: summary.genres[0] ? { name: summary.genres[0][0], sharePercent: totalGenreSeconds ? (summary.genres[0][1] / totalGenreSeconds) * 100 : undefined } : undefined,
     peakDay: summary.peakDay
-  }), [summary, titlePeriod, totalGenreSeconds]);
+  }), [summary, titlePeriod, topArtistArtwork, totalGenreSeconds]);
 
   return (
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
@@ -207,6 +244,7 @@ export default function ListeningStatsScreen() {
         periodLabel={titlePeriod + " Re'cap"}
         onClose={() => setStoryOpen(false)}
         onShareFallback={shareRecap}
+        artistImagePending={artistImageQuery.isFetching}
       />
       <Modal visible={sheetOpen} transparent animationType="slide" onRequestClose={() => setSheetOpen(false)}>
         <Pressable style={styles.scrim} onPress={() => setSheetOpen(false)} accessibilityRole="button" accessibilityLabel="Close period picker" />

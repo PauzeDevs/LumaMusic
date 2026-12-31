@@ -37,9 +37,11 @@ type Props = {
   onClose: () => void;
   /** Text recap used when image capture/share is unavailable. */
   onShareFallback: () => Promise<void>;
+  /** True while the top artist's photo is still resolving; capture waits. */
+  artistImagePending?: boolean;
 };
 
-export function RecapStory({ visible, cards, periodLabel, onClose, onShareFallback }: Props) {
+export function RecapStory({ visible, cards, periodLabel, onClose, onShareFallback, artistImagePending }: Props) {
   const motionStyle = usePreferencesStore((state) => state.motionStyle);
   const [reduceMotion, setReduceMotion] = useState(false);
   const [index, setIndex] = useState(0);
@@ -49,7 +51,10 @@ export function RecapStory({ visible, cards, periodLabel, onClose, onShareFallba
   const [countDisplay, setCountDisplay] = useState<number | null>(null);
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const cardRef = useRef<never>(null);
-  const loadedImages = useRef(new Set<string>());
+  // Load state per image URI: sharing waits for this card's artwork (and
+  // its blurred background wash) instead of capturing a blank rectangle,
+  // and a failed artist photo swaps to its fallback cover.
+  const [imageState, setImageState] = useState<Record<string, "loaded" | "failed">>({});
   const pressStartedAt = useRef(0);
   const segmentElapsed = useRef(0);
 
@@ -60,7 +65,7 @@ export function RecapStory({ visible, cards, periodLabel, onClose, onShareFallba
   const motionOff = motionStyle === "off" || reduceMotion;
   const card = cards[Math.min(index, Math.max(0, cards.length - 1))];
   const theme = useMemo(
-    () => (card ? gradientForCard(card.kind, { artwork: card.artwork, artworkColours: card.artworkColours }) : null),
+    () => (card ? gradientForCard(card.kind, { artwork: card.backgroundArtwork || card.artwork, artworkColours: card.artworkColours }) : null),
     [card]
   );
   // True 9:16 card that always fits with the controls underneath.
@@ -159,12 +164,34 @@ export function RecapStory({ visible, cards, periodLabel, onClose, onShareFallba
   const goToRef = useRef(goTo);
   goToRef.current = goTo;
 
-  const markLoaded = useCallback((uri?: string) => {
-    if (uri) loadedImages.current.add(uri);
+  const markImage = useCallback((uri: string | undefined, status: "loaded" | "failed") => {
+    if (!uri) return;
+    setImageState((previous) => previous[uri] === status ? previous : { ...previous, [uri]: status });
   }, []);
 
+  // Foreground artwork, swapping to the fallback (song cover) if the
+  // artist photo itself fails to load.
+  const foregroundUri = card?.artwork && imageState[card.artwork] !== "failed"
+    ? card.artwork
+    : card?.fallbackArtwork && imageState[card.fallbackArtwork] !== "failed"
+      ? card.fallbackArtwork
+      : undefined;
+  const backgroundUri = card?.backgroundArtwork && imageState[card.backgroundArtwork] !== "failed"
+    ? card.backgroundArtwork
+    : undefined;
+  const requiredUris = card ? [...new Set([
+    card.backgroundArtwork,
+    card.artwork,
+    card.artwork && imageState[card.artwork] === "failed" ? card.fallbackArtwork : undefined,
+    ...(card.artworks ?? []),
+    ...(card.list ?? []).map((item) => item.artwork)
+  ].filter((uri): uri is string => Boolean(uri)))] : [];
+  const imagesReady = Boolean(card)
+    && !(artistImagePending && (card?.kind === "top-artist" || card?.kind === "share"))
+    && requiredUris.every((uri) => imageState[uri] !== undefined);
+
   const shareCardImage = async () => {
-    if (!card || sharing) return;
+    if (!card || sharing || !imagesReady) return;
     setSharing(true);
     try {
       // Settle animations + count-up, then wait for this card's artwork so
@@ -172,12 +199,12 @@ export function RecapStory({ visible, cards, periodLabel, onClose, onShareFallba
       setSettled(true);
       entrance.setValue(1);
       if (card.value !== undefined) setCountDisplay(card.value);
-      const uris = [card.artwork, ...(card.artworks ?? []), ...(card.list ?? []).map((item) => item.artwork)]
-        .filter((uri): uri is string => Boolean(uri));
-      const deadline = Date.now() + 2500;
-      while (uris.some((uri) => !loadedImages.current.has(uri)) && Date.now() < deadline) {
-        await new Promise((resolve) => setTimeout(resolve, 100));
-      }
+      // Belt-and-braces: make sure the card's images are in the cache
+      // before capture, without hanging forever on a dead URL.
+      await Promise.race([
+        Promise.all(requiredUris.map((uri) => Image.prefetch(uri).catch(() => false))),
+        new Promise((resolve) => setTimeout(resolve, 3000))
+      ]);
       await new Promise((resolve) => setTimeout(resolve, 160));
       const uri = await captureRef(cardRef, { format: "png", quality: 1, result: "tmpfile", width: 1080, height: 1920 });
       if (await Sharing.isAvailableAsync()) {
@@ -229,13 +256,13 @@ export function RecapStory({ visible, cards, periodLabel, onClose, onShareFallba
         { rotate }
       ]
     }}>
-      {card.artwork ? (
+      {foregroundUri ? (
         <Image
-          source={{ uri: card.artwork }}
+          source={{ uri: foregroundUri }}
           style={{ width: size, height: size, borderRadius: 20, borderWidth: 6, borderColor: "#FFFFFF" }}
           resizeMode="cover"
-          onLoad={() => markLoaded(card.artwork)}
-          onError={() => markLoaded(card.artwork)}
+          onLoad={() => markImage(foregroundUri, "loaded")}
+          onError={() => markImage(foregroundUri, "failed")}
         />
       ) : (
         <View style={[styles.artworkFallback, { width: size, height: size, backgroundColor: theme.accent }]}>
@@ -268,7 +295,7 @@ export function RecapStory({ visible, cards, periodLabel, onClose, onShareFallba
       {item.artwork ? (
         <Image
           source={{ uri: item.artwork }} style={[styles.thumb, { width: 46 * scale, height: 46 * scale }]} resizeMode="cover"
-          onLoad={() => markLoaded(item.artwork)} onError={() => markLoaded(item.artwork)}
+          onLoad={() => markImage(item.artwork, "loaded")} onError={() => markImage(item.artwork, "failed")}
         />
       ) : (
         <View style={[styles.thumb, styles.thumbFallback, { backgroundColor: theme.accent, width: 46 * scale, height: 46 * scale }]}>
@@ -310,7 +337,7 @@ export function RecapStory({ visible, cards, periodLabel, onClose, onShareFallba
                     width: cardWidth * 0.24, height: cardWidth * 0.24,
                     transform: [{ rotate: i % 2 ? "5deg" : "-5deg" }], zIndex: i
                   }]}
-                  onLoad={() => markLoaded(uri)} onError={() => markLoaded(uri)}
+                  onLoad={() => markImage(uri, "loaded")} onError={() => markImage(uri, "failed")}
                 />
               ))}
             </Animated.View>
@@ -433,12 +460,12 @@ export function RecapStory({ visible, cards, periodLabel, onClose, onShareFallba
           style={[styles.card, { width: cardWidth, height: cardHeight }]}
         >
           <LinearGradient colors={theme.gradient} locations={[0, 0.55, 1]} style={StyleSheet.absoluteFill} />
-          {card.artwork && card.kind !== "top-artist" ? (
+          {backgroundUri && card.kind !== "top-artist" ? (
             <>
               <Image
-                source={{ uri: card.artwork }} style={[StyleSheet.absoluteFill, { opacity: 0.32 }]}
+                source={{ uri: backgroundUri }} style={[StyleSheet.absoluteFill, { opacity: 0.32 }]}
                 resizeMode="cover" blurRadius={60}
-                onLoad={() => markLoaded(card.artwork)} onError={() => markLoaded(card.artwork)}
+                onLoad={() => markImage(backgroundUri, "loaded")} onError={() => markImage(backgroundUri, "failed")}
               />
               <LinearGradient
                 colors={["rgba(0,0,0,0)", theme.gradient[2]]} locations={[0.3, 1]}
@@ -446,15 +473,15 @@ export function RecapStory({ visible, cards, periodLabel, onClose, onShareFallba
               />
             </>
           ) : null}
-          {card.kind === "top-artist" && card.artwork ? (
+          {card.kind === "top-artist" && foregroundUri ? (
             <>
               <Animated.Image
-                source={{ uri: card.artwork }} resizeMode="cover"
+                source={{ uri: foregroundUri }} resizeMode="cover"
                 style={[styles.artistHero, {
                   opacity: entrance,
                   transform: [{ scale: entrance.interpolate({ inputRange: [0, 1], outputRange: [motionStyle === "subtle" ? 1.01 : 1.06, 1] }) }]
                 }]}
-                onLoad={() => markLoaded(card.artwork)} onError={() => markLoaded(card.artwork)}
+                onLoad={() => markImage(foregroundUri, "loaded")} onError={() => markImage(foregroundUri, "failed")}
               />
               <LinearGradient
                 colors={["rgba(0,0,0,0)", theme.gradient[2]]} locations={[0.32, 0.72]}
@@ -462,7 +489,7 @@ export function RecapStory({ visible, cards, periodLabel, onClose, onShareFallba
               />
             </>
           ) : null}
-          {card.kind === "top-artist" && !card.artwork ? (
+          {card.kind === "top-artist" && !foregroundUri ? (
             <View style={[styles.artistFallback, { backgroundColor: theme.accent }]}>
               <Text style={{ color: theme.onAccent, fontSize: cardWidth * 0.34, fontWeight: "900" }}>
                 {(card.headline.trim()[0] ?? "♪").toUpperCase()}
@@ -518,13 +545,13 @@ export function RecapStory({ visible, cards, periodLabel, onClose, onShareFallba
         </Pressable>
         <View style={styles.actions}>
           <Pressable
-            onPress={() => void shareCardImage()} disabled={sharing}
-            style={[styles.share, sharing && { opacity: 0.6 }]}
+            onPress={() => void shareCardImage()} disabled={sharing || !imagesReady}
+            style={[styles.share, (sharing || !imagesReady) && { opacity: 0.55 }]}
             accessibilityRole="button" accessibilityLabel="Share this Re'cap card as an image"
-            accessibilityState={{ disabled: sharing, busy: sharing }}
+            accessibilityState={{ disabled: sharing || !imagesReady, busy: sharing }}
           >
             <Ionicons name="share-outline" size={19} color="#FFFFFF" />
-            <Text style={styles.shareText}>{sharing ? "Preparing…" : "Share to Stories"}</Text>
+            <Text style={styles.shareText}>{sharing ? "Preparing…" : imagesReady ? "Share to Stories" : "Loading artwork…"}</Text>
           </Pressable>
         </View>
         <Text style={styles.hint}>Tap or swipe · hold to pause · shares as a 9:16 image</Text>

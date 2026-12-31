@@ -132,3 +132,24 @@ test("gradientForCard prefers sampled colours, else seeded token", () => {
   const plain = gradientForCard("minutes");
   assert.deepEqual(plain.gradient, RECAP_CARD_TOKENS.minutes.gradient);
 });
+
+test("artist photo, fallback cover and washes survive decoration (#133)", () => {
+  const cards = buildRecapCards({
+    ...full,
+    topArtist: { name: "Cheema Y", seconds: 90_000, artwork: "https://img/artist-photo.jpg", fallbackArtwork: "https://img/song-cover.jpg" }
+  });
+  const artist = cards.find((c) => c.id === "top-artist");
+  assert.equal(artist?.artwork, "https://img/artist-photo.jpg");
+  assert.equal(artist?.fallbackArtwork, "https://img/song-cover.jpg");
+  assert.equal(artist?.backgroundArtwork, "https://img/artist-photo.jpg");
+  const finale = cards.find((c) => c.id === "share");
+  assert.equal(finale?.artwork, "https://img/artist-photo.jpg");
+  assert.equal(finale?.fallbackArtwork, "https://img/brownie.jpg");
+  // No artist photo resolved: song cover is the artwork, no fallback loop.
+  const unresolved = buildRecapCards({
+    ...full,
+    topArtist: { name: "Cheema Y", seconds: 90_000, fallbackArtwork: "https://img/song-cover.jpg" }
+  }).find((c) => c.id === "top-artist");
+  assert.equal(unresolved?.artwork, "https://img/song-cover.jpg");
+  assert.equal(unresolved?.fallbackArtwork, undefined);
+});
