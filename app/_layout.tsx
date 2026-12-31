@@ -14,6 +14,12 @@ import { usePreferencesStore } from "../store/preferences";
 import { usePersistedStoresHydrated, whenPersistedStoresHydrated } from "../store/hydration";
 import { flushPersistedStores } from "../store/persistedStorage";
 import { darkColors, lightColors } from "../theme/colors";
+import { CrashBoundary } from "../components/CrashBoundary";
+import { installCrashCapture, promptToSharePendingCrashLog } from "../services/crashLog";
+
+// Install before first render so an early fatal is captured too; the
+// share prompt for a previous crash waits for hydration in RootLayout.
+installCrashCapture();
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 60_000, gcTime: 2 * 60_000, retry: 1, refetchOnWindowFocus: false } } });
 function ThemedNavigator() {
@@ -57,6 +63,7 @@ export default function RootLayout() {
       if (cancelled) return;
       const preferences = useNotificationPreferences.getState();
       void registerIfAlreadyAllowed({ newMusic: preferences.newMusic, artistReleases: preferences.artistReleases, appAnnouncements: preferences.appAnnouncements }).catch(() => undefined);
+      void promptToSharePendingCrashLog();
     });
     // Debounced store writes must land before the OS can kill the app.
     const subscription = AppState.addEventListener("change", (state) => {
@@ -67,6 +74,6 @@ export default function RootLayout() {
   if (!hydrated) {
     // Neutral splash matching the system scheme: no default-theme flash,
     // no empty-library flash, no interaction with unhydrated stores.
-    return <View style={{ flex: 1, backgroundColor: systemScheme === "light" ? lightColors.background : darkColors.background }} />;
+    return <CrashBoundary><View style={{ flex: 1, backgroundColor: systemScheme === "light" ? lightColors.background : darkColors.background }} /></CrashBoundary>;
   }
-  return <QueryClientProvider client={queryClient}><AudioPlayerProvider><ThemedNavigator /></AudioPlayerProvider></QueryClientProvider>; }
+  return <CrashBoundary><QueryClientProvider client={queryClient}><AudioPlayerProvider><ThemedNavigator /></AudioPlayerProvider></QueryClientProvider></CrashBoundary>; }

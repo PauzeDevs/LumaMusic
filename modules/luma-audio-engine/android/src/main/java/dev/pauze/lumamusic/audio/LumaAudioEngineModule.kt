@@ -21,6 +21,13 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import java.io.File
+import java.io.PrintWriter
+import java.io.StringWriter
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 import java.util.concurrent.atomic.AtomicBoolean
 
 @UnstableApi
@@ -216,6 +223,7 @@ class LumaAudioEngineModule : Module() {
       released.set(false)
       val context = appContext.reactContext?.applicationContext
         ?: throw IllegalStateException("React context is not available.")
+      installCrashLogHandler(context)
 
       // The service and React Native module must share one player.
       LumaMediaLibraryService.setTrackRequestListener { trackId ->
@@ -489,6 +497,63 @@ class LumaAudioEngineModule : Module() {
     }
   }
 
+  /**
+   * JVM uncaught-exception capture: append the stack to crash-log.txt in the
+   * app files directory — the same file services/crashLog.ts reads via
+   * expo-file-system (Android documentDirectory is context.filesDir) and
+   * offers to share on next launch. The previous handler is always invoked
+   * afterwards so platform crash behaviour is unchanged. Installed once per
+   * process; a JS/native crash during playback previously left no stack.
+   */
+  private fun installCrashLogHandler(context: android.content.Context) {
+    synchronized(crashHandlerLock) {
+      if (crashHandlerInstalled) return
+      crashHandlerInstalled = true
+    }
+    val filesDir = context.filesDir
+    val previous = Thread.getDefaultUncaughtExceptionHandler()
+    Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+      try {
+        writeCrashLog(filesDir, thread, error)
+      } catch (_: Throwable) {
+        // Crash capture must never mask the original crash.
+      }
+      if (previous != null) {
+        previous.uncaughtException(thread, error)
+      } else {
+        // No platform handler to delegate to: preserve the default outcome.
+        android.os.Process.killProcess(android.os.Process.myPid())
+      }
+    }
+  }
+
+  private fun writeCrashLog(filesDir: File, thread: Thread, error: Throwable) {
+    val stack = StringWriter().also { writer ->
+      PrintWriter(writer).use { error.printStackTrace(it) }
+    }.toString()
+    // SimpleDateFormat, not java.time: no API-26/desugaring assumption.
+    val timestamp = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
+      .apply { timeZone = TimeZone.getTimeZone("UTC") }
+      .format(Date())
+    val entry = "[" + timestamp + "] native: " +
+      error.javaClass.name + ": " + (error.message ?: "(no message)") +
+      " (thread " + thread.name + ")\n" + stack.trimEnd()
+    val file = File(filesDir, CRASH_LOG_FILENAME)
+    val existing = if (file.exists()) file.readText() else ""
+    var next = if (existing.isBlank()) entry else existing.trimEnd() + "\n---\n" + entry
+    // Same ~64K cap as services/crashLog.ts; drop oldest whole entries.
+    while (next.length > CRASH_LOG_MAX_CHARS) {
+      val separator = next.indexOf("\n---\n")
+      if (separator == -1) break
+      next = next.substring(separator + 5)
+    }
+    if (next.length > CRASH_LOG_MAX_CHARS) {
+      val marker = "\n\u2026[crash log truncated]"
+      next = next.substring(0, CRASH_LOG_MAX_CHARS - marker.length) + marker
+    }
+    file.writeText(next + "\n")
+  }
+
   private fun startMediaLibraryService() {
     if (foregroundPlaybackStarted) return
     val context = appContext.reactContext?.applicationContext ?: return
@@ -743,5 +808,10 @@ class LumaAudioEngineModule : Module() {
   private companion object {
     /** Paused/idle heartbeat: slow enough to not spam JS, fast enough to self-heal state. */
     const val PAUSED_HEARTBEAT_MS = 2_000L
+    // Must match services/crashLog.ts (same file, same cap).
+    const val CRASH_LOG_FILENAME = "crash-log.txt"
+    const val CRASH_LOG_MAX_CHARS = 64 * 1024
+    private val crashHandlerLock = Any()
+    @Volatile private var crashHandlerInstalled = false
   }
 }

@@ -3,12 +3,14 @@ import { goBackOr } from "../components/navigation";
 import { LosslessBadge } from "../components/LosslessBadge";
 import { BackButton } from "../components/BackButton";
 import { router } from "expo-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Animated, Easing, Image, Modal, PanResponder, Pressable, ScrollView, Share, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { LinearGradient } from "expo-linear-gradient";
-import { darkColors, type ThemePalette } from "../theme/colors";
-import type { PlayerStyle, SurfaceStyle } from "../store/preferences";
+import type { ThemePalette } from "../theme/colors";
+import { useTheme } from "../theme/useTheme";
+import type { LyricsProviderPreference, PlayerStyle, ProgressBarStyle, SurfaceStyle } from "../store/preferences";
+import type { MusicTrack } from "../types/music";
 import { usePlayerStore } from "../store/player";
 import { useLibraryStore } from "../store/library";
 import { useAudioEngine } from "../providers/AudioPlayerProvider";
@@ -16,6 +18,7 @@ import { usePreferencesStore } from "../store/preferences";
 import { useNowPlayingSeeking } from "../hooks/useNowPlayingSeeking";
 import { useNowPlayingArtworkMotion } from "../hooks/useNowPlayingArtworkMotion";
 import { GlassActionPill } from "../components/GlassPills";
+import { LyricsQuoteIcon } from "../components/LyricsQuoteIcon";
 import { YouTubeMusicVideoPlayer, type YouTubeMusicVideoPlayerHandle } from "../components/YouTubeMusicVideoPlayer";
 import { findMatchingYouTubeMusicVideo, hasMusicVideo, isValidYouTubeVideoId } from "../services/youtubeMusicVideoMatch";
 import { getLyrics, type LyricsState } from "../services/lyrics";
@@ -40,17 +43,215 @@ function formatTime(seconds: number) {
   return Math.floor(safeSeconds / 60) + ":" + String(safeSeconds % 60).padStart(2, "0");
 }
 
+type NowPlayingStyles = ReturnType<typeof createStyles>;
+
+/**
+ * Progress + times, isolated from the rest of Now Playing. Position ticks
+ * arrive ~4x/sec from the native emitter; subscribing here (and only here,
+ * plus the lyrics overlay while it is open) means a tick re-renders this
+ * small subtree instead of the whole blurred screen — artwork, gradients,
+ * controls and modals included. That whole-screen re-render at 4Hz was a
+ * steady jank/memory load during playback.
+ */
+const ProgressSection = memo(function ProgressSection({
+  styles,
+  colors,
+  progressBarStyle,
+  trackDurationMs,
+  onSeek
+}: {
+  styles: NowPlayingStyles;
+  colors: ThemePalette;
+  progressBarStyle: ProgressBarStyle;
+  trackDurationMs: number;
+  onSeek: (seconds: number) => Promise<unknown> | unknown;
+}) {
+  const playbackPosition = usePlayerStore((s) => s.playbackPosition);
+  const playbackDuration = usePlayerStore((s) => s.playbackDuration);
+  const displayDuration = playbackDuration || trackDurationMs / 1000;
+  const { progressRef, progressPanResponder, onProgressLayout, scrubPosition } =
+    useNowPlayingSeeking(displayDuration, onSeek);
+  // While scrubbing, preview the finger's position; the audio position
+  // catches up via the hook's throttled preview seeks and release seek.
+  const effectivePosition = scrubPosition ?? playbackPosition;
+  const progress = displayDuration > 0
+    ? Math.min(100, Math.max(0, (effectivePosition / displayDuration) * 100))
+    : 0;
+  const accentColor = colors.accent;
+  return (
+    <View style={styles.progressArea}>
+      {/* Enlarged hit area around the thin track; negative margins
+          keep the Apple layout footprint exactly where it was. */}
+      <View ref={progressRef} style={[
+        styles.progressHitArea,
+        progressBarStyle === "waveform" && styles.progressHitAreaWaveform
+      ]} onLayout={onProgressLayout} {...progressPanResponder.panHandlers}>
+        <View pointerEvents="none" style={[
+          styles.progressTrack,
+          progressBarStyle === "classic" && styles.progressTrackClassic,
+          progressBarStyle === "waveform" && styles.progressTrackWaveform
+        ]}>
+          {progressBarStyle === "waveform" ? (
+            <View style={styles.waveformBars}>
+              {Array.from({ length: 42 }, (_, index) => {
+                const height = 7 + Math.round(Math.abs(Math.sin(index * 1.17) * Math.cos(index * 0.39)) * 19);
+                return <View key={index} style={[styles.waveformBar, { height, backgroundColor: index / 42 <= progress / 100 ? accentColor : colors.subtle }]} />;
+              })}
+              <View style={[styles.waveformThumb, { left: `${progress}%`, backgroundColor: accentColor }]} />
+            </View>
+          ) : (
+            <View style={[styles.progressFill, { width: `${progress}%` }]} />
+          )}
+        </View>
+        {scrubPosition !== null && progressBarStyle !== "waveform" ? (
+          <View pointerEvents="none" style={[styles.progressScrubThumb, { left: `${progress}%` }]} />
+        ) : null}
+      </View>
+      <View style={styles.timeRow}>
+        <Text style={styles.time}>{formatTime(effectivePosition)}</Text>
+        <Text style={[styles.time, styles.timeRight]}>-{formatTime(Math.max(0, displayDuration - effectivePosition))}</Text>
+      </View>
+    </View>
+  );
+});
+
+/**
+ * Inline lyrics overlay, isolated for the same reason as ProgressSection:
+ * it is the only other subtree that needs the 4Hz position (active line /
+ * sung words), and it only subscribes while mounted (lyrics open).
+ */
+const LyricsOverlay = memo(function LyricsOverlay({
+  styles,
+  colors,
+  track,
+  liked,
+  artworkFailed,
+  lyricsProvider,
+  onToggleLike,
+  onMenu,
+  onArtworkError,
+  onSeek
+}: {
+  styles: NowPlayingStyles;
+  colors: ThemePalette;
+  track: MusicTrack;
+  liked: boolean;
+  artworkFailed: boolean;
+  lyricsProvider: LyricsProviderPreference;
+  onToggleLike: () => void;
+  onMenu: () => void;
+  onArtworkError: () => void;
+  onSeek: (seconds: number) => unknown;
+}) {
+  const playbackPosition = usePlayerStore((s) => s.playbackPosition);
+  const [overlayLyrics, setOverlayLyrics] = useState<LyricsState>({ status: "unconfigured" });
+  const lyricsScrollRef = useRef<ScrollView>(null);
+  const lyricLineOffsets = useRef<number[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    setOverlayLyrics({ status: "loading" });
+    getLyrics(track, lyricsProvider).then((result) => { if (!cancelled) setOverlayLyrics(result); })
+      .catch(() => { if (!cancelled) setOverlayLyrics({ status: "error" }); });
+    return () => { cancelled = true; };
+  }, [track, lyricsProvider]);
+  const activeLyricIndex = useMemo(() => {
+    if (overlayLyrics.status !== "available") return -1;
+    let active = -1;
+    overlayLyrics.lines.forEach((line, index) => { if (line.time !== null && line.time <= playbackPosition) active = index; });
+    return active;
+  }, [overlayLyrics, playbackPosition]);
+  useEffect(() => {
+    if (activeLyricIndex < 0) return;
+    const top = lyricLineOffsets.current[activeLyricIndex];
+    if (top !== undefined) lyricsScrollRef.current?.scrollTo({ y: Math.max(0, top - 140), animated: true });
+  }, [activeLyricIndex]);
+  return (
+    <View style={styles.lyricsOverlay}>
+      <View style={styles.lyricsHeader}>
+        {track.artwork && !artworkFailed ? <Image source={{ uri: track.artwork }} style={styles.lyricsThumb} onError={onArtworkError} /> : <View style={[styles.lyricsThumb, styles.artworkFallback]}><Ionicons name="musical-notes" size={22} color={colors.accent} /></View>}
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text numberOfLines={1} style={styles.lyricsHeaderTitle}>{track.title}</Text>
+          <Text numberOfLines={1} style={styles.lyricsHeaderArtist}>{track.artist}</Text>
+        </View>
+        <Pressable style={styles.like} onPress={onToggleLike} accessibilityRole="button" accessibilityLabel={liked ? "Remove from favourites" : "Add to favourites"}>
+          <Ionicons name={liked ? "star" : "star-outline"} size={23} color={liked ? colors.accent : "#FFFFFF"} />
+        </Pressable>
+        <Pressable style={styles.like} onPress={onMenu} accessibilityRole="button" accessibilityLabel="More options">
+          <Ionicons name="ellipsis-vertical" size={22} color="#FFFFFF" />
+        </Pressable>
+      </View>
+      {overlayLyrics.status === "available" ? (
+        <ScrollView ref={lyricsScrollRef} style={styles.lyricsScroll} showsVerticalScrollIndicator={false} contentContainerStyle={styles.lyricsContent}>
+          {overlayLyrics.lines.map((line, index) => {
+            const active = index === activeLyricIndex;
+            const words = active ? line.words : undefined;
+            return (
+              <Pressable key={index} onLayout={(event) => { lyricLineOffsets.current[index] = event.nativeEvent.layout.y; }}
+                onPress={() => { if (line.time !== null) void onSeek(line.time); }}
+                onLongPress={() => router.navigate("/lyrics")}
+                accessibilityRole="button" accessibilityLabel={line.text}>
+                <Text style={[styles.lyricLine, active && styles.lyricLineActive, index < activeLyricIndex && styles.lyricLinePast]}>
+                  {words?.length ? words.map((word, wordIndex) => (
+                    <Text key={wordIndex} style={word.time <= playbackPosition ? styles.lyricWordSung : styles.lyricWordUpcoming}>{word.text}{wordIndex < words.length - 1 ? " " : ""}</Text>
+                  )) : line.text}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      ) : (
+        <View style={styles.lyricsState}>
+          <Text style={styles.lyricsStateText}>{overlayLyrics.status === "loading" ? "Loading lyrics…" : "Lyrics unavailable for this track."}</Text>
+          <Pressable onPress={() => router.navigate("/lyrics")} accessibilityRole="button" accessibilityLabel="Open lyrics screen"><Text style={styles.videoSwitchText}>Open lyrics</Text></Pressable>
+        </View>
+      )}
+    </View>
+  );
+});
+
+/** BitGlass lyric preview: isolated so position ticks re-render only this row. */
+const LyricPreview = memo(function LyricPreview({ styles, colors, track, lyricsProvider, onOpen }: {
+  styles: NowPlayingStyles; colors: ThemePalette; track: MusicTrack;
+  lyricsProvider: LyricsProviderPreference; onOpen: () => void;
+}) {
+  const playbackPosition = usePlayerStore((s) => s.playbackPosition);
+  const [lyrics, setLyrics] = useState<LyricsState>({ status: "unconfigured" });
+  useEffect(() => {
+    let cancelled = false;
+    getLyrics(track, lyricsProvider).then((r) => { if (!cancelled) setLyrics(r); }).catch(() => { if (!cancelled) setLyrics({ status: "error" }); });
+    return () => { cancelled = true; };
+  }, [track, lyricsProvider]);
+  if (lyrics.status !== "available" || !lyrics.lines.length) return null;
+  let active = 0;
+  lyrics.lines.forEach((line, i) => { if (line.time !== null && line.time <= playbackPosition) active = i; });
+  const current = lyrics.lines[active]; const next = lyrics.lines[active + 1];
+  if (!current?.text) return null;
+  return (
+    <Pressable onPress={onOpen} style={styles.lyricPreview} accessibilityRole="button" accessibilityLabel="Open lyrics">
+      <Ionicons name="musical-note" size={16} color={colors.accent} />
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text numberOfLines={1} style={styles.lyricPreviewCurrent}>{current.text}</Text>
+        {next?.text ? <Text numberOfLines={1} style={styles.lyricPreviewNext}>{next.text}</Text> : null}
+      </View>
+      <Ionicons name="chevron-forward" size={16} color="rgba(255,255,255,0.55)" />
+    </Pressable>
+  );
+});
+
 export default function NowPlayingScreen() {
-  // Now Playing keeps a consistent dark, artwork-first identity in both app themes.
-  const colors = darkColors;
+  // Now Playing keeps a consistent dark, artwork-first identity in both app
+  // themes, following the active theme module's dark palette.
+  const { darkPalette: colors, surfaceStyle, themeModule } = useTheme();
   const isDark = true;
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const track = usePlayerStore((s) => s.currentTrack);
   const isPlaying = usePlayerStore((s) => s.isPlaying);
   const isBuffering = usePlayerStore((s) => s.isBuffering);
-  const playbackPosition = usePlayerStore((s) => s.playbackPosition);
-  const playbackDuration = usePlayerStore((s) => s.playbackDuration);
+  // No playbackPosition/playbackDuration subscription here: position ticks
+  // (~4/sec) are consumed only by ProgressSection (and LyricsOverlay while
+  // open), so they cannot re-render this whole screen. One-off reads below
+  // use usePlayerStore.getState() instead.
   const playbackError = usePlayerStore((s) => s.playbackError);
   const streamQuality = usePlayerStore((s) => s.streamQuality);
   const playbackRate = usePlayerStore((s) => s.playbackRate);
@@ -67,16 +268,13 @@ export default function NowPlayingScreen() {
   // the screen and melts into the background. Compact keeps a shorter hero;
   // vinyl keeps its circular record inside the same hero area.
   const heroHeight = Math.round(Math.min(windowHeight * (playerStyle === "compact" ? 0.42 : 0.58), windowWidth * 1.18));
-  const surfaceStyle = usePreferencesStore((s) => s.surfaceStyle);
   const setPlayerStyle = usePreferencesStore((s) => s.setPlayerStyle);
   const styles = createStyles(colors, isDark, surfaceStyle, artworkSize);
   const motionStyle = usePreferencesStore((s) => s.motionStyle);
   const animationIntensity = usePreferencesStore((s) => s.animationIntensity);
-  const accentColor = colors.accent;
   const likedTracks = useLibraryStore((s) => s.likedTracks);
   const toggleLike = useLibraryStore((s) => s.toggleLike);
   const { togglePlayback, playNext, playPrevious, toggleShuffle, cycleRepeat, seekTo, setPlaybackRate, setVolume, setSleepTimer } = useAudioEngine();
-  const duration = playbackDuration || (track?.durationMs ?? 0) / 1000;
   const isLocalPlayback = track?.source === "local";
   const [artworkFailed, setArtworkFailed] = useState(false);
   const [stylePickerVisible, setStylePickerVisible] = useState(false);
@@ -87,29 +285,8 @@ export default function NowPlayingScreen() {
   const [videoMatchTrackId, setVideoMatchTrackId] = useState<string | null>(null);
   const [videoMode, setVideoMode] = useState(false);
   const [showLyrics, setShowLyrics] = useState(false);
-  const [overlayLyrics, setOverlayLyrics] = useState<LyricsState>({ status: "unconfigured" });
   const lyricsProvider = usePreferencesStore((s) => s.lyricsProvider);
-  const lyricsScrollRef = useRef<ScrollView>(null);
-  const lyricLineOffsets = useRef<number[]>([]);
-  useEffect(() => {
-    if (!showLyrics || !track) return;
-    let cancelled = false;
-    setOverlayLyrics({ status: "loading" });
-    getLyrics(track, lyricsProvider).then((result) => { if (!cancelled) setOverlayLyrics(result); })
-      .catch(() => { if (!cancelled) setOverlayLyrics({ status: "error" }); });
-    return () => { cancelled = true; };
-  }, [showLyrics, track?.id, lyricsProvider]);
-  const activeLyricIndex = useMemo(() => {
-    if (overlayLyrics.status !== "available") return -1;
-    let active = -1;
-    overlayLyrics.lines.forEach((line, index) => { if (line.time !== null && line.time <= playbackPosition) active = index; });
-    return active;
-  }, [overlayLyrics, playbackPosition]);
-  useEffect(() => {
-    if (!showLyrics || activeLyricIndex < 0) return;
-    const top = lyricLineOffsets.current[activeLyricIndex];
-    if (top !== undefined) lyricsScrollRef.current?.scrollTo({ y: Math.max(0, top - 140), animated: true });
-  }, [showLyrics, activeLyricIndex]);
+  const lyricPreview = themeModule.lyricPreview && lyricsEnabled;
   const [videoBuffering, setVideoBuffering] = useState(false);
   const [videoAutoplayBlocked, setVideoAutoplayBlocked] = useState(false);
   const videoPlayerRef = useRef<YouTubeMusicVideoPlayerHandle>(null);
@@ -121,8 +298,6 @@ export default function NowPlayingScreen() {
   const videoPositionRef = useRef(0);
   const videoDurationRef = useRef(0);
   const lastDriftCorrectionRef = useRef(0);
-  const playbackPositionRef = useRef(0);
-  playbackPositionRef.current = playbackPosition;
   const isPlayingRef = useRef(false);
   isPlayingRef.current = isPlaying;
   const previousTrackArtwork = useRef<string | null>(null);
@@ -247,8 +422,6 @@ export default function NowPlayingScreen() {
   // Song audio is always the source of truth for position, duration and
   // lyrics. The music video is a muted visual synced to the audio, so a
   // video intro/offset can never pull lyrics out of sync.
-  const displayDuration = duration;
-  const displayPosition = playbackPosition;
   const displayIsPlaying = isPlaying;
   const displayIsBuffering = isBuffering || (videoMode && videoBuffering);
   const handleSeek = useCallback((seconds: number) => {
@@ -269,7 +442,8 @@ export default function NowPlayingScreen() {
   }, [videoMode, isPlaying]);
   const switchToVideo = useCallback(() => {
     if (!hasMusicVideo(videoId, videoMatchTrackId, track)) return;
-    videoStartPositionRef.current = Number.isFinite(playbackPosition) ? Math.max(0, playbackPosition) : 0;
+    const currentPosition = usePlayerStore.getState().playbackPosition;
+    videoStartPositionRef.current = Number.isFinite(currentPosition) ? Math.max(0, currentPosition) : 0;
     videoInitialAutoPlayRef.current = isPlayingRef.current;
     videoPositionRef.current = videoStartPositionRef.current;
     videoDurationRef.current = 0;
@@ -277,7 +451,7 @@ export default function NowPlayingScreen() {
     setVideoAutoplayBlocked(false);
     // Audio keeps playing untouched; only the visual changes.
     setVideoMode(true);
-  }, [videoId, track, videoMatchTrackId, playbackPosition]);
+  }, [videoId, track, videoMatchTrackId]);
   const exitVideoMode = useCallback(() => {
     videoPlayerRef.current?.pause();
     setVideoMode(false);
@@ -302,7 +476,7 @@ export default function NowPlayingScreen() {
     if (Number.isFinite(videoLength) && videoLength > 0) videoDurationRef.current = videoLength;
     // Drift correction only, throttled, and never via setState: re-rendering
     // the whole blurred screen twice a second was a jank/memory hazard.
-    const audioPosition = playbackPositionRef.current;
+    const audioPosition = usePlayerStore.getState().playbackPosition;
     const now = Date.now();
     if (
       isPlayingRef.current &&
@@ -337,7 +511,6 @@ export default function NowPlayingScreen() {
     setVideoMatchTrackId(null);
     Alert.alert("Music video unavailable", "YouTube could not play this video (error " + code + "). Audio keeps playing.");
   }, [exitVideoMode]);
-  const { progressRef, progressPanResponder, onProgressLayout, scrubPosition } = useNowPlayingSeeking(displayDuration, handleSeek);
   // Mochy-inspired player gestures: swipe the artwork to change tracks and
   // swipe down to dismiss. Keep taps and the transport controls untouched.
   const [volume, setVolumeState] = useState(1);
@@ -367,10 +540,6 @@ export default function NowPlayingScreen() {
   }
 
   const liked = likedTracks.some((item) => item.id === track.id);
-  // While scrubbing, preview the finger's position; the audio position
-  // catches up via the hook's throttled preview seeks and release seek.
-  const effectivePosition = scrubPosition ?? displayPosition;
-  const progress = displayDuration > 0 ? Math.min(100, Math.max(0, (effectivePosition / displayDuration) * 100)) : 0;
   const cycleSpeed = () => {
     const speeds = [0.75, 1, 1.25, 1.5, 2];
     const index = speeds.indexOf(playbackRate);
@@ -382,10 +551,12 @@ export default function NowPlayingScreen() {
 
   return (
     <SafeAreaView style={styles.safe} edges={["bottom"]}>
-      {/* Blurred artwork wash anchored to the physical top edge. The sharp
-          artwork card floats over it below the header. */}
-      {!videoMode && previousArtwork ? <Image source={{ uri: previousArtwork }} resizeMode="cover" blurRadius={80} style={styles.ambientArtwork} /> : null}
-      {!videoMode && track.artwork && !artworkFailed ? <Animated.Image source={{ uri: track.artwork }} resizeMode="cover" blurRadius={80} style={[styles.ambientArtwork, { opacity: artworkCrossfade }]} /> : null}
+      {/* Single blurred artwork wash anchored to the physical top edge.
+          One layer at blurRadius 20 (was two stacked layers at 80): the
+          sharp hero artwork still crossfades above it, and a full-screen
+          80-radius blur is one of the most expensive things on this screen.
+          No opacity animation here, so the wash never dips to black. */}
+      {!videoMode && track.artwork && !artworkFailed ? <Image source={{ uri: track.artwork }} resizeMode="cover" blurRadius={20} style={styles.ambientArtwork} /> : null}
       {/* One continuous gradient over the blurred artwork. The old stacked
           opacity bands showed visible horizontal seams (banding). */}
       <LinearGradient pointerEvents="none" colors={["rgba(0,0,0,0.10)", "rgba(0,0,0,0.32)", "rgba(0,0,0,0.62)", "rgba(0,0,0,0.86)"]} locations={[0, 0.42, 0.72, 1]} style={styles.ambientScrim} />
@@ -401,46 +572,18 @@ export default function NowPlayingScreen() {
       </View>
       <View style={styles.main}>
         {showLyrics ? (
-          <View style={styles.lyricsOverlay}>
-            <View style={styles.lyricsHeader}>
-              {track.artwork && !artworkFailed ? <Image source={{ uri: track.artwork }} style={styles.lyricsThumb} onError={() => setArtworkFailed(true)} /> : <View style={[styles.lyricsThumb, styles.artworkFallback]}><Ionicons name="musical-notes" size={22} color={colors.accent} /></View>}
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <Text numberOfLines={1} style={styles.lyricsHeaderTitle}>{track.title}</Text>
-                <Text numberOfLines={1} style={styles.lyricsHeaderArtist}>{track.artist}</Text>
-              </View>
-              <Pressable style={styles.like} onPress={() => toggleLike(track)} accessibilityRole="button" accessibilityLabel={liked ? "Remove from favourites" : "Add to favourites"}>
-                <Ionicons name={liked ? "star" : "star-outline"} size={23} color={liked ? colors.accent : "#FFFFFF"} />
-              </Pressable>
-              <Pressable style={styles.like} onPress={() => setMenuVisible(true)} accessibilityRole="button" accessibilityLabel="More options">
-                <Ionicons name="ellipsis-vertical" size={22} color="#FFFFFF" />
-              </Pressable>
-            </View>
-            {overlayLyrics.status === "available" ? (
-              <ScrollView ref={lyricsScrollRef} style={styles.lyricsScroll} showsVerticalScrollIndicator={false} contentContainerStyle={styles.lyricsContent}>
-                {overlayLyrics.lines.map((line, index) => {
-                  const active = index === activeLyricIndex;
-                  const words = active ? line.words : undefined;
-                  return (
-                    <Pressable key={index} onLayout={(event) => { lyricLineOffsets.current[index] = event.nativeEvent.layout.y; }}
-                      onPress={() => { if (line.time !== null) void seekTo(line.time); }}
-                      onLongPress={() => router.navigate("/lyrics")}
-                      accessibilityRole="button" accessibilityLabel={line.text}>
-                      <Text style={[styles.lyricLine, active && styles.lyricLineActive, index < activeLyricIndex && styles.lyricLinePast]}>
-                        {words?.length ? words.map((word, wordIndex) => (
-                          <Text key={wordIndex} style={word.time <= playbackPosition ? styles.lyricWordSung : styles.lyricWordUpcoming}>{word.text}{wordIndex < words.length - 1 ? " " : ""}</Text>
-                        )) : line.text}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </ScrollView>
-            ) : (
-              <View style={styles.lyricsState}>
-                <Text style={styles.lyricsStateText}>{overlayLyrics.status === "loading" ? "Loading lyrics…" : "Lyrics unavailable for this track."}</Text>
-                <Pressable onPress={() => router.navigate("/lyrics")} accessibilityRole="button" accessibilityLabel="Open lyrics screen"><Text style={styles.videoSwitchText}>Open lyrics</Text></Pressable>
-              </View>
-            )}
-          </View>
+          <LyricsOverlay
+            styles={styles}
+            colors={colors}
+            track={track}
+            liked={liked}
+            artworkFailed={artworkFailed}
+            lyricsProvider={lyricsProvider}
+            onToggleLike={() => toggleLike(track)}
+            onMenu={() => setMenuVisible(true)}
+            onArtworkError={() => setArtworkFailed(true)}
+            onSeek={seekTo}
+          />
         ) : (<>
         <View style={[styles.hero, { minHeight: Math.min(heroHeight, 320), marginHorizontal: -28, marginTop: -(insets.top + 54) }]}>
           <Animated.View {...(!videoMode ? artworkGesture.panHandlers : {})} accessibilityRole={videoMode ? undefined : "image"} accessibilityLabel={videoMode ? `${track.title} music video` : `${track.title} artwork. Swipe left or right to change tracks, swipe down to close, or hold to change player style.`} style={StyleSheet.absoluteFill}>
@@ -460,11 +603,27 @@ export default function NowPlayingScreen() {
             </Pressable>
           )}
           </Animated.View>
-          {/* Seamless melt: continuous gradient from clear artwork at the top
-              to the darkened blurred background below. No bands, no edge. */}
-          <LinearGradient pointerEvents="none" colors={["rgba(0,0,0,0)", "rgba(0,0,0,0.18)", "rgba(0,0,0,0.55)", "rgba(0,0,0,0.88)"]} locations={[0.38, 0.62, 0.85, 1]} style={StyleSheet.absoluteFill} />
+          {/* The melt into the controls is the bleed-shadow gradient after
+              the hero (below), not a gradient clipped inside the hero:
+              clipping it here ended the darkening exactly at the hero's
+              bottom edge, which showed as a hard horizontal cut across
+              the progress bar. */}
           <LinearGradient pointerEvents="none" colors={["rgba(0,0,0,0.35)", "rgba(0,0,0,0)"]} locations={[0, 0.22]} style={StyleSheet.absoluteFill} />
         </View>
+        {/* Bleed shadow: one continuous gradient starting 240pt above the
+            hero's bottom edge and extending ~300pt below it, shadowing the
+            title, progress and transport controls, then fading back out
+            over the ambient wash. Alpha is continuous across the hero edge
+            (~0.70), so the sharp-artwork/blurred-ambient transition is
+            masked and there is no hard cut at the controls. Negative
+            margins make its net layout height zero, so nothing below moves;
+            title/progress/controls carry zIndex 2 and render above it. */}
+        <LinearGradient
+          pointerEvents="none"
+          colors={["rgba(0,0,0,0)", "rgba(0,0,0,0.30)", "rgba(0,0,0,0.58)", "rgba(0,0,0,0.70)", "rgba(0,0,0,0.76)", "rgba(0,0,0,0.42)", "rgba(0,0,0,0)"]}
+          locations={[0, 0.20, 0.337, 0.444, 0.70, 0.88, 1]}
+          style={styles.bleedShadow}
+        />
         <View style={styles.trackInfo}>
           <View style={{ flex: 1 }}>
             <Text numberOfLines={1} style={styles.trackTitle}>{track.title}</Text>
@@ -478,47 +637,20 @@ export default function NowPlayingScreen() {
             <Ionicons name="ellipsis-horizontal" size={24} color="rgba(255,255,255,0.9)" />
           </Pressable>
         </View>
+        {lyricPreview && !showLyrics ? <LyricPreview styles={styles} colors={colors} track={track} lyricsProvider={lyricsProvider} onOpen={() => setShowLyrics(true)} /> : null}
         {musicVideoEnabled && videoMode ? (
           <Pressable style={styles.videoSwitchButton} onPress={switchToAudio} accessibilityRole="button" accessibilityLabel="Switch to audio"><Ionicons name="musical-notes" size={14} color={colors.accent} /><Text style={styles.videoSwitchText}>Switch to Audio</Text></Pressable>
         ) : musicVideoEnabled && hasMusicVideo(videoId, videoMatchTrackId, track) && windowWidth >= 244 ? (
           <Pressable style={styles.videoSwitchButton} onPress={switchToVideo} accessibilityRole="button" accessibilityLabel="Switch to music video"><Ionicons name="videocam-outline" size={14} color={colors.accent} /><Text style={styles.videoSwitchText}>Switch to Music Video</Text></Pressable>
         ) : null}
         </>)}
-        <View style={styles.progressArea}>
-            {/* Enlarged hit area around the thin track; negative margins
-                keep the Apple layout footprint exactly where it was. */}
-            <View ref={progressRef} style={[
-              styles.progressHitArea,
-              progressBarStyle === "waveform" && styles.progressHitAreaWaveform
-            ]} onLayout={onProgressLayout} {...progressPanResponder.panHandlers}>
-            <View pointerEvents="none" style={[
-              styles.progressTrack,
-              progressBarStyle === "classic" && styles.progressTrackClassic,
-              progressBarStyle === "waveform" && styles.progressTrackWaveform
-            ]}>
-              {progressBarStyle === "waveform" ? (
-                <View style={styles.waveformBars}>
-                  {Array.from({ length: 42 }, (_, index) => {
-                    const height = 7 + Math.round(Math.abs(Math.sin(index * 1.17) * Math.cos(index * 0.39)) * 19);
-                    return <View key={index} style={[styles.waveformBar, { height, backgroundColor: index / 42 <= progress / 100 ? accentColor : colors.subtle }]} />;
-                  })}
-                  <View style={[styles.waveformThumb, { left: `${progress}%`, backgroundColor: accentColor }]} />
-                </View>
-              ) : (
-                <>
-                  <View style={[styles.progressFill, { width: `${progress}%` }]} />
-                </>
-              )}
-            </View>
-            {scrubPosition !== null && progressBarStyle !== "waveform" ? (
-              <View pointerEvents="none" style={[styles.progressScrubThumb, { left: `${progress}%` }]} />
-            ) : null}
-            </View>
-            <View style={styles.timeRow}>
-              <Text style={styles.time}>{formatTime(effectivePosition)}</Text>
-              <Text style={[styles.time, styles.timeRight]}>-{formatTime(Math.max(0, displayDuration - effectivePosition))}</Text>
-            </View>
-        </View>
+        <ProgressSection
+          styles={styles}
+          colors={colors}
+          progressBarStyle={progressBarStyle}
+          trackDurationMs={track.durationMs}
+          onSeek={handleSeek}
+        />
         {displayIsBuffering ? <Text style={styles.status}>{videoMode ? "Buffering…" : "Buffering audio…"}</Text> : videoMode && videoAutoplayBlocked ? <Text style={styles.status}>Tap play to start the video</Text> : null}
         {playbackError ? <Text style={styles.error}>{playbackError}</Text> : null}
         <View style={styles.controls}>
@@ -536,7 +668,7 @@ export default function NowPlayingScreen() {
       </View>
       <View style={styles.bottomGlass}>
         {lyricsEnabled ? <Pressable onPress={() => setShowLyrics((value) => !value)} accessibilityRole="button" accessibilityLabel={showLyrics ? "Hide lyrics" : "Show lyrics"} accessibilityState={{ selected: showLyrics }} style={({ pressed }) => [styles.bottomPillAction, pressed && styles.bottomPillActionPressed]}>
-          <Text style={[styles.quoteIcon, showLyrics && styles.quoteIconActive]}>“”</Text>
+          <LyricsQuoteIcon active={showLyrics} />
         </Pressable> : <View style={styles.bottomPillAction} />}
         <Pressable onPress={() => router.navigate("/audio-settings")} accessibilityRole="button" accessibilityLabel="Audio settings" style={({ pressed }) => [styles.bottomPillAction, pressed && styles.bottomPillActionPressed]}>
           <Ionicons name="radio-outline" size={25} color="rgba(255,255,255,0.75)" />
@@ -631,7 +763,11 @@ function createStyles(colors: ThemePalette, isDark: boolean, surfaceStyle: Surfa
   overline: { color: colors.accent, fontSize: 8, fontWeight: "800", letterSpacing: 1.7 },
   headerTitle: { color: colors.muted, fontSize: 12, lineHeight: 16, fontWeight: "600", includeFontPadding: false, textAlign: "center" },
   main: { flex: 1, minHeight: 0, alignSelf: "stretch", justifyContent: "flex-start", paddingBottom: 6, zIndex: 1 },
-  hero: { alignSelf: "stretch", flex: 1, overflow: "hidden", backgroundColor: "#000000" },
+  // No black hero background: it was the flat black the bleed cut against.
+  // The ambient wash shows through wherever artwork does not cover.
+  hero: { alignSelf: "stretch", flex: 1, overflow: "hidden" },
+  // 240pt above the hero bottom + 300pt below it; net layout height zero.
+  bleedShadow: { height: 540, marginTop: -240, marginBottom: -300, marginHorizontal: -28, zIndex: 1 },
   vinylWrap: { alignSelf: "center" },
   grabber: { width: 38, height: 5, borderRadius: 3, backgroundColor: "rgba(255,255,255,0.45)" },
   menuRow: { minHeight: 52, flexDirection: "row", alignItems: "center", gap: 14, paddingHorizontal: 14, borderRadius: 14, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceSoft, marginTop: 7 },
@@ -654,7 +790,10 @@ function createStyles(colors: ThemePalette, isDark: boolean, surfaceStyle: Surfa
   qualityBadge: { alignSelf: "flex-start", marginTop: 7, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 7, backgroundColor: colors.surfaceSoft, borderWidth: 1, borderColor: colors.border },
   qualityText: { color: colors.muted, fontSize: 10, fontWeight: "700", letterSpacing: 0.35 },
   like: { width: 40, height: 44, alignItems: "center", justifyContent: "center" },
-  progressArea: { marginTop: 14 },
+  lyricPreview: { flexDirection: "row", alignItems: "center", gap: 10, marginTop: 14, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 18, backgroundColor: "rgba(255,255,255,0.08)", borderWidth: StyleSheet.hairlineWidth, borderColor: "rgba(255,255,255,0.18)" },
+  lyricPreviewCurrent: { color: "#FFFFFF", fontSize: 16, lineHeight: 21, fontWeight: "600", paddingRight: 4 },
+  lyricPreviewNext: { color: "rgba(255,255,255,0.55)", fontSize: 14, lineHeight: 19, paddingRight: 4 },
+  progressArea: { marginTop: 14, zIndex: 2 },
   externalPlayback: { marginTop: 24, minHeight: 92, alignItems: "center", justifyContent: "center", gap: 10 },
   externalPlaybackHeader: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7 },
   externalPlaybackText: { color: colors.muted, fontSize: 10 },
@@ -680,16 +819,16 @@ function createStyles(colors: ThemePalette, isDark: boolean, surfaceStyle: Surfa
   timeRow: { flexDirection: "row", justifyContent: "space-between", marginTop: 8 },
   time: { color: "rgba(255,255,255,0.55)", fontSize: 12, lineHeight: 16, minWidth: 44, flexShrink: 0, fontVariant: ["tabular-nums"] },
   timeRight: { textAlign: "right", alignSelf: "flex-end" },
-  status: { color: colors.muted, fontSize: 10, textAlign: "center", marginTop: 12 },
-  error: { color: colors.danger, fontSize: 10, textAlign: "center", marginTop: 12 },
-  controls: { flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 58, marginTop: 16, paddingHorizontal: 8, minHeight: 76 },
+  status: { color: colors.muted, fontSize: 10, textAlign: "center", marginTop: 12, zIndex: 2 },
+  error: { color: colors.danger, fontSize: 10, textAlign: "center", marginTop: 12, zIndex: 2 },
+  controls: { flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 58, marginTop: 16, paddingHorizontal: 8, minHeight: 76, zIndex: 2 },
   skipButton: { width: 48, height: 56, alignItems: "center", justifyContent: "center" },
   play: { width: 64, height: 64, alignItems: "center", justifyContent: "center" },
   transportOptions: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingHorizontal: 22, marginTop: 4 },
   extraControls: { flexDirection: "row", justifyContent: "center", gap: 18, marginTop: 6, flexShrink: 0 },
   extraButton: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, paddingVertical: 10 },
   extraText: { color: colors.muted, fontSize: 13, fontWeight: "500" },
-  videoSwitchButton: { alignSelf: "flex-start", marginTop: 12, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, minHeight: 32, paddingHorizontal: 13, borderRadius: 16, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceSoft },
+  videoSwitchButton: { alignSelf: "flex-start", marginTop: 12, zIndex: 2, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, minHeight: 32, paddingHorizontal: 13, borderRadius: 16, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceSoft },
   videoSwitchText: { color: colors.text, fontSize: 11, fontWeight: "700" },
   lyricsOverlay: { flex: 1, minHeight: 0 },
   lyricsHeader: { flexDirection: "row", alignItems: "center", gap: 14, marginTop: 18, marginBottom: 22 },
@@ -706,13 +845,12 @@ function createStyles(colors: ThemePalette, isDark: boolean, surfaceStyle: Surfa
   lyricsState: { flex: 1, alignItems: "flex-start", gap: 14, paddingTop: 30 },
   lyricsStateText: { color: "rgba(255,255,255,0.75)", fontSize: 20, fontWeight: "700" },
   quoteIconActive: { color: "#FFFFFF", backgroundColor: "rgba(255,255,255,0.22)", borderRadius: 8, overflow: "hidden", paddingHorizontal: 5 },
-  volumeRow: { flexDirection: "row", alignItems: "center", gap: 12, marginTop: 18, paddingHorizontal: 4 },
+  volumeRow: { flexDirection: "row", alignItems: "center", gap: 12, marginTop: 18, paddingHorizontal: 4, zIndex: 2 },
   volumeHit: { flex: 1, height: 28, justifyContent: "center" },
   volumeTrack: { height: 4, borderRadius: 2, backgroundColor: "rgba(255,255,255,0.28)", overflow: "hidden" },
   volumeFill: { height: 4, borderRadius: 2, backgroundColor: "rgba(255,255,255,0.85)" },
-  quoteIcon: { color: "rgba(255,255,255,0.75)", fontSize: 22, fontWeight: "700", lineHeight: 24 },
   repeatBadge: { position: "absolute", top: -7, right: -10, width: 17, height: 17, borderRadius: 9, backgroundColor: "rgba(255,255,255,0.28)", alignItems: "center", justifyContent: "center" },
-  bottomGlass: { width: "100%", maxWidth: 420, height: 56, marginTop: 10, flexShrink: 0, alignSelf: "center", flexDirection: "row", alignItems: "center", justifyContent: "space-around", marginBottom: 8, paddingHorizontal: 6, borderRadius: 0, overflow: "visible", borderWidth: 0, borderColor: "transparent", backgroundColor: "transparent", shadowOpacity: 0, shadowRadius: 0, shadowOffset: { width: 0, height: 0 }, elevation: 0 },
+  bottomGlass: { width: "100%", maxWidth: 420, height: 56, marginTop: 10, zIndex: 2, flexShrink: 0, alignSelf: "center", flexDirection: "row", alignItems: "center", justifyContent: "space-around", marginBottom: 8, paddingHorizontal: 6, borderRadius: 0, overflow: "visible", borderWidth: 0, borderColor: "transparent", backgroundColor: "transparent", shadowOpacity: 0, shadowRadius: 0, shadowOffset: { width: 0, height: 0 }, elevation: 0 },
   bottomPillAction: { flex: 1, height: 50, marginHorizontal: 3, borderRadius: 26, alignItems: "center", justifyContent: "center" },
   bottomPillActionPressed: { backgroundColor: "rgba(255,255,255,0.17)", transform: [{ scale: 0.94 }] },
   bottomSheen: { position: "absolute", top: 0, left: 18, right: 18, height: 1, backgroundColor: surfaceStyle === "liquid" ? (isDark ? "rgba(255,255,255,0.3)" : "rgba(255,255,255,0.95)") : "transparent" },

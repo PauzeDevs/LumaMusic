@@ -10,8 +10,12 @@ import { useSiriRefresh, SiriRefreshOverlay } from "../../components/SiriRefresh
 import { pushOnce } from "../../components/navigation";
 import { useAudioEngine } from "../../providers/AudioPlayerProvider";
 import { useLibraryStore } from "../../store/library";
+import { useListeningStatsStore } from "../../store/listeningStats";
+import { pickBecauseYouListenArtist } from "../../services/homeHero";
+import { LinearGradient } from "expo-linear-gradient";
 import { getFeaturedPlaylists, getDiscoveryTracks, searchYouTubeMusicTracks } from "../../services/youtubeMusic";
 import type { ThemePalette } from "../../theme/colors";
+import type { ThemeRadius } from "../../theme/themeModules";
 import type { MusicTrack } from "../../types/music";
 
 /**
@@ -20,10 +24,13 @@ import type { MusicTrack } from "../../types/music";
  * sources only; no decorative hero or quick-action clutter.
  */
 export default function ListenScreen() {
-  const { colors } = useTheme();
-  const styles = useMemo(() => createStyles(colors), [colors]);
+  const { colors, radius, themeModule } = useTheme();
+  const styles = useMemo(() => createStyles(colors, radius), [colors, radius]);
   const { playTrack } = useAudioEngine();
   const recentTracks = useLibraryStore((state) => state.recentTracks);
+  const statsDays = useListeningStatsStore((state) => state.days);
+  // Hero artist comes from real listening time, not shelf order.
+  const heroArtist = useMemo(() => pickBecauseYouListenArtist(statsDays, recentTracks), [statsDays, recentTracks]);
   const { data: tracks = [], isLoading, error, refetch } = useQuery({ queryKey: ["youtubeMusic", "trending", 20], queryFn: () => getDiscoveryTracks(20) });
   const { data: playlists = [], isLoading: playlistsLoading, refetch: refetchPlaylists } = useQuery({ queryKey: ["youtubeMusic", "trending-playlists", 8], queryFn: () => getFeaturedPlaylists(8) });
   const refreshHome = useCallback(async () => { await Promise.allSettled([refetch(), refetchPlaylists()]); }, [refetch, refetchPlaylists]);
@@ -35,9 +42,9 @@ export default function ListenScreen() {
     });
   };
 
-  const trackCard = (track: MusicTrack, queue: MusicTrack[]) => (
-    <Pressable key={track.id} onPress={() => play(track, queue)} accessibilityRole="button" accessibilityLabel={`Play ${track.title} by ${track.artist}`} style={({ pressed }) => [styles.card, { opacity: pressed ? 0.82 : 1 }]}>
-      {track.artwork ? <Image source={{ uri: track.artwork }} style={styles.cardArt} /> : <View style={styles.cardFallback}><Ionicons name="musical-notes" size={30} color={colors.accent} /></View>}
+  const trackCard = (track: MusicTrack, queue: MusicTrack[], size = 156) => (
+    <Pressable key={track.id} onPress={() => play(track, queue)} accessibilityRole="button" accessibilityLabel={`Play ${track.title} by ${track.artist}`} style={({ pressed }) => [styles.card, { width: size, opacity: pressed ? 0.82 : 1 }]}>
+      {track.artwork ? <Image source={{ uri: track.artwork }} style={[styles.cardArt, { width: size, height: size }]} /> : <View style={[styles.cardFallback, { width: size, height: size }]}><Ionicons name="musical-notes" size={30} color={colors.accent} /></View>}
       <Text numberOfLines={1} style={styles.cardTitle}>{track.title}</Text>
       <Text numberOfLines={1} style={styles.cardSubtitle}>{track.artist}</Text>
     </Pressable>
@@ -105,11 +112,43 @@ export default function ListenScreen() {
         </Pressable>
       } />
 
+      {heroArtist ? (
+        <View style={styles.hero}>
+          {heroArtist.artwork ? <Image source={{ uri: heroArtist.artwork }} style={StyleSheet.absoluteFill} /> : <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.surfaceElevated }]} />}
+          <LinearGradient pointerEvents="none" colors={["rgba(0,0,0,0.04)", "rgba(0,0,0,0.28)", "rgba(0,0,0,0.82)"]} locations={[0, 0.52, 1]} style={StyleSheet.absoluteFill} />
+          <View style={styles.heroCopy}>
+            <Text numberOfLines={1} style={styles.heroEyebrow}>Because you listen to <Text style={styles.heroEyebrowArtist}>{heroArtist.artist}</Text></Text>
+            <Text numberOfLines={2} style={styles.heroTitle}>{heroArtist.topTrackTitle ? `${heroArtist.artist} — ${heroArtist.topTrackTitle}` : `${heroArtist.artist} Essentials`}</Text>
+            <Pressable onPress={() => void playEditorial(`${heroArtist.artist} best songs`, `${heroArtist.artist} Essentials`)} accessibilityRole="button" accessibilityLabel={`View ${heroArtist.artist} essentials`} style={({ pressed }) => [styles.heroView, { opacity: pressed ? 0.82 : 1 }]}>
+              <Text style={styles.heroViewText}>View</Text>
+              <Ionicons name="arrow-forward" size={16} color="#1C1C1E" />
+            </Pressable>
+          </View>
+        </View>
+      ) : null}
+
+      {themeModule.homeLayout === "hopIn" && recentShelf.length ? (
+        <View style={styles.section}>
+          {shelfHeading("Hop in")}
+          <View style={styles.hopGrid}>
+            {recentShelf.slice(0, 4).map((track) => (
+              <Pressable key={track.id} onPress={() => play(track, recentShelf)} accessibilityRole="button" accessibilityLabel={`Play ${track.title} by ${track.artist}`} style={({ pressed }) => [styles.hopCard, { opacity: pressed ? 0.82 : 1 }]}>
+                {track.artwork ? <Image source={{ uri: track.artwork }} style={styles.hopArt} /> : <View style={[styles.hopArt, styles.hopArtFallback]}><Ionicons name="musical-notes" size={20} color={colors.accent} /></View>}
+                <View style={styles.hopCopy}>
+                  <Text numberOfLines={1} style={styles.hopTitle}>{track.title}</Text>
+                  <Text numberOfLines={1} style={styles.cardSubtitle}>{track.artist}</Text>
+                </View>
+              </Pressable>
+            ))}
+          </View>
+        </View>
+      ) : null}
+
       <View style={styles.section}>
         {shelfHeading(recentTracks.length ? "Recently Played" : "Trending Now", recentTracks.length ? "See all recently played in Library" : undefined, () => router.navigate("/(tabs)/library"))}
         {recentShelf.length ? (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontal}>
-            {recentShelf.map((track) => trackCard(track, recentShelf))}
+            {recentShelf.map((track) => trackCard(track, recentShelf, 140))}
           </ScrollView>
         ) : <Text style={styles.emptyText}>{isLoading ? "Finding music for you…" : "Trending tracks are unavailable right now. Pull down to try again."}</Text>}
       </View>
@@ -127,7 +166,7 @@ export default function ListenScreen() {
                       {[0, 1, 2, 3, 4, 5].map((n) => <View key={n} style={[styles.editorialDiamond, { backgroundColor: item.palette[1] }]} />)}
                     </View>
                   )}
-                  <Image source={require("../../assets/lumamusic-icon.png")} style={styles.editorialLogo} accessibilityLabel="LumaMusic" />
+                  <View style={styles.editorialLogoPill}><Image source={require("../../assets/lumamusic-wordmark.png")} style={styles.editorialLogo} accessibilityLabel="LumaMusic" /></View>
                   <Text style={styles.editorialCoverTitle} numberOfLines={2}>{item.cover}</Text>
                 </View>
                 <Text numberOfLines={1} style={styles.cardTitle}>{item.title}</Text>
@@ -187,9 +226,16 @@ export default function ListenScreen() {
   </SafeAreaView>;
 }
 
-function createStyles(colors: ThemePalette) { return StyleSheet.create({
+function createStyles(colors: ThemePalette, radius: ThemeRadius) { return StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   content: { paddingBottom: 120 },
+  hero: { marginHorizontal: 20, marginTop: 20, height: 300, borderRadius: radius.card + 4, overflow: "hidden", justifyContent: "flex-end", backgroundColor: colors.surface },
+  heroCopy: { padding: 20, gap: 6 },
+  heroEyebrow: { color: "rgba(255,255,255,0.82)", fontSize: 15, lineHeight: 20, paddingRight: 4 },
+  heroEyebrowArtist: { color: "#FFFFFF", fontWeight: "700" },
+  heroTitle: { color: "#FFFFFF", fontSize: 26, lineHeight: 31, fontWeight: "800", letterSpacing: -0.4, paddingRight: 4 },
+  heroView: { marginTop: 8, alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: "rgba(255,255,255,0.92)", borderRadius: 999, paddingHorizontal: 18, minHeight: 38 },
+  heroViewText: { color: "#1C1C1E", fontSize: 15, fontWeight: "700" },
   section: { marginTop: 28 },
   sectionHeading: { paddingHorizontal: 20, flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", marginBottom: 12 },
   sectionTitle: { color: colors.text, fontSize: 22, lineHeight: 28, fontWeight: "700", letterSpacing: -0.3, flexShrink: 1, paddingRight: 8 },
@@ -197,22 +243,29 @@ function createStyles(colors: ThemePalette) { return StyleSheet.create({
   seeAllText: { color: colors.accent, fontSize: 15, paddingRight: 2 },
   horizontal: { paddingHorizontal: 20, gap: 14 },
   card: { width: 156 },
-  cardArt: { width: 156, height: 156, borderRadius: 10, backgroundColor: colors.surfaceElevated },
-  cardFallback: { width: 156, height: 156, borderRadius: 10, backgroundColor: colors.surface, alignItems: "center", justifyContent: "center" },
+  cardArt: { width: 156, height: 156, borderRadius: Math.max(8, radius.artwork - 2), backgroundColor: colors.surfaceElevated },
+  cardFallback: { width: 156, height: 156, borderRadius: Math.max(8, radius.artwork - 2), backgroundColor: colors.surface, alignItems: "center", justifyContent: "center" },
   cardTitle: { color: colors.text, fontSize: 15, lineHeight: 20, marginTop: 8, paddingRight: 4 },
   cardSubtitle: { color: colors.muted, fontSize: 13, lineHeight: 18, paddingRight: 4 },
   emptyText: { color: colors.muted, fontSize: 15, lineHeight: 20, paddingHorizontal: 20, paddingVertical: 8 },
-  editorialCard: { width: 220 },
-  editorialCover: { width: 220, height: 220, borderRadius: 12, overflow: "hidden", justifyContent: "flex-end", padding: 16 },
+  editorialCard: { width: 168 },
+  editorialCover: { width: 168, height: 168, borderRadius: radius.artwork, overflow: "hidden", justifyContent: "flex-end", padding: 13 },
   editorialScrim: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(0,0,0,0.28)" },
-  editorialPattern: { ...StyleSheet.absoluteFill, flexDirection: "row", flexWrap: "wrap", padding: 18, gap: 18, alignContent: "center", justifyContent: "center" },
-  editorialDiamond: { width: 44, height: 44, transform: [{ rotate: "45deg" }], opacity: 0.55, borderRadius: 6 },
-  editorialLogo: { position: "absolute", top: 12, right: 12, width: 30, height: 30, borderRadius: 8 },
-  editorialCoverTitle: { color: "#FFFFFF", fontSize: 34, lineHeight: 38, fontWeight: "800", letterSpacing: -0.5, paddingRight: 6 },
+  editorialPattern: { ...StyleSheet.absoluteFill, flexDirection: "row", flexWrap: "wrap", padding: 14, gap: 13, alignContent: "center", justifyContent: "center" },
+  editorialDiamond: { width: 34, height: 34, transform: [{ rotate: "45deg" }], opacity: 0.55, borderRadius: 6 },
+  editorialLogoPill: { position: "absolute", top: 10, left: 10, borderRadius: 6, overflow: "hidden", backgroundColor: "#EFE0C8" },
+  editorialLogo: { width: 74, height: 15 },
+  editorialCoverTitle: { color: "#FFFFFF", fontSize: 27, lineHeight: 31, fontWeight: "800", letterSpacing: -0.5, paddingRight: 6 },
+  hopGrid: { paddingHorizontal: 20, flexDirection: "row", flexWrap: "wrap", gap: 12 },
+  hopCard: { flexBasis: "47%", flexGrow: 1, flexDirection: "row", alignItems: "center", gap: 10, padding: 8, borderRadius: radius.card, backgroundColor: colors.surface, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
+  hopArt: { width: 52, height: 52, borderRadius: Math.max(8, radius.artwork - 4), backgroundColor: colors.surfaceElevated },
+  hopArtFallback: { alignItems: "center", justifyContent: "center" },
+  hopCopy: { flex: 1, minWidth: 0 },
+  hopTitle: { color: colors.text, fontSize: 15, fontWeight: "600", paddingRight: 4 },
   chartRow: { marginHorizontal: 20, paddingVertical: 8, flexDirection: "row", alignItems: "center", gap: 14, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
   chartRank: { color: colors.muted, fontSize: 17, fontWeight: "600", width: 24, textAlign: "center", fontVariant: ["tabular-nums"] },
-  chartArt: { width: 48, height: 48, borderRadius: 6 },
-  chartArtFallback: { width: 48, height: 48, borderRadius: 6, backgroundColor: colors.surface, alignItems: "center", justifyContent: "center" },
+  chartArt: { width: 48, height: 48, borderRadius: Math.max(6, radius.artwork - 6) },
+  chartArtFallback: { width: 48, height: 48, borderRadius: Math.max(6, radius.artwork - 6), backgroundColor: colors.surface, alignItems: "center", justifyContent: "center" },
   chartCopy: { flex: 1, minWidth: 0 },
   chartTitle: { color: colors.text, fontSize: 16, lineHeight: 21, paddingRight: 4 }
 }); }

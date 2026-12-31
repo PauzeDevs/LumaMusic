@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import { Animated, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { LiquidGlassView } from "../modules/liquid-glass/src";
+import { BlurView } from "expo-blur";
 import { useAudioEngine } from "../providers/AudioPlayerProvider";
 import { usePlayerStore } from "../store/player";
 import { usePreferencesStore } from "../store/preferences";
@@ -33,7 +34,7 @@ function MiniProgress() {
  * full player and lyrics, which have their own transport.
  */
 export function MiniPlayer() {
-  const { colors, isDark } = useTheme();
+  const { colors, isDark, blurTint, radius, glass } = useTheme();
   const insets = useSafeAreaInsets();
   const pathname = usePathname();
   const track = usePlayerStore((s) => s.currentTrack);
@@ -68,7 +69,7 @@ export function MiniPlayer() {
   }, [visible, motionStyle, entrance]);
 
   if (!track || hidden) return null;
-  const material = isDark ? "rgba(28,28,30,0.92)" : "rgba(249,249,249,0.94)";
+  const material = isDark ? glass.materialDark : glass.materialLight;
   const bottom = TAB_PATHS.has(pathname) ? Math.max(insets.bottom, 10) + 68 : Math.max(insets.bottom, 10);
 
   return (
@@ -79,6 +80,7 @@ export function MiniPlayer() {
           bottom,
           backgroundColor: material,
           borderColor: colors.border,
+          borderRadius: radius.mini,
           opacity: entrance,
           transform: [
             { translateY: entrance.interpolate({ inputRange: [0, 1], outputRange: [12, 0] }) },
@@ -87,14 +89,15 @@ export function MiniPlayer() {
         }
       ]}
     >
-      <LiquidGlassView cornerRadius={20} style={StyleSheet.absoluteFill} />
+      <BlurView pointerEvents="none" intensity={glass.blurIntensity} tint={blurTint} style={StyleSheet.absoluteFill} />
+      {glass.liquid ? <LiquidGlassView cornerRadius={radius.mini} style={StyleSheet.absoluteFill} /> : null}
       <Pressable
         style={styles.miniMain}
         onPress={() => router.navigate("/now-playing")}
         accessibilityRole="button"
         accessibilityLabel={`Now playing: ${track.title} by ${track.artist}. Open player`}
       >
-        <Artwork uri={track.artwork} size={44} radius={8} />
+        <Artwork uri={track.artwork} size={44} radius={Math.max(6, radius.artwork - 4)} />
         <View style={styles.miniCopy}>
           <Text numberOfLines={1} style={[styles.miniTitle, { color: colors.text }]}>{track.title}</Text>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}><Text numberOfLines={1} style={[styles.miniArtist, { color: colors.muted, flexShrink: 1 }]}>{track.artist}</Text><LosslessBadge compact /></View>
@@ -114,7 +117,7 @@ export function MiniPlayer() {
 const styles = StyleSheet.create({
   mini: {
     position: "absolute", left: 16, right: 16, height: 62, paddingHorizontal: 10,
-    borderRadius: 20, borderWidth: StyleSheet.hairlineWidth, flexDirection: "row",
+    borderRadius: 22, borderWidth: StyleSheet.hairlineWidth, flexDirection: "row",
     alignItems: "center", gap: 6, overflow: "hidden", zIndex: 50, elevation: 12,
     shadowColor: "#000", shadowOpacity: 0.18, shadowRadius: 20, shadowOffset: { width: 0, height: 8 }
   },

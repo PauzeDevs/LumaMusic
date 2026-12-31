@@ -13,6 +13,8 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useCustomizationStore } from "../store/customization";
 import { usePreferencesStore, type AccentTheme, type PlayerStyle, type SurfaceStyle } from "../store/preferences";
 import { useTheme } from "../theme/useTheme";
+import { THEME_MODULES } from "../theme/themeModules";
+import { LinearGradient } from "expo-linear-gradient";
 import { validateModuleManifest, type ModuleManifest, type ModulePermission } from "../services/moduleManifest";
 import { resolveModuleRuntime } from "../services/moduleRuntime";
 
@@ -65,6 +67,8 @@ export default function ModulesScreen() {
   const activeAccent = usePreferencesStore((s) => s.accentTheme);
   const activeSurface = usePreferencesStore((s) => s.surfaceStyle);
   const activePlayerStyle = usePreferencesStore((s) => s.playerStyle);
+  const activeThemeModule = usePreferencesStore((s) => s.themeModule);
+  const setThemeModule = usePreferencesStore((s) => s.setThemeModule);
   const lyricsEnabled = usePreferencesStore((s) => s.lyricsEnabled);
   const setLyricsEnabled = usePreferencesStore((s) => s.setLyricsEnabled);
   const musicVideoEnabled = usePreferencesStore((s) => s.musicVideoEnabled);
@@ -152,6 +156,26 @@ export default function ModulesScreen() {
     </View>
     <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
       <Text style={styles.intro}>Built-in features you can actually turn on and off. Every switch below changes how LumaMusic behaves right away.</Text>
+
+      <Text style={styles.sectionTitle}>Theme Modules</Text>
+      <Text style={styles.comingSoon}>One tap restyles the whole app — surfaces, accent, corners and glass. While a theme module is active it overrides the accent and surface-finish picks. Original LumaMusic implementations inspired by each module; design credit to the authors below.</Text>
+      <View style={styles.themeGrid}>
+        {THEME_MODULES.map((module) => {
+          const active = activeThemeModule === module.id;
+          return <Pressable key={module.id} onPress={() => setThemeModule(module.id)} style={[styles.themeCard, active && styles.themeCardActive]} accessibilityRole="radio" accessibilityState={{ selected: active }} accessibilityLabel={`${module.name} by ${module.author}. ${module.detail}`}>
+            <LinearGradient colors={module.preview} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[styles.themePreview, { borderRadius: module.radius.card }]}>
+              <View style={[styles.themePreviewBar, { borderRadius: module.radius.mini, backgroundColor: module.glass.materialDark }]} />
+              <View style={[styles.themePreviewDot, { backgroundColor: module.dark.accent }]} />
+            </LinearGradient>
+            <View style={styles.themeCopy}>
+              <Text style={styles.moduleName}>{module.name}{module.id === "default" ? " (Default)" : ""}</Text>
+              <Text style={styles.moduleMeta}>by {module.author}</Text>
+              <Text style={styles.moduleFoot}>{module.detail}</Text>
+            </View>
+            <Ionicons name={active ? "radio-button-on" : "radio-button-off"} size={21} color={active ? colors.accent : colors.subtle} />
+          </Pressable>;
+        })}
+      </View>
 
       <Text style={styles.sectionTitle}>Built-in Modules</Text>
       <View style={styles.featureCard}>
@@ -366,6 +390,13 @@ function makeStyles(c: ReturnType<typeof useTheme>["colors"], isDark: boolean) {
   emptyTitle: { color: c.text, fontSize: 20, fontWeight: "600" }, emptyCopy: { color: c.muted, fontSize: 15, lineHeight: 20 },
   primaryButton: { backgroundColor: c.surfaceSoft, borderRadius: 12, paddingHorizontal: 18, minHeight: 46, justifyContent: "center", marginTop: 6 }, primaryText: { color: c.accent, fontSize: 17, fontWeight: "600" },
   lookSwatch: { width: 44, height: 44, borderRadius: 10 }, moreSettings: { minHeight: 56, flexDirection: "row", alignItems: "center", gap: 10, marginTop: 16, paddingHorizontal: 16, borderRadius: 16, backgroundColor: c.surface }, moreSettingsText: { color: c.text, fontSize: 17, flex: 1 },
+  themeGrid: { gap: 10 },
+  themeCard: { flexDirection: "row", alignItems: "center", gap: 14, padding: 14, borderRadius: 16, backgroundColor: c.surface, borderWidth: 1, borderColor: "transparent" },
+  themeCardActive: { borderColor: c.accent },
+  themePreview: { width: 64, height: 64, overflow: "hidden", justifyContent: "flex-end", padding: 8 },
+  themePreviewBar: { height: 14, borderWidth: StyleSheet.hairlineWidth, borderColor: "rgba(255,255,255,0.35)" },
+  themePreviewDot: { position: "absolute", top: 8, right: 8, width: 12, height: 12, borderRadius: 6 },
+  themeCopy: { flex: 1, minWidth: 0 },
   featureCard: { borderRadius: 16, backgroundColor: c.surface, paddingHorizontal: 16 },
   featureRow: { minHeight: 68, flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: c.border },
   featureRowLast: { borderBottomWidth: 0 },
