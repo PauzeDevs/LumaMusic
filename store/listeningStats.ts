@@ -49,6 +49,8 @@ function trackMeta(track: MusicTrack): ListeningTrackStat {
     title: boundedString(track.title, 300, "Unknown title") || "Unknown title",
     artist: boundedString(track.artist, 300, "Unknown artist") || "Unknown artist",
     artwork: /^https:\/\//i.test(track.artwork ?? "") ? boundedString(track.artwork, 2048) : "",
+    artistId: /^UC[A-Za-z0-9_-]{10,}$/.test(track.artistId ?? "") ? (track.artistId as string) : "",
+    artistArtwork: /^https:\/\//i.test(track.artistArtwork ?? "") ? boundedString(track.artistArtwork, 2048) : "",
     genre: boundedString(track.genre, 120).trim(),
     album: boundedString(extended.albumTitle || extended.album, 300),
     seconds: 0,
@@ -65,8 +67,13 @@ function applyDelta(set: SetStats, track: MusicTrack, key: string, seconds: numb
     const existing = day.tracks[track.id];
     if (!existing && Object.keys(day.tracks).length >= LIMITS.statsTracksPerDay) return state;
     const row = existing ?? trackMeta(track);
+    // Backfill artist identity onto rows recorded before it was captured,
+    // so old stats gain the artist photo on their next play.
+    const meta = existing ? trackMeta(track) : row;
     const nextRow = {
       ...row,
+      artistId: row.artistId || meta.artistId,
+      artistArtwork: row.artistArtwork || meta.artistArtwork,
       seconds: Math.min(86_400, row.seconds + seconds),
       plays: row.plays + (countPlay ? 1 : 0)
     };

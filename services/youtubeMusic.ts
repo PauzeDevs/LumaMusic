@@ -258,6 +258,16 @@ function artistFor(item: Obj): string {
   return candidate ?? "Unknown Artist";
 }
 
+/** First linked artist channel (UC…) in a track byline, when present. */
+function artistIdFor(item: Obj): string | undefined {
+  const byline = item.flexColumns?.[1]?.musicResponsiveListItemFlexColumnRenderer?.text ?? item.shortBylineText;
+  const runs: Obj[] = Array.isArray(byline?.runs) ? byline.runs : [];
+  const id = runs
+    .map((run) => run.navigationEndpoint?.browseEndpoint?.browseId)
+    .find((browseId) => typeof browseId === "string" && /^UC[A-Za-z0-9_-]{10,}$/.test(browseId));
+  return typeof id === "string" ? id : undefined;
+}
+
 function mapTrack(item: Obj): MusicTrack | null {
   if (!item || typeof item !== "object") return null;
   const titleData = item.flexColumns?.[0]?.musicResponsiveListItemFlexColumnRenderer?.text;
@@ -289,6 +299,7 @@ function mapTrack(item: Obj): MusicTrack | null {
     permalink: "https://music.youtube.com/watch?v=" + encodeURIComponent(videoId),
     title,
     artist: artistFor(item),
+    artistId: artistIdFor(item),
     artwork: imageFor(item, videoId),
     durationMs: durationSeconds * 1000,
     isStreamable: true
@@ -465,6 +476,29 @@ export async function getYouTubeMusicArtistTracks(artistId: string, limit = 30):
   if (!/^UC[A-Za-z0-9_-]{10,}$/.test(browseId) || safe === 0) return [];
   const payload = await innerTubePost(BROWSE_URL, { browseId });
   return browseTracksWithContinuation(payload, safe);
+}
+
+/**
+ * Artist-page hero image for a UC… channel id, from the browse header.
+ * Used as the Re'cap artist-photo fallback when artist search has no
+ * matching channel avatar. Returns "" when the header carries no image.
+ */
+export async function getYouTubeMusicArtistHeroImage(artistId: string): Promise<string> {
+  const browseId = typeof artistId === "string" ? artistId.trim() : "";
+  if (!/^UC[A-Za-z0-9_-]{10,}$/.test(browseId)) return "";
+  const payload = await innerTubePost(BROWSE_URL, { browseId });
+  const headers = [
+    ...collectRenderers(payload, "musicImmersiveHeaderRenderer"),
+    ...collectRenderers(payload, "musicVisualHeaderRenderer"),
+    ...collectRenderers(payload, "musicDetailHeaderRenderer")
+  ];
+  for (const header of headers) {
+    for (const candidate of [header.thumbnail, header.foregroundThumbnail, header.background, header]) {
+      const raw = thumbnailUrl(candidate);
+      if (raw) return upgradeThumbnail(raw);
+    }
+  }
+  return "";
 }
 
 export type MusicRelease = {

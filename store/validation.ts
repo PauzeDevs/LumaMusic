@@ -91,6 +91,10 @@ export function sanitizeTrack(value: unknown): MusicTrack | null {
   if (/^https:\/\//i.test(permalink)) track.permalink = permalink;
   const genre = boundedString(value.genre, 120);
   if (genre) track.genre = genre;
+  const artistId = boundedString(value.artistId, 64);
+  if (/^UC[A-Za-z0-9_-]{10,}$/.test(artistId)) track.artistId = artistId;
+  const artistArtwork = safeArtwork(value.artistArtwork);
+  if (/^https:\/\//i.test(artistArtwork)) track.artistArtwork = artistArtwork;
   const album = boundedString(value.album ?? value.albumTitle, 300);
   if (album) track.album = album;
   if (typeof value.playCount === "number" && Number.isFinite(value.playCount)) {
@@ -366,6 +370,9 @@ export type SanitizedTrackStat = {
   title: string;
   artist: string;
   artwork: string;
+  /** Artist channel id / photo captured with the stat; "" for rows recorded before they existed. */
+  artistId: string;
+  artistArtwork: string;
   genre: string;
   album: string;
   seconds: number;
@@ -403,6 +410,8 @@ export function sanitizeStatsDays(value: unknown, now = new Date()): Record<stri
         title: boundedString(rawTrack.title, 300, "Unknown title") || "Unknown title",
         artist: boundedString(rawTrack.artist, 300, "Unknown artist") || "Unknown artist",
         artwork: safeArtwork(rawTrack.artwork),
+        artistId: /^UC[A-Za-z0-9_-]{10,}$/.test(boundedString(rawTrack.artistId, 64)) ? boundedString(rawTrack.artistId, 64) : "",
+        artistArtwork: /^https:\/\//i.test(safeArtwork(rawTrack.artistArtwork)) ? safeArtwork(rawTrack.artistArtwork) : "",
         genre: boundedString(rawTrack.genre, 120),
         album: boundedString(rawTrack.album, 300),
         // A day cannot contain more than 24h of listening per track.
