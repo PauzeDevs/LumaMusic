@@ -43,6 +43,7 @@ function ThemedNavigator() {
       <Stack.Screen name="queue" options={{ presentation: "card", animation: screenAnimation("slide_from_right"), animationDuration: transitionDuration }} />
       <Stack.Screen name="artist/[id]" options={{ animation: screenAnimation("slide_from_right"), animationDuration: transitionDuration }} />
       <Stack.Screen name="release/[id]" options={{ animation: screenAnimation("slide_from_right"), animationDuration: transitionDuration }} />
+      <Stack.Screen name="chart" options={{ animation: screenAnimation("slide_from_right"), animationDuration: transitionDuration }} />
       <Stack.Screen name="playlist/[id]" options={{ animation: screenAnimation("slide_from_right"), animationDuration: transitionDuration }} />
       <Stack.Screen name="liked" options={{ presentation: "card", animation: screenAnimation("slide_from_right"), animationDuration: transitionDuration }} />
       <Stack.Screen name="import-playlist" options={{ presentation: "card", animation: screenAnimation("slide_from_right"), animationDuration: transitionDuration }} />

@@ -194,6 +194,28 @@ const LyricLine = memo(function LyricLine({ styles, text, words, playbackPositio
   );
 });
 
+/**
+ * Interpolated playback position for lyrics. Native state arrives every
+ * ~250ms, so the active line visibly lagged the vocal. Between updates we
+ * advance the last reported position by wall-clock elapsed (50ms tick)
+ * and add a small +150ms compensation for bridge/render latency, so line
+ * and word highlighting land on the beat instead of after it.
+ */
+function useLyricsPosition(): number {
+  const position = usePlayerStore((s) => s.playbackPosition);
+  const isPlaying = usePlayerStore((s) => s.isPlaying);
+  const [now, setNow] = useState(() => Date.now());
+  const anchor = useRef({ position, at: Date.now() });
+  useEffect(() => { anchor.current = { position, at: Date.now() }; }, [position]);
+  useEffect(() => {
+    if (!isPlaying) return;
+    const id = setInterval(() => setNow(Date.now()), 50);
+    return () => clearInterval(id);
+  }, [isPlaying]);
+  if (!isPlaying) return position;
+  return anchor.current.position + (now - anchor.current.at) / 1000 + 0.15;
+}
+
 const LyricsOverlay = memo(function LyricsOverlay({
   styles,
   colors,
@@ -217,7 +239,7 @@ const LyricsOverlay = memo(function LyricsOverlay({
   onArtworkError: () => void;
   onSeek: (seconds: number) => unknown;
 }) {
-  const playbackPosition = usePlayerStore((s) => s.playbackPosition);
+  const playbackPosition = useLyricsPosition();
   const motionStyle = usePreferencesStore((s) => s.motionStyle);
   const motionOff = motionStyle === "off";
   const [overlayLyrics, setOverlayLyrics] = useState<LyricsState>({ status: "unconfigured" });
@@ -325,7 +347,7 @@ const LyricPreview = memo(function LyricPreview({ styles, colors, track, lyricsP
   styles: NowPlayingStyles; colors: ThemePalette; track: MusicTrack;
   lyricsProvider: LyricsProviderPreference; onOpen: () => void;
 }) {
-  const playbackPosition = usePlayerStore((s) => s.playbackPosition);
+  const playbackPosition = useLyricsPosition();
   const [lyrics, setLyrics] = useState<LyricsState>({ status: "unconfigured" });
   useEffect(() => {
     let cancelled = false;

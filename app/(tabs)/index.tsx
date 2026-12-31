@@ -13,6 +13,7 @@ import { useAudioEngine } from "../../providers/AudioPlayerProvider";
 import { useLibraryStore } from "../../store/library";
 import { useListeningStatsStore } from "../../store/listeningStats";
 import { pickBecauseYouListenArtist } from "../../services/homeHero";
+import { dailySeededShuffle, editorialDayKey } from "../../services/editorialTracks";
 import { LinearGradient } from "expo-linear-gradient";
 import { getFeaturedPlaylists, getDiscoveryTracks, searchYouTubeMusicTracks } from "../../services/youtubeMusic";
 import type { ThemePalette } from "../../theme/colors";
@@ -63,14 +64,11 @@ export default function ListenScreen() {
     </View>
   );
 
-  const playEditorial = async (query: string, title: string) => {
-    try {
-      const results = await searchYouTubeMusicTracks(query, 25);
-      if (!results.length) { Alert.alert(title, "No tracks found right now. Pull down to try again."); return; }
-      play(results[0], results);
-    } catch {
-      Alert.alert(title, "Could not load this playlist right now. Pull down to try again.");
-    }
+  // Editorial/chart cards open a tracklist of individual songs (daily
+  // refreshed, compilations filtered) instead of auto-playing the first
+  // search result, which for chart queries was an hour-long compilation.
+  const playEditorial = (query: string, title: string) => {
+    pushOnce({ pathname: "/chart", params: { title, query } });
   };
   const topArtists = [...new Set(recentTracks.map((track) => track.artist).filter(Boolean))].slice(0, 4);
   type EditorialItem = { id: string; title: string; cover: string; query: string; palette: [string, string]; photo: boolean };
@@ -100,6 +98,8 @@ export default function ListenScreen() {
       palette: [["#0F766E", "#042F2E"], ["#B91C1C", "#450A0A"], ["#111827", "#374151"], ["#7C2D12", "#431407"]][index % 4] as [string, string]
     })) });
   }
+  // Editorial shelves reshuffle daily (stable within the day).
+  genreShelves.forEach((shelf) => { shelf.items = dailySeededShuffle(shelf.items, `${editorialDayKey()}:${shelf.title}`); });
   const recentShelf = recentTracks.length ? recentTracks.slice(0, 12) : tracks.slice(0, 10);
   const newReleases = tracks.slice(0, 12);
   const topCharts = tracks.slice(0, 10);
