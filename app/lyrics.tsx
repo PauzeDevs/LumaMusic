@@ -142,7 +142,7 @@ export default function LyricsScreen() {
     });
   };
   const openAttribution = () => {
-    if (lyrics.status === "available" && lyrics.attribution?.url) void Linking.openURL(lyrics.attribution.url);
+    if (lyrics.status === "available" && lyrics.attribution?.url) void Linking.openURL(lyrics.attribution.url).catch(() => undefined);
   };
 
   useEffect(() => {
@@ -199,7 +199,7 @@ export default function LyricsScreen() {
       if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(uri, { mimeType: "image/png", dialogTitle: "Share lyrics", UTI: "public.png" });
       else await Share.share({ url: uri, title: "Share lyrics" });
     } catch {
-      await Share.share({ message: buildLyricShareText(selectedTexts, track.title, track.artist) });
+      await Share.share({ message: buildLyricShareText(selectedTexts, track.title, track.artist) }).catch(() => undefined);
     }
   };
   const copyLyricText = async () => {

@@ -26,7 +26,7 @@ test("limits recap track list to three and handles missing metadata", () => {
     period: "Yearly", label: "2026", seconds: -5, plays: 0, songs: 0, artists: 0, albums: 0,
     topTracks: Array.from({ length: 5 }, (_, index) => ({ title: `Song ${index + 1}`, artist: "Artist" }))
   });
-  assert.match(message, /0m listened/);
+  assert.match(message, /0s listened/);
   assert.match(message, /3\. Song 3/);
   assert.doesNotMatch(message, /4\. Song 4/);
   assert.doesNotMatch(message, /Top genre/);
