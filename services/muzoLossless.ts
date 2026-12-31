@@ -82,7 +82,8 @@ export function clearMuzoCache() {
 function pickFlacUrl(payload: unknown): string | null {
   if (!payload || typeof payload !== "object") return null;
   const record = payload as Record<string, unknown>;
-  const candidates: unknown[] = [record.url, record.losslessUrl];
+  const nested = (record.data && typeof record.data === "object" ? record.data : {}) as Record<string, unknown>;
+  const candidates: unknown[] = [record.url, record.losslessUrl, record.flacUrl, record.streamUrl, nested.url, nested.losslessUrl, nested.flacUrl];
   if (Array.isArray(record.cdnInstances)) {
     for (const instance of record.cdnInstances) {
       if (typeof instance === "string") candidates.push(instance);
@@ -118,7 +119,23 @@ export type MuzoFetch = (url: string, init: { headers: Record<string, string> })
 
 const defaultFetch: MuzoFetch = (url, init) => fetch(url, { method: "GET", headers: init.headers });
 
-async function resolveUncached(videoId: string, apiKey: string, fetchFn: MuzoFetch): Promise<MuzoLosslessStream> {
+async function counterpartVideoId(videoId: string, apiKey: string, fetchFn: MuzoFetch): Promise<string | null> {
+  try {
+    const response = await fetchFn(`${API_BASE}/api/v1/metadata?id=${encodeURIComponent(videoId)}`, {
+      headers: { Accept: "application/json", "X-API-Key": apiKey }
+    });
+    if (!response.ok) return null;
+    const payload = (await response.json()) as Record<string, unknown>;
+    for (const candidate of [payload.songId, payload.musicVideoId, payload.counterpartVideoId]) {
+      if (typeof candidate === "string" && VIDEO_ID.test(candidate) && candidate !== videoId) return candidate;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+async function resolveUncached(videoId: string, apiKey: string, fetchFn: MuzoFetch, isCounterpartRetry = false): Promise<MuzoLosslessStream> {
   let response: Awaited<ReturnType<MuzoFetch>>;
   try {
     response = await fetchFn(`${API_BASE}/api/v1/stream/lossless?id=${encodeURIComponent(videoId)}`, {
@@ -137,9 +154,20 @@ async function resolveUncached(videoId: string, apiKey: string, fetchFn: MuzoFet
     throw new MuzoError("quota", "Muzo daily limit reached (resets 00:00 UTC). Playing the standard stream.");
   }
   if (response.status === 404) {
-    // Free, keyless, quota-exempt: queue the track so its FLAC exists next
-    // time. Fire-and-forget; failure changes nothing for this play.
-    void fetchFn(`${API_BASE}/api/v1/stream/add?id=${encodeURIComponent(videoId)}`, { headers: { Accept: "application/json" } }).catch(() => undefined);
+    // Catalog is keyed by one of the ATV (audio) / OMV (music video) pair;
+    // our track ID may be the other one. Ask metadata for the counterpart
+    // and retry lossless once with that ID before giving up.
+    const counterpart = isCounterpartRetry ? null : await counterpartVideoId(videoId, apiKey, fetchFn);
+    if (counterpart && counterpart !== videoId) {
+      try {
+        return await resolveUncached(counterpart, apiKey, fetchFn, true);
+      } catch (error) {
+        if (!(error instanceof MuzoError) || error.kind !== "not-found") throw error;
+      }
+    }
+    // Free, keyless, quota-exempt: queue both IDs so the FLAC exists next time.
+    const ids = counterpart && counterpart !== videoId ? `${videoId},${counterpart}` : videoId;
+    void fetchFn(`${API_BASE}/api/v1/stream/add?id=${encodeURIComponent(ids)}`, { headers: { Accept: "application/json" } }).catch(() => undefined);
     throw new MuzoError("not-found", "No lossless version of this track on Muzo yet — queued for ingest. Playing the standard stream.");
   }
   if (!response.ok) {

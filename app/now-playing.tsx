@@ -182,7 +182,7 @@ const LyricLine = memo(function LyricLine({ styles, text, words, playbackPositio
     <Pressable onLayout={(event) => onLayout(event.nativeEvent.layout.y)}
       onPress={onPress} onLongPress={onLongPress}
       accessibilityRole="button" accessibilityLabel={text}>
-      <Animated.View style={{ opacity, transform: [{ scale }, { translateX: active ? 4 : 0 }] }}>
+      <Animated.View style={{ opacity, transformOrigin: 'left center', transform: [{ scale }] }}>
         <Text style={[styles.lyricLine, active && styles.lyricLineActive]}>
           {words?.length ? words.map((word, wordIndex) => (
             <LyricWord key={wordIndex} text={word.text} sung={word.time <= playbackPosition}
@@ -193,6 +193,28 @@ const LyricLine = memo(function LyricLine({ styles, text, words, playbackPositio
     </Pressable>
   );
 });
+
+/**
+ * Interpolated playback position for lyrics. Native state arrives every
+ * ~250ms, so the active line visibly lagged the vocal. Between updates we
+ * advance the last reported position by wall-clock elapsed (50ms tick)
+ * and add a small +150ms compensation for bridge/render latency, so line
+ * and word highlighting land on the beat instead of after it.
+ */
+function useLyricsPosition(): number {
+  const position = usePlayerStore((s) => s.playbackPosition);
+  const isPlaying = usePlayerStore((s) => s.isPlaying);
+  const [now, setNow] = useState(() => Date.now());
+  const anchor = useRef({ position, at: Date.now() });
+  useEffect(() => { anchor.current = { position, at: Date.now() }; }, [position]);
+  useEffect(() => {
+    if (!isPlaying) return;
+    const id = setInterval(() => setNow(Date.now()), 50);
+    return () => clearInterval(id);
+  }, [isPlaying]);
+  if (!isPlaying) return position;
+  return anchor.current.position + (now - anchor.current.at) / 1000 + 0.15;
+}
 
 const LyricsOverlay = memo(function LyricsOverlay({
   styles,
@@ -217,7 +239,7 @@ const LyricsOverlay = memo(function LyricsOverlay({
   onArtworkError: () => void;
   onSeek: (seconds: number) => unknown;
 }) {
-  const playbackPosition = usePlayerStore((s) => s.playbackPosition);
+  const playbackPosition = useLyricsPosition();
   const motionStyle = usePreferencesStore((s) => s.motionStyle);
   const motionOff = motionStyle === "off";
   const [overlayLyrics, setOverlayLyrics] = useState<LyricsState>({ status: "unconfigured" });
@@ -325,7 +347,7 @@ const LyricPreview = memo(function LyricPreview({ styles, colors, track, lyricsP
   styles: NowPlayingStyles; colors: ThemePalette; track: MusicTrack;
   lyricsProvider: LyricsProviderPreference; onOpen: () => void;
 }) {
-  const playbackPosition = usePlayerStore((s) => s.playbackPosition);
+  const playbackPosition = useLyricsPosition();
   const [lyrics, setLyrics] = useState<LyricsState>({ status: "unconfigured" });
   useEffect(() => {
     let cancelled = false;
@@ -798,6 +820,7 @@ export default function NowPlayingScreen() {
             <View style={styles.stylePickerHandle} />
             <Text style={styles.stylePickerTitle} numberOfLines={1}>{track.title}</Text>
             <Text style={styles.stylePickerSubtitle}>{track.artist}{streamQuality && streamQuality.label !== "Unknown" ? " · " + streamQuality.label + (streamQuality.bitrateKbps ? " " + streamQuality.bitrateKbps + " kbps" : "") : ""}</Text>
+            {streamQuality?.note ? <Text style={styles.stylePickerSubtitle}>{streamQuality.note}</Text> : null}
             {([
               { icon: "shuffle", label: "Shuffle", value: isShuffled ? "On" : "Off", active: isShuffled, action: () => toggleShuffle() },
               { icon: "repeat", label: "Repeat", value: repeatMode === "off" ? "Off" : repeatMode === "one" ? "One" : "All", active: repeatMode !== "off", action: () => cycleRepeat() },
@@ -947,8 +970,8 @@ function createStyles(colors: ThemePalette, isDark: boolean, surfaceStyle: Surfa
   lyricsHeaderTitle: { color: "#FFFFFF", fontSize: 19, fontWeight: "700" },
   lyricsHeaderArtist: { color: "rgba(255,255,255,0.72)", fontSize: 16, marginTop: 2 },
   lyricsScroll: { flex: 1 },
-  lyricsContent: { paddingBottom: 180, gap: 26 },
-  lyricLine: { color: "#FFFFFF", fontSize: 31, lineHeight: 39, fontWeight: "800", letterSpacing: -0.4 },
+  lyricsContent: { paddingBottom: 180, gap: 26, paddingLeft: 6, paddingRight: 6 },
+  lyricLine: { color: "#FFFFFF", fontSize: 31, lineHeight: 42, fontWeight: "800", letterSpacing: -0.4, paddingLeft: 4 },
   lyricLineActive: { color: "#FFFFFF" },
   lyricsState: { flex: 1, alignItems: "flex-start", gap: 14, paddingTop: 30 },
   lyricsStateText: { color: "rgba(255,255,255,0.75)", fontSize: 20, fontWeight: "700" },

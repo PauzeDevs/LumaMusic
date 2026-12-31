@@ -624,6 +624,7 @@ class LumaAudioEngineModule : Module() {
     val context = appContext.reactContext?.applicationContext
       ?: throw IllegalStateException("React context is not available.")
     return ExoPlayer.Builder(context, LumaRenderersFactory(context, processor))
+      .setLoadControl(LumaSharedPlayer.fastStartLoadControl())
       .setLooper(Looper.getMainLooper())
       .build().apply {
         setAudioAttributes(

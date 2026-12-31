@@ -136,7 +136,11 @@ async function browseTracksWithContinuation(
       .filter((item): item is MusicTrack => Boolean(item));
     collected.push(...pageTracks.map((track) => ({
       ...track,
-      artist: releaseMetadata?.artist || track.artist,
+      // Keep ALL credited artists: release metadata may name only the
+      // profile artist the album was opened from.
+      artist: track.artist && track.artist !== "Unknown Artist" && (!releaseMetadata?.artist || track.artist.length >= releaseMetadata.artist.length)
+        ? track.artist
+        : releaseMetadata?.artist || track.artist,
       artwork: releaseMetadata?.artwork || track.artwork
     })));
     if (collected.length >= limit) break;

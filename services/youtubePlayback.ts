@@ -35,7 +35,7 @@ const MAX_PLAYER_BYTES = 5 * 1024 * 1024;
 // Cache resolved stream URLs in memory so replaying or seeking doesn't re-fetch before expiration
 const streamCache = new Map<string, ResolvedYouTubeAudio>();
 // Stream URLs are large signed strings. Keep only a short LRU window for the current listening session.
-const MAX_STREAM_CACHE_ENTRIES = 8;
+const MAX_STREAM_CACHE_ENTRIES = 24;
 // Coalesce playlist prefetch and foreground playback requests for the same video.
 const inFlightResolutions = new Map<string, Promise<ResolvedYouTubeAudio>>();
 const resolutionVersions = new Map<string, number>();
@@ -267,22 +267,20 @@ async function resolveYouTubeMusicAudioUncached(track: MusicTrack, videoId: stri
   const errors: string[] = [];
   const effectiveQuality = dataSaverEnabled ? "standard" : quality;
 
-  // Give NewPipe a short head start. On timeout, abort the native extraction
-  // so its active HTTP connections are disconnected before InnerTube fallback.
+  // Parallel resolve: NewPipe extraction and InnerTube profiles run at the
+  // same time instead of NewPipe getting a 3s sequential head start (that
+  // delay was pure startup latency whenever extraction was slow). NewPipe
+  // is still preferred for its signed URLs: if InnerTube lands first we
+  // give NewPipe a short 800ms grace before taking the InnerTube stream.
   const newPipeAttempt = resolveNewPipeStream(videoId, track, undefined, effectiveQuality, dataSaverEnabled)
     .catch((error) => {
       errors.push(error instanceof Error ? `NewPipe: ${error.message}` : `NewPipe: ${String(error)}`);
       return null;
     });
-  const earlyNewPipe = await Promise.race([
-    newPipeAttempt,
-    new Promise<null>((resolve) => setTimeout(() => resolve(null), 3000))
-  ]);
-  if (earlyNewPipe) return earlyNewPipe;
 
-  // InnerTube remains the fallback when native extraction is unavailable.
-  // Profiles are raced with a preference score: a fast manifest-only
-  // result must not beat a slightly slower direct-audio stream.
+  // InnerTube profiles are raced with a preference score: a fast
+  // manifest-only result must not beat a slightly slower direct stream.
+  const innerTubeAttempt = (async (): Promise<ResolvedYouTubeAudio | null> => {
   const controllers: AbortController[] = [];
   const profileAttempts = INNERTUBE_PLAYER_CLIENTS.map(async (profile) => {
     const controller = new AbortController();
@@ -359,7 +357,7 @@ async function resolveYouTubeMusicAudioUncached(track: MusicTrack, videoId: stri
       ({ stream, isManifest }) => (isManifest ? 0 : 1_000_000 + (stream.bitrate ?? 0)),
       // Accept a direct stream immediately; give a manifest-only result
       // a short grace period for a direct stream to arrive.
-      { graceMs: 1500, acceptScore: 1_000_000 }
+      { graceMs: 700, acceptScore: 1_000_000 }
     );
     resolvedStream = preferred.stream;
   } catch (error) {
@@ -374,17 +372,27 @@ async function resolveYouTubeMusicAudioUncached(track: MusicTrack, videoId: stri
       if (!controller.signal.aborted) controller.abort();
     });
   }
-  if (resolvedStream) {
-    return resolvedStream;
-  }
+  return resolvedStream;
+  })();
 
-  // InnerTube failed (bot check / unavailable): NewPipe may still be
-  // extracting — give it a bounded second window before alternates.
-  const lateNewPipe = await Promise.race([
+  const first = await Promise.race([
+    newPipeAttempt.then((stream) => ({ stream, source: "newpipe" as const })),
+    innerTubeAttempt.then((stream) => ({ stream, source: "innertube" as const }))
+  ]);
+  if (first.stream && first.source === "newpipe") return first.stream;
+  if (first.stream) {
+    const grace = await Promise.race([
+      newPipeAttempt,
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 800))
+    ]);
+    return grace ?? first.stream;
+  }
+  // First route failed: take whichever the other route produces.
+  const second = first.source === "newpipe" ? await innerTubeAttempt : await Promise.race([
     newPipeAttempt,
     new Promise<null>((resolve) => setTimeout(() => resolve(null), 7000))
   ]);
-  if (lateNewPipe) return lateNewPipe;
+  if (second) return second;
 
   // Last resort: the same song under a different videoId (Topic/audio
   // uploads are often embeddable and not bot-blocked when the official
@@ -408,12 +416,17 @@ export async function resolveYouTubeMusicAudio(track: MusicTrack, forceRefresh =
   const dataSaverEnabled = preferences.dataSaverEnabled;
   // Lossless is a Muzo FLAC attempt first; the YouTube route underneath is
   // always the Very High lossy stream, labelled as such on fallback.
-  const wantsLossless = preferences.audioQuality === "lossless" && preferences.muzoEnabled && !dataSaverEnabled;
+  // Selecting Lossless quality is the opt-in; do not also require the
+  // Modules toggle, or a key entered + quality set silently never tries Muzo.
+  const wantsLossless = preferences.audioQuality === "lossless" && !dataSaverEnabled;
   const quality = preferences.audioQuality === "lossless" ? "very_high" : preferences.audioQuality;
   const cacheKey = `${videoId}:${dataSaverEnabled ? "data-saver" : wantsLossless ? "lossless" : quality}`;
   if (wantsLossless && !forceRefresh) {
     const cachedLossless = getCachedStream(cacheKey);
-    if (cachedLossless) return cachedLossless;
+    // Only a real FLAC entry may satisfy a lossless request. A lossy
+    // fallback cached under this key (older builds) must not poison it.
+    if (cachedLossless?.isLossless) return cachedLossless;
+    if (cachedLossless) streamCache.delete(cacheKey);
   }
   let fallbackNote: string | undefined;
   if (wantsLossless) {
@@ -448,7 +461,7 @@ export async function resolveYouTubeMusicAudio(track: MusicTrack, forceRefresh =
     streamCache.delete(cacheKey);
   } else {
     const cached = getCachedStream(cacheKey);
-    if (cached) return cached;
+    if (cached && (!wantsLossless || cached.isLossless)) return cached;
     const pending = inFlightResolutions.get(cacheKey);
     if (pending) return pending;
   }
@@ -459,7 +472,10 @@ export async function resolveYouTubeMusicAudio(track: MusicTrack, forceRefresh =
     .then((resolved) => {
       const stream = fallbackNote ? { ...resolved, fallbackNote } : resolved;
       if (resolutionVersions.get(cacheKey) === version) {
-        cacheStream(cacheKey, stream);
+        // Never cache a lossy fallback under the lossless key: one Muzo
+        // miss (quota/key/catalog) would block FLAC for hours even after
+        // the cause is fixed. Cache it as the Very High stream it is.
+        cacheStream(wantsLossless ? `${videoId}:very_high` : cacheKey, stream);
         resolutionVersions.delete(cacheKey);
       }
       return stream;

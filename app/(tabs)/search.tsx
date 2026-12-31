@@ -20,6 +20,7 @@ import {
   searchYouTubeMusicPlaylists,
   searchYouTubeMusicTracks
 } from "../../services/youtubeMusic";
+import { EDITORIAL_PLAYLISTS, dailySeededShuffle, editorialDayKey } from "../../services/editorialTracks";
 
 const filters = ["All", "Songs", "Artists", "Albums", "Playlists"] as const;
 type SearchFilter = typeof filters[number];
@@ -208,6 +209,21 @@ export default function SearchScreen() {
         {!debouncedQuery ? (
           <ScrollReveal scrollY={scrollY}>
             <View style={styles.sectionHeader}>
+              <Text style={styles.sectionTitle}>Editorial Playlists</Text>
+              <Text style={styles.sectionHint}>Updated daily by LumaMusic</Text>
+            </View>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.albumRail}>
+              {dailySeededShuffle(EDITORIAL_PLAYLISTS, editorialDayKey()).map((item) => (
+                <Pressable key={item.id} onPress={() => pushOnce({ pathname: "/chart", params: { title: item.title, query: item.query } })} style={styles.albumCard} accessibilityRole="button" accessibilityLabel={`Open ${item.title}, LumaMusic`}>
+                  <View style={[styles.editorialCover, { backgroundColor: item.palette[0] }]}>
+                    <Text style={styles.editorialCoverTitle}>{item.cover}</Text>
+                  </View>
+                  <Text numberOfLines={1} style={styles.albumTitle}>{item.title}</Text>
+                  <Text numberOfLines={1} style={styles.albumSubtitle}>LumaMusic</Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+            <View style={styles.sectionHeader}>
               <Text style={styles.sectionTitle}>Browse Categories</Text>
               <Text style={styles.sectionHint}>Moods, moments and genres</Text>
             </View>
@@ -323,5 +339,7 @@ function createStyles(colors: ThemePalette) { return StyleSheet.create({
   albumArt: { width: 126, height: 126, borderRadius: 12, backgroundColor: colors.surface },
   albumArtFallback: { width: 126, height: 126, borderRadius: 12, backgroundColor: colors.surface, alignItems: "center", justifyContent: "center" },
   albumTitle: { color: colors.text, fontSize: 15, fontWeight: "400", marginTop: 8 },
-  albumSubtitle: { color: colors.muted, fontSize: 13, marginTop: 1 }
+  albumSubtitle: { color: colors.muted, fontSize: 13, marginTop: 1 },
+  editorialCover: { width: 126, height: 126, borderRadius: 12, justifyContent: "flex-end", padding: 10 },
+  editorialCoverTitle: { color: "#FFFFFF", fontSize: 22, fontWeight: "800", letterSpacing: -0.4 }
 }); }
