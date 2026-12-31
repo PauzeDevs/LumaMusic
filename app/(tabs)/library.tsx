@@ -34,7 +34,12 @@ export default function LibraryScreen() {
   const createPlaylist = useLibraryStore((s) => s.createPlaylist);
   const [createVisible, setCreateVisible] = useState(false);
   const [playlistName, setPlaylistName] = useState("");
+  const importingRef = useRef(false);
   const importLocalAudio = async () => {
+    // Double-tap guard: two concurrent imports raced the duplicate check
+    // and copied the same files twice.
+    if (importingRef.current) return;
+    importingRef.current = true;
     const copiedDestinations: string[] = [];
     try {
       const result = await DocumentPicker.getDocumentAsync({
@@ -127,6 +132,8 @@ export default function LibraryScreen() {
         FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => undefined)
       ));
       Alert.alert("Import failed", error instanceof Error ? error.message : "Could not import those audio files.");
+    } finally {
+      importingRef.current = false;
     }
   };
   const { data: playlists = [], isLoading: playlistsLoading, error: playlistsError, refetch: refetchPlaylists } = useQuery({
@@ -159,7 +166,7 @@ export default function LibraryScreen() {
       items.push({ kind: "content", id: "local-heading", content: <View style={styles.section}><SectionHeading title="Local audio" action="Add files" onPress={() => void importLocalAudio()} /></View> });
       localTracks.forEach((track, index) => items.push({ kind: "track", id: "local:" + track.id, track, index, queue: localTracks as typeof likedTracks }));
     }
-    items.push({ kind: "content", id: "playlists", content: <View style={styles.section}><SectionHeading title="Your playlists" action="Create" onPress={() => setCreateVisible(true)} /><PlaylistStack items={localPlaylists.map((playlist) => ({ id: playlist.id, title: playlist.name, subtitle: playlist.tracks.length + " tracks · On this device", artwork: playlist.tracks[0]?.artwork, onPress: () => pushOnce({ pathname: "/playlist/[id]", params: { id: playlist.id, title: playlist.name } }) }))} emptyText="Build your own collections. They stay on this device." /></View> });
+    items.push({ kind: "content", id: "playlists", content: <View style={styles.section}><SectionHeading title="Your playlists" action="Create" onPress={() => setCreateVisible(true)} /><PlaylistStack items={localPlaylists.map((playlist) => ({ id: playlist.id, title: playlist.name, subtitle: playlist.tracks.length + " tracks · On this device", artwork: playlist.coverUri || playlist.tracks[0]?.artwork, onPress: () => pushOnce({ pathname: "/playlist/[id]", params: { id: playlist.id, title: playlist.name } }) }))} emptyText="Build your own collections. They stay on this device." /></View> });
     if (favouriteArtists.length) {
       items.push({ kind: "content", id: "favourite-artists", content: <View style={styles.section}><SectionHeading title="Favourite artists" /><PlaylistStack items={favouriteArtists.map((artist) => ({ id: artist.id, title: artist.name || "Favourite artist", subtitle: "Favourite artist", artwork: artist.artwork || undefined, onPress: () => pushOnce({ pathname: "/artist/[id]", params: { id: artist.id, name: artist.name, artwork: artist.artwork } }) }))} /></View> });
     }

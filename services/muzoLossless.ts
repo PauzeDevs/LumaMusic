@@ -80,6 +80,31 @@ const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
 const KEY_SHAPE = /^muzo_(live|app)_[A-Za-z0-9_-]{16,}$/;
 const MAX_CACHE_ENTRIES = 64;
 const NOT_FOUND_TTL_MS = 60 * 60 * 1000;
+// Signed CDN URLs expire on the CDN's schedule, not ours. Caching a
+// resolution for a flat 24h could hand back a dead URL for hours (recovery
+// invalidates on source error, but the first play still fails). Honour an
+// expiry embedded in the URL when present and cap the cache at 12h.
+const MAX_STREAM_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
+
+export function muzoCacheTtlMs(url: string, nowMs: number): number {
+  try {
+    const params = new URL(url).searchParams;
+    for (const key of ["expire", "expires", "exp", "expiry", "validuntil"]) {
+      const raw = params.get(key);
+      if (!raw) continue;
+      const numeric = Number(raw);
+      if (!Number.isFinite(numeric) || numeric <= 0) continue;
+      // Seconds vs milliseconds since epoch.
+      const expiryMs = numeric > 1e12 ? numeric : numeric * 1000;
+      const ttl = expiryMs - nowMs - 60_000;
+      if (ttl > 0) return Math.min(ttl, MAX_STREAM_CACHE_TTL_MS);
+      return 0;
+    }
+  } catch {
+    // Unparseable URL: fall through to the cap.
+  }
+  return MAX_STREAM_CACHE_TTL_MS;
+}
 
 export function isPlausibleMuzoKey(key: unknown): key is string {
   return typeof key === "string" && KEY_SHAPE.test(key.trim());
@@ -396,7 +421,7 @@ export async function resolveMuzoLossless(
 
   const request = resolveUncached(videoId, key, fetchFn, false, Date.now() + Math.max(1, timeoutMs))
     .then((stream) => {
-      remember(videoId, { ok: true, stream, expiresAt: now() + 24 * 60 * 60 * 1000 });
+      remember(videoId, { ok: true, stream, expiresAt: now() + muzoCacheTtlMs(stream.url, now()) });
       return stream;
     })
     .catch((error: unknown) => {

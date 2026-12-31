@@ -134,7 +134,7 @@ test("cached sequential next is invalidated by a reorder or repeat change", () =
 
 // --- crossfade preload window ------------------------------------------------
 
-test("preload is delayed until near the end and data saver shrinks the window", () => {
+test("preload is delayed until near the end and data saver disables it", () => {
   assert.equal(preloadWindowSeconds(5, false), 45);
   assert.equal(preloadWindowSeconds(12, false), 45);
   assert.equal(preloadWindowSeconds(5, true), 15);
@@ -148,7 +148,9 @@ test("preload is delayed until near the end and data saver shrinks the window", 
   assert.equal(shouldPreloadNextTrack({ ...base, positionSeconds: 0 }), false);
   assert.equal(shouldPreloadNextTrack({ ...base, positionSeconds: 200 }), true);
   assert.equal(shouldPreloadNextTrack({ ...base, positionSeconds: 200, dataSaverEnabled: true }), false);
-  assert.equal(shouldPreloadNextTrack({ ...base, positionSeconds: 230, dataSaverEnabled: true }), true);
+  // Data Saver: preparing the incoming deck buffers the whole next song,
+  // so no preload at any position.
+  assert.equal(shouldPreloadNextTrack({ ...base, positionSeconds: 230, dataSaverEnabled: true }), false);
 });
 
 test("preload/crossfade are blocked by sleep end-of-track, repeat-one and withdrawn intent", () => {

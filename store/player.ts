@@ -68,6 +68,9 @@ type PlayerState = {
   /** User volume 0–1, shared by every playback route and the slider. */
   volume: number;
   sleepTimerMinutes: number | null;
+  /** Epoch ms when a timed sleep timer fires (null for off/end-of-track),
+   *  so UI shows time remaining instead of the originally selected value. */
+  sleepTimerEndsAt: number | null;
   queue: MusicTrack[];
   isShuffled: boolean;
   repeatMode: RepeatMode;
@@ -107,6 +110,7 @@ export const usePlayerStore = create<PlayerState>((set) => ({
   playbackRate: 1,
   volume: 1,
   sleepTimerMinutes: null,
+  sleepTimerEndsAt: null,
   queue: [],
   isShuffled: false,
   repeatMode: "off",
@@ -213,7 +217,12 @@ export const usePlayerStore = create<PlayerState>((set) => ({
   },
   setSleepTimerMinutes: (sleepTimerMinutes) => {
     const clean = sanitizeSleepTimerMinutes(sleepTimerMinutes);
-    if (clean !== undefined) set({ sleepTimerMinutes: clean });
+    if (clean !== undefined) {
+      set({
+        sleepTimerMinutes: clean,
+        sleepTimerEndsAt: clean !== null && clean > 0 ? Date.now() + clean * 60_000 : null
+      });
+    }
   },
   removeFromQueue: (trackId) => set((state) => {
     const removedBeforeCurrent = state.queue.slice(0, state.currentQueueIndex)
@@ -259,3 +268,11 @@ export const usePlayerStore = create<PlayerState>((set) => ({
     repeatMode: repeatMode === "all" || repeatMode === "one" ? repeatMode : "off"
   })
 }));
+
+/** Whole minutes remaining on a timed sleep timer (ceil, min 1 while live). */
+export function sleepTimerRemainingMinutes(endsAt: number | null, now: number = Date.now()): number | null {
+  if (endsAt === null || !Number.isFinite(endsAt)) return null;
+  const remainingMs = endsAt - now;
+  if (remainingMs <= 0) return 0;
+  return Math.max(1, Math.ceil(remainingMs / 60_000));
+}
