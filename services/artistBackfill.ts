@@ -106,3 +106,20 @@ export function backfillTrackArtists<T extends ArtistBearingTrack>(
   const index = buildArtistIndex(known);
   return tracks.map((track) => backfillTrackArtist(track, index));
 }
+
+/** True for placeholder credits ("Unknown Artist", "Various Artists", ...). */
+export function isPlaceholderArtistName(name: unknown): boolean {
+  return !isCreditableArtistName(name);
+}
+
+/**
+ * Backfill first, then drop: placeholder-artist tracks never surface in
+ * search/home/queue/import/history. Callers exempt the user's own local
+ * files before/after where those must stay.
+ */
+export function dropPlaceholderArtistTracks<T extends ArtistBearingTrack>(
+  tracks: readonly T[],
+  known: readonly ArtistBearingTrack[] = tracks
+): T[] {
+  return backfillTrackArtists(tracks, known).filter((track) => isCreditableArtistName(track.artist));
+}

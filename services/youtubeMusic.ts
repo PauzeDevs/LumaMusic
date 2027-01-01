@@ -3,6 +3,7 @@ import type { MusicArtist, MusicPlaylist, MusicTrack } from "../types/music";
 import { readBoundedText } from "./boundedResponse";
 import { bestArtworkUrl, isAllowedArtworkUrl } from "./artworkUrl";
 import { rankTracksForQuery } from "./searchRanking";
+import { dropPlaceholderArtistTracks, isPlaceholderArtistName } from "./artistBackfill";
 import { SEARCH_PROFILES, TtlCache, extractVisitorData, shouldRetryInnerTube, type InnerTubeProfile } from "./searchFallback";
 import { appendPageWithBoundaryDedupe, collectSearchPages } from "./searchPagination";
 import {
@@ -224,7 +225,7 @@ async function browseTracksWithContinuation(
       break;
     }
   }
-  return collected.slice(0, limit);
+  return dropPlaceholderArtistTracks(collected).slice(0, limit);
 }
 
 function uniqueById<T extends { id: string }>(items: T[]): T[] {
@@ -454,7 +455,7 @@ function mapPlaylist(item: Obj): MusicPlaylist | null {
 function mapArtist(item: Obj): MusicArtist | null {
   const browseId = browseIdFor(item);
   const name = titleFor(item).trim();
-  if (!/^UC[A-Za-z0-9_-]{10,}$/.test(browseId) || !name) return null;
+  if (!/^UC[A-Za-z0-9_-]{10,}$/.test(browseId) || !name || isPlaceholderArtistName(name)) return null;
 
   return {
     id: "youtube-artist:" + browseId,
@@ -517,9 +518,9 @@ export type YouTubeMusicSearchAll = {
 /** Parse every category out of ONE unfiltered search payload (pure). */
 export function parseSearchAll(payload: Obj, query: string): YouTubeMusicSearchAll {
   const items = searchItems(payload);
-  const songs = rankTracksForQuery(dedupeSameSongs(uniqueById(
+  const songs = rankTracksForQuery(dedupeSameSongs(dropPlaceholderArtistTracks(uniqueById(
     collectRenderers(payload, "musicResponsiveListItemRenderer").map(mapTrack).filter((i): i is MusicTrack => Boolean(i))
-  )), query).slice(0, 20);
+  ))), query).slice(0, 20);
   return {
     songs,
     artists: uniqueById(items.map(mapArtist).filter((i): i is MusicArtist => Boolean(i))).slice(0, 20),
@@ -569,7 +570,7 @@ export async function searchYouTubeMusicTracks(query: string, limit = 25, signal
     // Both Music profiles failed: main-YouTube search still returns songs.
     tracks = await fallbackWebTrackSearch(normalized, safe).catch(() => { throw error; });
   }
-  const ranked = rankTracksForQuery(dedupeSameSongs(uniqueById(tracks)), normalized).slice(0, safe);
+  const ranked = rankTracksForQuery(dedupeSameSongs(dropPlaceholderArtistTracks(uniqueById(tracks))), normalized).slice(0, safe);
   if (ranked.length) searchCache.set(cacheKey, ranked);
   return ranked;
 }
@@ -627,7 +628,7 @@ export async function getYouTubeMusicUpNextTracks(videoId: string, limit = 20): 
   });
   const panelItems = collectRenderers(payload, "playlistPanelVideoRenderer");
   const tracks = panelItems.map(mapTrack).filter((item): item is MusicTrack => Boolean(item));
-  return dedupeSameSongs(uniqueById(tracks)).slice(0, safe);
+  return dedupeSameSongs(dropPlaceholderArtistTracks(uniqueById(tracks))).slice(0, safe);
 }
 
 /**

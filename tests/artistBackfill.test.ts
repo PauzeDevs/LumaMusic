@@ -63,3 +63,36 @@ test("stats migration heals placeholder rows across days", () => {
   });
   assert.equal(days[key(0)].tracks.a.artist, "Cheema Y, Gur Sidhu");
 });
+
+import { dropPlaceholderArtistTracks } from "../services/artistBackfill";
+
+test("drop: backfill first, remaining Unknown Artist removed everywhere", () => {
+  const orphan = { ...luxuryUnknown, id: "yt-orphan", title: "No Donor", artwork: "https://img/none.jpg", durationMs: 90_000 };
+  const result = dropPlaceholderArtistTracks([luxuryUnknown, luxuryCredited, orphan]);
+  assert.deepEqual(result.map((t) => t.id), [luxuryUnknown.id, luxuryCredited.id]);
+  assert.equal(result[0].artist, "Cheema Y, Gur Sidhu");
+});
+
+test("sanitizeLibrary drops unrepairable Unknown from history/playlists, keeps local", () => {
+  const base = { artwork: "https://img/none.jpg", durationMs: 90_000, source: "youtube_music" };
+  const library = sanitizeLibrary({
+    recentTracks: [{ id: "o1", title: "No Donor", artist: "Unknown Artist", ...base }],
+    likedTracks: [],
+    localTracks: [{ id: "l1", title: "Mine", artist: "Unknown Artist", artwork: "", durationMs: 1, source: "local", localUri: "music/a.mp3" }],
+    playlists: [{ id: "p1", name: "P", createdAt: 0, tracks: [{ id: "o2", title: "No Donor", artist: "Unknown Artist", ...base }] }],
+    favouriteArtists: [{ id: "a1", name: "Unknown Artist", artwork: "" }]
+  });
+  assert.equal(library.recentTracks.length, 0);
+  assert.equal(library.playlists[0].tracks.length, 0);
+  assert.equal(library.localTracks.length, 1);
+  assert.equal(library.favouriteArtists.length, 0);
+});
+
+test("sanitizeStatsDays drops unrepairable Unknown rows", () => {
+  const now = new Date();
+  const key = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const days = sanitizeStatsDays({
+    [key]: { tracks: { u: { id: "u", title: "Luxury", artist: "Unknown Artist", artwork: "", seconds: 60, plays: 1 } } }
+  });
+  assert.equal(days[key], undefined);
+});
