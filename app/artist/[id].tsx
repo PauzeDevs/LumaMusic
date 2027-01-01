@@ -83,7 +83,8 @@ export default function ArtistScreen() {
     queryKey: ["youtubeMusic", "artist", artistId],
     queryFn: () => getYouTubeMusicArtistTracks(artistId ?? "", 120),
     enabled: Boolean(artistId?.startsWith("UC")),
-    staleTime: 60_000
+    staleTime: 5 * 60_000,
+    gcTime: 15 * 60_000
   });
   // Stamp the artist's channel id/photo onto their tracks so listening
   // stats capture the artist image (Re'cap top-artist card), not just the
@@ -97,7 +98,8 @@ export default function ArtistScreen() {
     queryKey: ["youtubeMusic", "artistReleases", artistId],
     queryFn: () => getYouTubeMusicArtistReleases(artistId ?? "", 120),
     enabled: Boolean(artistId?.startsWith("UC")),
-    staleTime: 5 * 60_000
+    staleTime: 10 * 60_000,
+    gcTime: 30 * 60_000
   });
   const releases = releasesQuery.data ?? [];
   const albums = releases.filter((release) => release.kind === "album");
@@ -121,7 +123,7 @@ export default function ArtistScreen() {
       title: release.title,
       artwork: release.artwork,
       kind: release.kind,
-      artist: artistName || ""
+      artist: release.artist || artistName || ""
     }
   });
 

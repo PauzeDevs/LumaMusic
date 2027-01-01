@@ -285,7 +285,7 @@ export default function SearchScreen() {
           return (
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.albumRail} style={styles.resultGroup}>
               {albums.map((album) => (
-                <Pressable key={album.id} onPress={() => pushOnce({ pathname: "/release/[id]", params: { id: album.browseId, title: album.title, artwork: album.artwork ?? "", kind: album.kind, subtitle: album.subtitle } })} style={styles.albumCard} accessibilityRole="button" accessibilityLabel={`Open ${album.title}`}>
+                <Pressable key={album.id} onPress={() => pushOnce({ pathname: "/release/[id]", params: { id: album.browseId, title: album.title, artwork: album.artwork ?? "", kind: album.kind, subtitle: album.subtitle, artist: album.artist ?? "" } })} style={styles.albumCard} accessibilityRole="button" accessibilityLabel={`Open ${album.title}`}>
                   {album.artwork ? <Image source={{ uri: album.artwork }} style={styles.albumArt} /> : <View style={styles.albumArtFallback}><Ionicons name="disc-outline" size={28} color={colors.muted} /></View>}
                   <Text numberOfLines={2} style={styles.albumTitle}>{album.title}</Text>
                   <Text numberOfLines={1} style={styles.albumSubtitle}>{album.subtitle}</Text>
