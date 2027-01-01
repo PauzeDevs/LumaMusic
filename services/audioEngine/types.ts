@@ -55,6 +55,9 @@ export type AudioEngineState = {
   estimatedBpm?: number | null;
   /** Incoming deck tempo; available after its decoder has processed enough audio. */
   incomingEstimatedBpm?: number | null;
+  incomingTrackId?: string | null;
+  incomingPositionSeconds?: number;
+  incomingDurationSeconds?: number;
 };
 
 export type AudioLabConfiguration = {

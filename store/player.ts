@@ -48,6 +48,9 @@ export type StreamQuality = { label: "Lossless" | "Standard" | "HD" | "Unknown";
 
 type PlayerState = {
   currentTrack: MusicTrack | null;
+  /** Incoming Automix track shown in UI from fade start; playback currentTrack promotes at fade end. */
+  displayTrack: MusicTrack | null;
+  setDisplayTrack: (track: MusicTrack | null) => void;
   currentQueueIndex: number;
   isPlaying: boolean;
   /**
@@ -98,6 +101,8 @@ type PlayerState = {
 
 export const usePlayerStore = create<PlayerState>((set) => ({
   currentTrack: null,
+  displayTrack: null,
+  setDisplayTrack: (track) => set({ displayTrack: track ? sanitizeTrack(track) : null }),
   currentQueueIndex: 0,
   isPlaying: false,
   playbackIntent: false,
@@ -137,6 +142,7 @@ export const usePlayerStore = create<PlayerState>((set) => ({
     const { queue: nextQueue, index: resolvedIndex } = windowQueue(fullQueue, selectedIndex);
     return set({
       currentTrack: track,
+      displayTrack: null,
       currentQueueIndex: resolvedIndex,
       queue: nextQueue,
       isPlaying: false,
@@ -175,6 +181,7 @@ export const usePlayerStore = create<PlayerState>((set) => ({
     if (index < 0) index = queue.length - 1;
     return {
       currentTrack: track,
+      displayTrack: null,
       currentQueueIndex: index,
       queue,
       playbackPosition: safeSeconds(positionSeconds ?? 0),

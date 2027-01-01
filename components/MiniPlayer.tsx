@@ -86,7 +86,7 @@ export function MiniPlayer() {
   const { colors, isDark, blurTint, radius, glass } = useTheme();
   const insets = useSafeAreaInsets();
   const pathname = usePathname();
-  const track = usePlayerStore((s) => s.currentTrack);
+  const track = usePlayerStore((s) => s.displayTrack ?? s.currentTrack);
   const isPlaying = usePlayerStore((s) => s.isPlaying);
   const playbackIntent = usePlayerStore((s) => s.playbackIntent);
   const isBuffering = usePlayerStore((s) => s.isBuffering);

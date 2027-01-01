@@ -878,7 +878,12 @@ class LumaAudioEngineModule : Module() {
       "positionSeconds" to 0.0, "durationSeconds" to 0.0, "bufferedSeconds" to 0.0,
       "playbackRate" to 1.0, "error" to lastError, "isEnded" to false, "decodedAudioFormat" to pcmProcessor?.getDecodedAudioFormat(),
       "estimatedBpm" to pcmProcessor?.getEstimatedBpm(),
-      "incomingEstimatedBpm" to incomingPcmProcessor?.getEstimatedBpm()
+      "incomingEstimatedBpm" to incomingPcmProcessor?.getEstimatedBpm(),
+      // Incoming deck during Automix so UI switches title/artwork/lyrics
+      // at fade start, not after the whole blend.
+      "incomingTrackId" to if (crossfadeActive) incomingTrackId else null,
+      "incomingPositionSeconds" to if (crossfadeActive) (incomingPlayer?.currentPosition?.coerceAtLeast(0L) ?: 0L) / 1000.0 else 0.0,
+      "incomingDurationSeconds" to if (crossfadeActive) incomingDurationSeconds else 0.0
     )
     val duration = current.duration.takeIf { it != C.TIME_UNSET && it > 0L }
       ?: (catalogDurationSeconds * 1000.0).toLong()
