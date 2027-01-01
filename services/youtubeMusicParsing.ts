@@ -338,3 +338,117 @@ export function mergeArtistCredits(trackArtist: unknown, albumArtists: readonly 
   }
   return names.join(", ");
 }
+
+/** Byline type labels that are not songs (podcast episodes etc.). */
+const NON_SONG_BYLINE_TYPES = new Set([
+  "episode", "episodes", "podcast", "podcasts", "show", "shows"
+]);
+
+/**
+ * True when a search/list row is a podcast episode or similar non-song.
+ * Episode rows carry a byline like "Episode • <show> • <date>" and used
+ * to be mapped as tracks, showing up in song lists (and playing as
+ * "Unknown Artist" songs). Checked from byline segments and badges.
+ */
+export function isNonSongRow(item: Obj): boolean {
+  if (!item || typeof item !== "object") return false;
+  const bylines = [
+    item.flexColumns?.[1]?.musicResponsiveListItemFlexColumnRenderer?.text,
+    item.shortBylineText, item.longBylineText, item.subtitle, item.subtitleText
+  ];
+  for (const byline of bylines) {
+    const segments = readText(byline).split("•").map((part) => part.trim().toLowerCase()).filter(Boolean);
+    if (segments.length > 0 && NON_SONG_BYLINE_TYPES.has(segments[0])) return true;
+  }
+  const badges = Array.isArray(item.badges) ? item.badges : [];
+  for (const badge of badges) {
+    const label = readText(
+      badge?.musicInlineBadgeRenderer?.accessibilityData?.accessibilityData?.label ??
+      badge?.musicInlineBadgeRenderer?.icon?.iconType
+    ).trim().toLowerCase();
+    if (NON_SONG_BYLINE_TYPES.has(label)) return true;
+  }
+  // Podcast browse endpoints (MPSP… show / episode pages) are not songs.
+  const browseId = item.navigationEndpoint?.browseEndpoint?.browseId;
+  if (typeof browseId === "string" && /^MPSP/.test(browseId)) return true;
+  return false;
+}
+
+/** Normalised song title for duplicate detection: feat./version noise removed. */
+export function normalizeSongTitle(title: unknown): string {
+  if (typeof title !== "string") return "";
+  return title
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\((?:feat\.?|ft\.?|featuring)[^)]*\)/g, " ")
+    .replace(/\[(?:feat\.?|ft\.?|featuring)[^\]]*\]/g, " ")
+    .replace(/\s+(?:feat\.?|ft\.?|featuring)\s+.*$/g, " ")
+    .replace(/\((?:official\s+)?(?:audio|video|music video|lyric video|visualizer|remaster(?:ed)?(?:\s+\d{4})?)\)/g, " ")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()
+    .replace(/\s+/g, " ");
+}
+
+function artistNameSet(artist: unknown): Set<string> {
+  const names = new Set<string>();
+  if (typeof artist !== "string") return names;
+  for (const part of artist.replace(/\s+(?:feat\.?|ft\.?|featuring)\s+/gi, ",").split(/\s*(?:,|&)\s*/)) {
+    const clean = part.trim().toLowerCase();
+    if (clean && !NON_ARTIST_CREDITS.has(clean)) names.add(clean);
+  }
+  return names;
+}
+
+type DedupeTrackLike = {
+  title: string;
+  artist: string;
+  artistId?: string;
+  artwork?: string;
+  durationMs?: number;
+};
+
+/**
+ * Collapse duplicate rows of the same song in search/artist lists.
+ * YouTube Music returns the song, its music video and sometimes a
+ * byline-less copy as separate rows (different videoIds, so id dedupe
+ * missed them): "G-Star" twice, "Luxury" + "Luxury / Unknown Artist".
+ * Rows merge only when titles match after normalisation AND (artists
+ * overlap, one side is unknown, or durations agree within 3s), so
+ * same-title songs by different artists stay separate. The kept row
+ * inherits the richest metadata (full artist credit, duration, artwork).
+ * Playlists/albums must NOT use this: intentional repeats stay.
+ */
+export function dedupeSameSongs<T extends DedupeTrackLike>(tracks: readonly T[]): T[] {
+  const kept: T[] = [];
+  for (const track of tracks) {
+    const titleKey = normalizeSongTitle(track.title);
+    if (!titleKey) { kept.push(track); continue; }
+    const artists = artistNameSet(track.artist);
+    const existingIndex = kept.findIndex((candidate) => {
+      if (normalizeSongTitle(candidate.title) !== titleKey) return false;
+      const candidateArtists = artistNameSet(candidate.artist);
+      if (artists.size === 0 || candidateArtists.size === 0) return true;
+      for (const name of artists) if (candidateArtists.has(name)) return true;
+      const a = candidate.durationMs ?? 0;
+      const b = track.durationMs ?? 0;
+      return a > 0 && b > 0 && Math.abs(a - b) <= 3000;
+    });
+    if (existingIndex === -1) { kept.push(track); continue; }
+    const existing = kept[existingIndex];
+    // mergeArtistCredits puts its second argument first: existing credit
+    // first, then any names only the duplicate row carried.
+    const mergedArtist = mergeArtistCredits(
+      track.artist,
+      existing.artist.split(/\s*(?:,|&)\s*/).map((part) => part.trim()).filter(Boolean)
+    );
+    kept[existingIndex] = {
+      ...existing,
+      artist: mergedArtist || existing.artist,
+      artistId: existing.artistId ?? track.artistId,
+      artwork: existing.artwork || track.artwork,
+      durationMs: (existing.durationMs ?? 0) > 0 ? existing.durationMs : track.durationMs
+    };
+  }
+  return kept;
+}

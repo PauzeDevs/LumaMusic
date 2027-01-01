@@ -913,7 +913,13 @@ class LumaAudioEngineModule : Module() {
       "isEnded" to (current.playbackState == Player.STATE_ENDED && !crossfadeActive),
       "decodedAudioFormat" to pcmProcessor?.getDecodedAudioFormat(),
       "estimatedBpm" to pcmProcessor?.getEstimatedBpm(),
-      "incomingEstimatedBpm" to incomingPcmProcessor?.getEstimatedBpm()
+      "incomingEstimatedBpm" to incomingPcmProcessor?.getEstimatedBpm(),
+      // Same incoming-deck fields as the null branch: without them JS
+      // never saw the fade in state, so progress/lyrics stayed on the
+      // outgoing song for the whole Automix blend.
+      "incomingTrackId" to if (crossfadeActive) incomingTrackId else null,
+      "incomingPositionSeconds" to if (crossfadeActive) (incomingPlayer?.currentPosition?.coerceAtLeast(0L) ?: 0L) / 1000.0 else 0.0,
+      "incomingDurationSeconds" to if (crossfadeActive) incomingDurationSeconds else 0.0
     )
   }
 
