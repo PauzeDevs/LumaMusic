@@ -115,7 +115,8 @@ export default function LyricsScreen() {
       if (motionStyle === "off") {
         activeLineProgress.setValue(1);
       } else {
-        activeLineProgress.setValue(0);
+        // Never fade from 0: the active line vanished on every change.
+        activeLineProgress.setValue(0.55);
         Animated.timing(activeLineProgress, {
           toValue: 1,
           duration: motionStyle === "subtle" ? 160 : 260,
@@ -265,7 +266,7 @@ export default function LyricsScreen() {
         {lyrics.status === "restricted" ? <View style={styles.centerState}><View style={styles.stateIcon}><Ionicons name="lock-closed-outline" size={24} color={colors.muted} /></View><Text style={styles.stateTitle}>Not available here</Text><Text style={styles.stateBody}>Lyrics for this recording cannot be displayed in your region.</Text></View> : null}
         {lyrics.status === "error" ? <View style={styles.centerState}><View style={styles.stateIcon}><Ionicons name="cloud-offline-outline" size={25} color={colors.muted} /></View><Text style={styles.stateTitle}>Couldn't load lyrics</Text><Text style={styles.stateBody}>Check your connection and try again.</Text><Pressable onPress={retry} style={styles.retryButton}><Text style={styles.retryText}>Try again</Text></Pressable></View> : null}
         {lyrics.status === "available" ? <>
-          <ScrollView ref={scrollRef} onLayout={(event) => { scrollViewportHeight.current = event.nativeEvent.layout.height; }} contentContainerStyle={styles.lyricList} showsVerticalScrollIndicator={false}
+          <ScrollView ref={scrollRef} removeClippedSubviews={false} onLayout={(event) => { scrollViewportHeight.current = event.nativeEvent.layout.height; }} contentContainerStyle={styles.lyricList} showsVerticalScrollIndicator={false}
             onScrollBeginDrag={() => { if (isSynced) { scrollHeldRef.current = true; setScrollHeld(true); } }}>
             <View style={styles.topFadeSpace} />
             {lyrics.lines.map((line, index) => {

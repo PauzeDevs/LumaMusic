@@ -194,7 +194,12 @@ const LyricLine = memo(function LyricLine({ styles, index, text, words, playback
     return () => animations.forEach((a) => a.stop());
   }, [targetOpacity, targetScale, motionOff, opacity, scale]);
   const lineViewStyle = useMemo(
-    () => ({ opacity, transformOrigin: "left center" as const, transform: [{ scale }] }),
+    () => ({
+      // Clamp spring overshoot: opacity must never dip to invisible.
+      opacity: opacity.interpolate({ inputRange: [0, 0.3, 1], outputRange: [0.3, 0.3, 1], extrapolate: "clamp" as const }),
+      transformOrigin: "left center" as const,
+      transform: [{ scale }]
+    }),
     [opacity, scale]
   );
   return (
@@ -361,7 +366,7 @@ const LyricsOverlay = memo(function LyricsOverlay({
       ) : null}
       {overlayLyrics.status === "available" ? (
         <View style={{ flex: 1, minHeight: 0 }}>
-        <ScrollView ref={lyricsScrollRef} style={styles.lyricsScroll} showsVerticalScrollIndicator={false} contentContainerStyle={styles.lyricsContent}
+        <ScrollView ref={lyricsScrollRef} removeClippedSubviews={false} style={styles.lyricsScroll} showsVerticalScrollIndicator={false} contentContainerStyle={styles.lyricsContent}
           onScrollBeginDrag={() => {
             // User grabbed the list: stop the spring and hold auto-scroll
             // until they ask to return, so it never fights their finger.
@@ -1072,7 +1077,7 @@ function createStyles(colors: ThemePalette, isDark: boolean, surfaceStyle: Surfa
   lyricsHeaderArtist: { color: "rgba(255,255,255,0.72)", fontSize: 16, marginTop: 2 },
   lyricsScroll: { flex: 1 },
   lyricsContent: { paddingBottom: 180, gap: 26, paddingLeft: 6, paddingRight: 6 },
-  lyricLine: { color: "#FFFFFF", fontSize: 31, lineHeight: 42, fontWeight: "800", letterSpacing: -0.4, paddingLeft: 4 },
+  lyricLine: { color: "#FFFFFF", fontSize: 31, lineHeight: 42, minHeight: 42, fontWeight: "800", letterSpacing: -0.4, paddingLeft: 4 },
   lyricLineActive: { color: "#FFFFFF" },
   lyricsState: { flex: 1, alignItems: "flex-start", gap: 14, paddingTop: 30 },
   lyricsPlainLabel: { color: "rgba(255,255,255,0.62)", fontSize: 13, fontWeight: "600", marginBottom: 14 },

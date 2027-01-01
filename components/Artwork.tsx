@@ -5,6 +5,7 @@ import { usePreferencesStore } from "../store/preferences";
 import { useTheme } from "../theme/useTheme";
 import * as FileSystem from "expo-file-system/legacy";
 import { resolveManagedUri, toRelativeManagedPath } from "../services/localStorage";
+import { upgradeArtworkUrl } from "../services/artworkUrl";
 
 type ArtworkProps = { uri: string; size: number; radius?: number };
 
@@ -13,7 +14,7 @@ export const Artwork = memo(function Artwork({ uri: rawUri, size, radius = 16 }:
   // container-path changes; resolve them against the current directory.
   const uri = rawUri && toRelativeManagedPath(rawUri)
     ? resolveManagedUri(rawUri, FileSystem.documentDirectory) ?? ""
-    : rawUri;
+    : upgradeArtworkUrl(rawUri);
   // State is keyed by uri so a late onLoad/onError from a previous image
   // cannot reveal or fail the image that replaced it (list recycling).
   const [state, setState] = useState<{ uri: string; failed: boolean; loaded: boolean }>({ uri, failed: false, loaded: false });
