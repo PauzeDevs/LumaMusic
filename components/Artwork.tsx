@@ -5,16 +5,22 @@ import { usePreferencesStore } from "../store/preferences";
 import { useTheme } from "../theme/useTheme";
 import * as FileSystem from "expo-file-system/legacy";
 import { resolveManagedUri, toRelativeManagedPath } from "../services/localStorage";
-import { upgradeArtworkUrl } from "../services/artworkUrl";
+import { bestArtworkUrl } from "../services/artworkUrl";
 
 type ArtworkProps = { uri: string; size: number; radius?: number };
 
 export const Artwork = memo(function Artwork({ uri: rawUri, size, radius = 16 }: ArtworkProps) {
   // Playlist covers are stored as relative managed paths so they survive
   // container-path changes; resolve them against the current directory.
-  const uri = rawUri && toRelativeManagedPath(rawUri)
+  const resolved = rawUri && toRelativeManagedPath(rawUri)
     ? resolveManagedUri(rawUri, FileSystem.documentDirectory) ?? ""
-    : upgradeArtworkUrl(rawUri);
+    : rawUri;
+  // Best quality always, whatever the connection or where the URL came
+  // from (stored/imported artwork bypassed InnerTube's upgrade). If the
+  // upgraded URL 404s (e.g. no maxresdefault), fall back to the original.
+  const best = resolved ? bestArtworkUrl(resolved) : resolved;
+  const [fallbackUri, setFallbackUri] = useState("");
+  const uri = fallbackUri === resolved && best !== resolved ? resolved : best;
   // State is keyed by uri so a late onLoad/onError from a previous image
   // cannot reveal or fail the image that replaced it (list recycling).
   const [state, setState] = useState<{ uri: string; failed: boolean; loaded: boolean }>({ uri, failed: false, loaded: false });
@@ -51,7 +57,7 @@ export const Artwork = memo(function Artwork({ uri: rawUri, size, radius = 16 }:
           resizeMethod="resize"
           resizeMode="cover"
           onLoad={() => reveal(uri)}
-          onError={() => setState({ uri, failed: true, loaded: false })}
+          onError={() => { if (uri === best && best !== resolved) setFallbackUri(resolved); else setState({ uri, failed: true, loaded: false }); }}
           style={{ width: size, height: size, borderRadius: radius, opacity: fade }}
         />
       )}

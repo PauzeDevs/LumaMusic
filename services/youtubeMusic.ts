@@ -1,7 +1,7 @@
 import { Linking } from "react-native";
 import type { MusicArtist, MusicPlaylist, MusicTrack } from "../types/music";
 import { readBoundedText } from "./boundedResponse";
-import { isAllowedArtworkUrl, upgradeArtworkUrl } from "./artworkUrl";
+import { bestArtworkUrl, isAllowedArtworkUrl } from "./artworkUrl";
 import { rankTracksForQuery } from "./searchRanking";
 import { SEARCH_PROFILES, TtlCache, extractVisitorData, shouldRetryInnerTube, type InnerTubeProfile } from "./searchFallback";
 import { appendPageWithBoundaryDedupe, collectSearchPages } from "./searchPagination";
@@ -30,7 +30,17 @@ const CONTEXT = { client: { ...SEARCH_PROFILES[0] } };
 // categories could each hang 15s+ and the screen sat on "Searching
 // everything"). Browse/next keep a longer budget for big tracklists.
 const SEARCH_TIMEOUT_MS = 6_000;
-const searchCache = new TtlCache<unknown>(5 * 60_000);
+const searchCache = new TtlCache<unknown>(15 * 60_000, 200);
+const searchInFlight = new Map<string, Promise<unknown>>();
+const artistResultCache = new TtlCache<unknown>(10 * 60_000, 100);
+const artistInFlight = new Map<string, Promise<unknown>>();
+async function coalesce<T>(map: Map<string, Promise<unknown>>, key: string, load: () => Promise<T>): Promise<T> {
+  const pending = map.get(key) as Promise<T> | undefined;
+  if (pending) return pending;
+  const request = load();
+  map.set(key, request as Promise<unknown>);
+  try { return await request; } finally { map.delete(key); }
+}
 // Artist page fires tracks + discography queries that both browse the same
 // UC page; coalesce in-flight requests and cache the payload briefly so
 // discography streams in from one fetch instead of two sequential ones.
@@ -124,7 +134,7 @@ function upgradeThumbnail(rawUrl: string, videoId?: string): string {
       ? `https://i.ytimg.com/vi/${videoId}/maxresdefault.jpg`
       : "";
   }
-  return upgradeArtworkUrl(rawUrl);
+  return bestArtworkUrl(rawUrl);
 }
 
 function thumbnailUrl(value: any): string {
@@ -224,10 +234,15 @@ function uniqueById<T extends { id: string }>(items: T[]): T[] {
   });
 }
 
-async function innerTubePost(url: string, body: Obj, options: { timeoutMs?: number; profile?: InnerTubeProfile } = {}): Promise<Obj> {
+async function innerTubePost(url: string, body: Obj, options: { timeoutMs?: number; profile?: InnerTubeProfile; signal?: AbortSignal } = {}): Promise<Obj> {
   const profile = options.profile ?? SEARCH_PROFILES[0];
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), options.timeoutMs ?? 12_000);
+  // Caller cancellation (stale search / mood art when typing starts) must
+  // actually stop the request instead of competing with the real search.
+  const onCallerAbort = () => controller.abort();
+  if (options.signal?.aborted) controller.abort();
+  else options.signal?.addEventListener("abort", onCallerAbort, { once: true });
   try {
     const response = await fetch(url, {
       method: "POST",
@@ -271,17 +286,18 @@ async function innerTubePost(url: string, body: Obj, options: { timeoutMs?: numb
     throw error;
   } finally {
     clearTimeout(timeout);
+    options.signal?.removeEventListener("abort", onCallerAbort);
   }
 }
 
-async function searchRequest(query: string, params?: string): Promise<Obj> {
+async function searchRequest(query: string, params?: string, signal?: AbortSignal): Promise<Obj> {
   const body = { query, ...(params ? { params } : {}) };
   try {
-    return await innerTubePost(SEARCH_URL, body, { timeoutMs: SEARCH_TIMEOUT_MS });
+    return await innerTubePost(SEARCH_URL, body, { timeoutMs: SEARCH_TIMEOUT_MS, signal });
   } catch (error) {
     // A rejected filter (HTTP 400) justifies one unfiltered retry.
     if (params && error instanceof InnerTubeError && error.status === 400) {
-      return innerTubePost(SEARCH_URL, { query }, { timeoutMs: SEARCH_TIMEOUT_MS });
+      return innerTubePost(SEARCH_URL, { query }, { timeoutMs: SEARCH_TIMEOUT_MS, signal });
     }
     // 403/429/5xx/timeout: exactly one retry on the fallback profile with
     // a freshly fetched visitorData. (Observed: Songs 403 + other
@@ -291,7 +307,7 @@ async function searchRequest(query: string, params?: string): Promise<Obj> {
     if (!shouldRetryInnerTube(status, message)) throw error;
     const visitorData = await freshVisitorData();
     return innerTubePost(SEARCH_URL, body, {
-      timeoutMs: SEARCH_TIMEOUT_MS,
+      timeoutMs: SEARCH_TIMEOUT_MS, signal,
       profile: { ...SEARCH_PROFILES[1], ...(visitorData ? { visitorData } : {}) }
     });
   }
@@ -448,13 +464,11 @@ async function searchPaged<T extends { id: string }>(
   query: string,
   params: string | undefined,
   limit: number,
-  mapItem: (payload: Obj) => T[]
+  mapItem: (payload: Obj) => T[],
+  signal?: AbortSignal
 ): Promise<T[]> {
-  const payload = await searchRequest(query, params);
+  const payload = await searchRequest(query, params, signal);
   const firstPage = mapItem(payload);
-  // First results fast: a first page already holding most of the limit
-  // returns immediately instead of serially chasing continuations for a
-  // few more rows (the main search latency on device).
   if (uniqueById(firstPage).length >= Math.ceil(limit * 0.6)) {
     return uniqueById(firstPage).slice(0, limit);
   }
@@ -462,7 +476,7 @@ async function searchPaged<T extends { id: string }>(
     { items: firstPage, continuationTokens: continuationTokens(payload) },
     limit,
     async (continuation) => {
-      const next = await innerTubePost(SEARCH_URL, { continuation }, { timeoutMs: SEARCH_TIMEOUT_MS });
+      const next = await innerTubePost(SEARCH_URL, { continuation }, { timeoutMs: SEARCH_TIMEOUT_MS, signal });
       return { items: mapItem(next), continuationTokens: continuationTokens(next) };
     }
   );
@@ -471,12 +485,53 @@ async function searchPaged<T extends { id: string }>(
 async function cachedCategory<T>(key: string, load: () => Promise<T[]>): Promise<T[]> {
   const hit = searchCache.get(key) as T[] | undefined;
   if (hit) return hit;
-  const value = await load();
-  if (value.length) searchCache.set(key, value);
-  return value;
+  return coalesce(searchInFlight, key, async () => {
+    const value = await load();
+    if (value.length) searchCache.set(key, value);
+    return value;
+  });
 }
 
-export async function searchYouTubeMusicTracks(query: string, limit = 25): Promise<MusicTrack[]> {
+export type YouTubeMusicSearchAll = {
+  songs: MusicTrack[]; artists: MusicArtist[]; albums: MusicRelease[]; playlists: MusicPlaylist[];
+};
+
+/** Parse every category out of ONE unfiltered search payload (pure). */
+export function parseSearchAll(payload: Obj, query: string): YouTubeMusicSearchAll {
+  const items = searchItems(payload);
+  const songs = rankTracksForQuery(uniqueById(
+    collectRenderers(payload, "musicResponsiveListItemRenderer").map(mapTrack).filter((i): i is MusicTrack => Boolean(i))
+  ), query).slice(0, 20);
+  return {
+    songs,
+    artists: uniqueById(items.map(mapArtist).filter((i): i is MusicArtist => Boolean(i))).slice(0, 20),
+    albums: uniqueById(items.map(mapRelease).filter((i): i is MusicRelease => Boolean(i))
+      .filter((i) => /^(MPRE|OLAK|M)/.test(i.browseId))).slice(0, 20),
+    playlists: uniqueById(items.map(mapPlaylist).filter((i): i is MusicPlaylist => Boolean(i))).slice(0, 20)
+  };
+}
+
+/**
+ * "All" search in ONE InnerTube request instead of four filtered ones
+ * competing for bandwidth/rate-limit. Category tabs still use the
+ * filtered searches for depth.
+ */
+export async function searchYouTubeMusicAll(query: string, signal?: AbortSignal): Promise<YouTubeMusicSearchAll> {
+  const normalized = typeof query === "string" ? query.trim().slice(0, 200) : "";
+  const empty: YouTubeMusicSearchAll = { songs: [], artists: [], albums: [], playlists: [] };
+  if (!normalized) return empty;
+  const key = `all:${normalized.toLowerCase()}`;
+  const hit = searchCache.get(key) as YouTubeMusicSearchAll | undefined;
+  if (hit) return hit;
+  return coalesce(searchInFlight, key, async () => {
+    const payload = await searchRequest(normalized, undefined, signal);
+    const result = parseSearchAll(payload, normalized);
+    if (result.songs.length || result.artists.length || result.albums.length) searchCache.set(key, result);
+    return result;
+  });
+}
+
+export async function searchYouTubeMusicTracks(query: string, limit = 25, signal?: AbortSignal): Promise<MusicTrack[]> {
   const normalized = typeof query === "string" ? query.trim().slice(0, 200) : "";
   const safe = safeLimit(limit, 25, 100);
   if (!normalized || safe === 0) return [];
@@ -490,8 +545,8 @@ export async function searchYouTubeMusicTracks(query: string, limit = 25): Promi
   if (cached) return cached;
   let tracks: MusicTrack[];
   try {
-    tracks = await searchPaged(normalized, FILTER_SONGS, safe, mapTracks);
-    if (tracks.length === 0) tracks = await searchPaged(normalized, undefined, safe, mapTracks);
+    tracks = await searchPaged(normalized, FILTER_SONGS, safe, mapTracks, signal);
+    if (tracks.length === 0) tracks = await searchPaged(normalized, undefined, safe, mapTracks, signal);
   } catch (error) {
     // Both Music profiles failed: main-YouTube search still returns songs.
     tracks = await fallbackWebTrackSearch(normalized, safe).catch(() => { throw error; });
@@ -505,12 +560,12 @@ export async function getDiscoveryTracks(limit = 20): Promise<MusicTrack[]> {
   return searchYouTubeMusicTracks("top hits songs", safeLimit(limit, 20, 100));
 }
 
-export async function searchYouTubeMusicPlaylists(query: string, limit = 12): Promise<MusicPlaylist[]> {
+export async function searchYouTubeMusicPlaylists(query: string, limit = 12, signal?: AbortSignal): Promise<MusicPlaylist[]> {
   const normalized = typeof query === "string" ? query.trim().slice(0, 200) : "";
   const safe = safeLimit(limit, 12, 50);
   if (!normalized || safe === 0) return [];
   return cachedCategory(`playlists:${normalized.toLowerCase()}:${safe}`, () => searchPaged(normalized, FILTER_PLAYLISTS, safe, (payload) =>
-    searchItems(payload).map(mapPlaylist).filter((item): item is MusicPlaylist => Boolean(item))
+    searchItems(payload).map(mapPlaylist).filter((item): item is MusicPlaylist => Boolean(item)), signal
   ));
 }
 
@@ -518,17 +573,17 @@ export async function getFeaturedPlaylists(limit = 8): Promise<MusicPlaylist[]> 
   return searchYouTubeMusicPlaylists("popular music playlists", safeLimit(limit, 8, 50));
 }
 
-export async function searchYouTubeMusicArtists(query: string, limit = 20): Promise<MusicArtist[]> {
+export async function searchYouTubeMusicArtists(query: string, limit = 20, signal?: AbortSignal): Promise<MusicArtist[]> {
   const normalized = typeof query === "string" ? query.trim().slice(0, 200) : "";
   const safe = safeLimit(limit, 20, 50);
   if (!normalized || safe === 0) return [];
   return cachedCategory(`artists:${normalized.toLowerCase()}:${safe}`, () => searchPaged(normalized, FILTER_ARTISTS, safe, (payload) =>
-    searchItems(payload).map(mapArtist).filter((item): item is MusicArtist => Boolean(item))
+    searchItems(payload).map(mapArtist).filter((item): item is MusicArtist => Boolean(item)), signal
   ));
 }
 
 /** Search YouTube Music album and EP shelves. */
-export async function searchYouTubeMusicAlbums(query: string, limit = 20): Promise<MusicRelease[]> {
+export async function searchYouTubeMusicAlbums(query: string, limit = 20, signal?: AbortSignal): Promise<MusicRelease[]> {
   const normalized = typeof query === "string" ? query.trim().slice(0, 200) : "";
   const safe = safeLimit(limit, 20, 50);
   if (!normalized || safe === 0) return [];
@@ -536,7 +591,7 @@ export async function searchYouTubeMusicAlbums(query: string, limit = 20): Promi
     searchItems(payload)
       .map(mapRelease)
       .filter((item): item is MusicRelease => Boolean(item))
-      .filter((item) => /^(MPRE|OLAK|M)/.test(item.browseId))
+      .filter((item) => /^(MPRE|OLAK|M)/.test(item.browseId)), signal
   ));
 }
 
@@ -587,8 +642,15 @@ export async function getYouTubeMusicArtistTracks(artistId: string, limit = 30):
   const browseId = typeof artistId === "string" ? artistId.trim() : "";
   const safe = safeLimit(limit, 30, 200);
   if (!/^UC[A-Za-z0-9_-]{10,}$/.test(browseId) || safe === 0) return [];
-  const payload = await browsePayload(browseId);
-  return browseTracksWithContinuation(payload, safe);
+  const key = `artistTracks:${browseId}:${safe}`;
+  const hit = artistResultCache.get(key) as MusicTrack[] | undefined;
+  if (hit) return hit;
+  return coalesce(artistInFlight, key, async () => {
+    const payload = await browsePayload(browseId);
+    const tracks = await browseTracksWithContinuation(payload, safe);
+    if (tracks.length) artistResultCache.set(key, tracks);
+    return tracks;
+  });
 }
 
 /**
@@ -653,6 +715,13 @@ export async function getYouTubeMusicArtistReleases(artistId: string, limit = 30
   const browseId = typeof artistId === "string" ? artistId.trim() : "";
   const safe = safeLimit(limit, 30, 200);
   if (!/^UC[A-Za-z0-9_-]{10,}$/.test(browseId) || safe === 0) return [];
+  const cacheKey = `artistReleases:${browseId}:${safe}`;
+  const cachedReleases = artistResultCache.get(cacheKey) as MusicRelease[] | undefined;
+  if (cachedReleases) return cachedReleases;
+  return coalesce(artistInFlight, cacheKey, () => loadArtistReleases(browseId, safe, cacheKey));
+}
+
+async function loadArtistReleases(browseId: string, safe: number, cacheKey: string): Promise<MusicRelease[]> {
   const collected: MusicRelease[] = [];
   const seenTokens = new Set<string>();
   let payload = await browsePayload(browseId);
@@ -679,7 +748,9 @@ export async function getYouTubeMusicArtistReleases(artistId: string, limit = 30
     }
   }
 
-  return uniqueById(collected).slice(0, safe);
+  const releases = uniqueById(collected).slice(0, safe);
+  if (releases.length) artistResultCache.set(cacheKey, releases);
+  return releases;
 }
 
 export type YouTubeMusicRelease = {

@@ -17,6 +17,7 @@ import { useTheme } from "../../theme/useTheme";
 import {
   searchYouTubeMusicAlbums,
   searchYouTubeMusicArtists,
+  searchYouTubeMusicAll,
   searchYouTubeMusicPlaylists,
   searchYouTubeMusicTracks
 } from "../../services/youtubeMusic";
@@ -53,68 +54,74 @@ export default function SearchScreen() {
   const moodQueries = useQueries({
     queries: moods.map((mood) => ({
       queryKey: ["youtubeMusic", "mood-art", mood.query],
-      queryFn: () => searchYouTubeMusicTracks(mood.query, 3),
+      queryFn: ({ signal }) => searchYouTubeMusicTracks(mood.query, 3, signal),
       enabled: !query.trim(),
       staleTime: 1000 * 60 * 30,
       retry: false
     }))
   });
 
+  // "All" = ONE unfiltered request parsed into every category, instead of
+  // four filtered searches competing (the main search-latency cost).
+  const allQuery = useQuery({
+    queryKey: ["youtubeMusic", "search", "all", debouncedQuery],
+    queryFn: ({ signal }) => searchYouTubeMusicAll(debouncedQuery, signal),
+    enabled: Boolean(debouncedQuery) && activeFilter === "All",
+    staleTime: 15 * 60_000,
+    gcTime: 15 * 60_000,
+    placeholderData: (previous) => previous,
+    retry: false
+  });
   const songsQuery = useQuery({
     queryKey: ["youtubeMusic", "search", "songs", debouncedQuery],
-    queryFn: () => searchYouTubeMusicTracks(debouncedQuery, 20),
-    enabled: Boolean(debouncedQuery) && (activeFilter === "All" || activeFilter === "Songs"),
-    staleTime: 5 * 60_000,
+    queryFn: ({ signal }) => searchYouTubeMusicTracks(debouncedQuery, 20, signal),
+    enabled: Boolean(debouncedQuery) && activeFilter === "Songs",
+    staleTime: 15 * 60_000,
     gcTime: 15 * 60_000,
     placeholderData: (previous) => previous,
     retry: false
   });
   const artistsQuery = useQuery({
     queryKey: ["youtubeMusic", "search", "artists", debouncedQuery],
-    queryFn: () => searchYouTubeMusicArtists(debouncedQuery, activeFilter === "All" ? 8 : 20),
-    enabled: Boolean(debouncedQuery) && (activeFilter === "All" || activeFilter === "Artists"),
-    staleTime: 5 * 60_000,
+    queryFn: ({ signal }) => searchYouTubeMusicArtists(debouncedQuery, 20, signal),
+    enabled: Boolean(debouncedQuery) && activeFilter === "Artists",
+    staleTime: 15 * 60_000,
     gcTime: 15 * 60_000,
     placeholderData: (previous) => previous,
     retry: false
   });
   const albumsQuery = useQuery({
     queryKey: ["youtubeMusic", "search", "albums", debouncedQuery],
-    queryFn: () => searchYouTubeMusicAlbums(debouncedQuery, activeFilter === "All" ? 10 : 20),
-    enabled: Boolean(debouncedQuery) && (activeFilter === "All" || activeFilter === "Albums"),
-    staleTime: 5 * 60_000,
+    queryFn: ({ signal }) => searchYouTubeMusicAlbums(debouncedQuery, 20, signal),
+    enabled: Boolean(debouncedQuery) && activeFilter === "Albums",
+    staleTime: 15 * 60_000,
     gcTime: 15 * 60_000,
     placeholderData: (previous) => previous,
     retry: false
   });
   const playlistsQuery = useQuery({
     queryKey: ["youtubeMusic", "search", "playlists", debouncedQuery],
-    queryFn: () => searchYouTubeMusicPlaylists(debouncedQuery, activeFilter === "All" ? 8 : 20),
-    enabled: Boolean(debouncedQuery) && (activeFilter === "All" || activeFilter === "Playlists"),
-    staleTime: 5 * 60_000,
+    queryFn: ({ signal }) => searchYouTubeMusicPlaylists(debouncedQuery, 20, signal),
+    enabled: Boolean(debouncedQuery) && activeFilter === "Playlists",
+    staleTime: 15 * 60_000,
     gcTime: 15 * 60_000,
     placeholderData: (previous) => previous,
     retry: false
   });
 
-  const songs = songsQuery.data ?? [];
-  const artists = artistsQuery.data ?? [];
-  const albums = albumsQuery.data ?? [];
-  const playlists = playlistsQuery.data ?? [];
+  const songs = activeFilter === "All" ? allQuery.data?.songs ?? [] : songsQuery.data ?? [];
+  const artists = activeFilter === "All" ? allQuery.data?.artists ?? [] : artistsQuery.data ?? [];
+  const albums = activeFilter === "All" ? allQuery.data?.albums ?? [] : albumsQuery.data ?? [];
+  const playlists = activeFilter === "All" ? allQuery.data?.playlists ?? [] : playlistsQuery.data ?? [];
   const visibleQueries = activeFilter === "All"
-    ? [songsQuery, artistsQuery, albumsQuery, playlistsQuery]
+    ? [allQuery]
     : activeFilter === "Songs" ? [songsQuery]
     : activeFilter === "Artists" ? [artistsQuery]
     : activeFilter === "Albums" ? [albumsQuery] : [playlistsQuery];
   const loading = visibleQueries.some((item) => item.isLoading);
   const error = activeFilter === "All" ? undefined : visibleQueries.find((item) => item.error)?.error;
-  const categoryErrors = activeFilter === "All"
-    ? [
-        { label: "Songs", query: songsQuery },
-        { label: "Artists", query: artistsQuery },
-        { label: "Albums", query: albumsQuery },
-        { label: "Playlists", query: playlistsQuery }
-      ].filter((item) => item.query.isError)
+  const categoryErrors = activeFilter === "All" && allQuery.isError
+    ? [{ label: "Search", query: allQuery }]
     : [];
   const count = activeFilter === "All" ? songs.length + artists.length + albums.length + playlists.length
     : activeFilter === "Songs" ? songs.length
