@@ -114,6 +114,14 @@ export default function ListenScreen() {
       } />
 
       {heroArtist ? (
+        <View style={styles.heroWrap}>
+          {/* Artwork bleed (like Now Playing): a blurred wash of the hero
+              artwork spills past the card edges and melts into the page
+              background below, so the hero has no hard cut against Home.
+              The fade ends at the theme background, light or dark. */}
+          {heroArtist.artwork ? <Image source={{ uri: heroArtist.artwork }} resizeMode="cover" blurRadius={24} style={styles.heroBleed} /> : null}
+          <LinearGradient pointerEvents="none" colors={[`${colors.background}00`, `${colors.background}00`, colors.background]} locations={[0, 0.52, 1]} style={styles.heroBleedFade} />
+          <View style={styles.heroShadow}>
         <View style={styles.hero}>
           {heroArtist.artwork ? <Image source={{ uri: heroArtist.artwork }} style={StyleSheet.absoluteFill} /> : <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.surfaceElevated }]} />}
           <LinearGradient pointerEvents="none" colors={["rgba(0,0,0,0.04)", "rgba(0,0,0,0.28)", "rgba(0,0,0,0.82)"]} locations={[0, 0.52, 1]} style={StyleSheet.absoluteFill} />
@@ -124,6 +132,8 @@ export default function ListenScreen() {
               <Text style={styles.heroViewText}>View</Text>
               <Ionicons name="arrow-forward" size={16} color="#1C1C1E" />
             </Pressable>
+          </View>
+        </View>
           </View>
         </View>
       ) : null}
@@ -230,7 +240,17 @@ export default function ListenScreen() {
 function createStyles(colors: ThemePalette, radius: ThemeRadius) { return StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   content: { paddingBottom: 120 },
-  hero: { marginHorizontal: 20, marginTop: 20, height: 300, borderRadius: radius.card + 4, overflow: "hidden", justifyContent: "flex-end", backgroundColor: colors.surface },
+  heroWrap: { marginTop: 20 },
+  // Bleed wash: full width, starts just above the card and extends 120pt
+  // below it; the gradient over it fades to the page background, so the
+  // artwork colour melts out instead of ending at the card edge. It sits
+  // behind the card and the shelves below render above it.
+  heroBleed: { pointerEvents: "none", position: "absolute", left: 0, right: 0, top: -12, bottom: -120, opacity: 0.62 },
+  heroBleedFade: { position: "absolute", left: 0, right: 0, top: -12, bottom: -120 },
+  // Glass shadow lives on this wrapper: overflow:"hidden" on the card
+  // itself would clip its own shadow.
+  heroShadow: { marginHorizontal: 20, borderRadius: radius.card + 4, shadowColor: "#000000", shadowOpacity: 0.45, shadowRadius: 32, shadowOffset: { width: 0, height: 18 }, elevation: 14 },
+  hero: { height: 300, borderRadius: radius.card + 4, overflow: "hidden", justifyContent: "flex-end", backgroundColor: colors.surface },
   heroCopy: { padding: 20, gap: 6 },
   heroEyebrow: { color: "rgba(255,255,255,0.82)", fontSize: 15, lineHeight: 20 },
   heroEyebrowArtist: { color: "#FFFFFF", fontWeight: "700" },
