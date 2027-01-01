@@ -215,8 +215,7 @@ export const STORE_MAX_BYTES = {
   library: 2_500_000,
   listeningStats: 1_500_000,
   customization: 512_000,
-  preferences: 64_000,
-  notificationPreferences: 16_000
+  preferences: 64_000
 } as const;
 
 /** Favourite-artist markers (app/artist/[id].tsx); not a zustand store. */
@@ -228,6 +227,8 @@ export const PERSISTED_STORE_KEYS = [
   "lumamusic-preferences",
   "lumamusic-customization",
   "lumamusic-listening-stats-v1",
+  // Legacy push-notification keys (feature removed): clear-data must
+  // still wipe them on upgraded installs.
   "lumamusic-notification-preferences",
   "lumamusic-expo-push-token",
   "lumamusic-push-registration-status",
