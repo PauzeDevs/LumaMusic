@@ -13,21 +13,12 @@ import { useAudioEngine } from "../../providers/AudioPlayerProvider";
 import { useLibraryStore } from "../../store/library";
 import { useListeningStatsStore } from "../../store/listeningStats";
 import { pickBecauseYouListenArtist } from "../../services/homeHero";
-import { HOME_EDITORIAL_SHELVES, artistEditorialShelves, dailySeededShuffle, editorialDayKey, editorialTopArtists } from "../../services/editorialTracks";
+import { dailySeededShuffle, editorialDayKey } from "../../services/editorialTracks";
 import { LinearGradient } from "expo-linear-gradient";
 import { getFeaturedPlaylists, getDiscoveryTracks, searchYouTubeMusicTracks } from "../../services/youtubeMusic";
 import type { ThemePalette } from "../../theme/colors";
 import type { ThemeRadius } from "../../theme/themeModules";
 import type { MusicTrack } from "../../types/music";
-
-/** "#RGB" / "#RRGGBB" -> "rgba(r,g,b,alpha)"; anything else passes through. */
-function hexToRgba(hex: string, alpha: number): string {
-  const match = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(hex.trim());
-  if (!match) return hex;
-  const digits = match[1].length === 3 ? match[1].split("").map((digit) => digit + digit).join("") : match[1];
-  const value = parseInt(digits, 16);
-  return `rgba(${(value >> 16) & 255},${(value >> 8) & 255},${value & 255},${alpha})`;
-}
 
 /**
  * Apple Music "Listen Now" style Home: large title, then clean shelves —
@@ -35,8 +26,8 @@ function hexToRgba(hex: string, alpha: number): string {
  * sources only; no decorative hero or quick-action clutter.
  */
 export default function ListenScreen() {
-  const { colors, radius, themeModule, isDark } = useTheme();
-  const styles = useMemo(() => createStyles(colors, radius, isDark), [colors, radius, isDark]);
+  const { colors, radius, themeModule } = useTheme();
+  const styles = useMemo(() => createStyles(colors, radius), [colors, radius]);
   const { playTrack } = useAudioEngine();
   const recentTracks = useLibraryStore((state) => state.recentTracks);
   const statsDays = useListeningStatsStore((state) => state.days);
@@ -79,15 +70,34 @@ export default function ListenScreen() {
   const playEditorial = (query: string, title: string) => {
     pushOnce({ pathname: "/chart", params: { title, query } });
   };
-  // Editorial covers are generated genre art (palette + pattern + logo)
-  // only — never a song's artwork. Dressing cards in tracks[index].artwork
-  // put a random lingerie cover on Hindi/Pop/Essentials. Placeholder
-  // credits ("Unknown Artist") are filtered out of the artist shelves.
-  const topArtists = editorialTopArtists(recentTracks.map((track) => track.artist));
-  const genreShelves = [
-    ...HOME_EDITORIAL_SHELVES.map((shelf) => ({ title: shelf.title, items: [...shelf.items] })),
-    ...artistEditorialShelves(topArtists)
+  const topArtists = [...new Set(recentTracks.map((track) => track.artist).filter(Boolean))].slice(0, 4);
+  type EditorialItem = { id: string; title: string; cover: string; query: string; palette: [string, string]; photo: boolean };
+  const genreShelves: { title: string; items: EditorialItem[] }[] = [
+    { title: "Desi Pop", items: [
+      { id: "punjabi-essentials", title: "Punjabi Essentials", cover: "Punjabi", query: "Punjabi hits Cheema Y Gur Sidhu", palette: ["#6D28D9", "#4C1D95"], photo: false },
+      { id: "punjabi-hits", title: "Punjabi Hits", cover: "Hits", query: "latest Punjabi songs", palette: ["#DB2777", "#831843"], photo: true },
+      { id: "top-50-punjabi", title: "Top 50 Punjabi", cover: "Top 50", query: "top Punjabi songs chart", palette: ["#EA580C", "#7C2D12"], photo: false },
+      { id: "hindi-hits", title: "Hindi Hits", cover: "Hindi", query: "latest Hindi Bollywood hits", palette: ["#B91C1C", "#450A0A"], photo: true }
+    ] },
+    { title: "Hip-Hop & Pop", items: [
+      { id: "hiphop-essentials", title: "Hip-Hop Essentials", cover: "Hip-Hop", query: "hip hop hits", palette: ["#111827", "#374151"], photo: false },
+      { id: "pop-hits", title: "Pop Hits", cover: "Pop", query: "pop hits 2026", palette: ["#2563EB", "#172554"], photo: true },
+      { id: "top-50-global", title: "Top 50 Global", cover: "Top 50", query: "global top songs chart", palette: ["#0F766E", "#042F2E"], photo: false },
+      { id: "new-releases", title: "New Releases", cover: "New", query: "new song release", palette: ["#7C2D12", "#431407"], photo: true }
+    ] }
   ];
+  if (topArtists.length) {
+    genreShelves.push({ title: "Essentials", items: topArtists.map((artist, index) => ({
+      id: `essentials-${artist}`, title: `${artist} Essentials`, cover: "Essentials",
+      query: `${artist} best songs`, photo: index % 2 === 0,
+      palette: [["#6D28D9", "#4C1D95"], ["#DB2777", "#831843"], ["#2563EB", "#172554"], ["#EA580C", "#7C2D12"]][index % 4] as [string, string]
+    })) });
+    genreShelves.push({ title: "Made for You", items: topArtists.map((artist, index) => ({
+      id: `made-${artist}`, title: `More ${artist}`, cover: artist.split(" ")[0],
+      query: `${artist} similar songs`, photo: index % 2 === 1,
+      palette: [["#0F766E", "#042F2E"], ["#B91C1C", "#450A0A"], ["#111827", "#374151"], ["#7C2D12", "#431407"]][index % 4] as [string, string]
+    })) });
+  }
   // Editorial shelves reshuffle daily (stable within the day).
   genreShelves.forEach((shelf) => { shelf.items = dailySeededShuffle(shelf.items, `${editorialDayKey()}:${shelf.title}`); });
   const recentShelf = recentTracks.length ? recentTracks.slice(0, 12) : tracks.slice(0, 10);
@@ -105,33 +115,26 @@ export default function ListenScreen() {
 
       {heroArtist ? (
         <View style={styles.heroWrap}>
+          {/* Artwork bleed (like Now Playing): a blurred wash of the hero
+              artwork spills past the card edges and melts into the page
+              background below, so the hero has no hard cut against Home.
+              The fade ends at the theme background, light or dark. */}
+          {heroArtist.artwork ? <Image source={{ uri: heroArtist.artwork }} resizeMode="cover" blurRadius={24} style={styles.heroBleed} /> : null}
+          <LinearGradient pointerEvents="none" colors={[`${colors.background}00`, `${colors.background}00`, colors.background]} locations={[0, 0.52, 1]} style={styles.heroBleedFade} />
+          <View style={styles.heroShadow}>
         <View style={styles.hero}>
-          {heroArtist.artwork ? <Image source={{ uri: heroArtist.artwork }} resizeMode="cover" style={StyleSheet.absoluteFill} /> : <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.surfaceElevated }]} />}
-          {/* Bleed like Now Playing: artwork runs edge to edge and melts
-              continuously into the page background — a dark scrim for the
-              copy, then a multi-stop fade to the exact background colour
-              at the hero's bottom edge, so there is no hard cut. */}
-          <LinearGradient pointerEvents="none" colors={["rgba(0,0,0,0.10)", "rgba(0,0,0,0)", "rgba(0,0,0,0.38)", "rgba(0,0,0,0.68)"]} locations={[0, 0.30, 0.68, 1]} style={StyleSheet.absoluteFill} />
-          <LinearGradient pointerEvents="none" colors={[hexToRgba(colors.background, 0), hexToRgba(colors.background, 0.45), hexToRgba(colors.background, 0.85), colors.background]} locations={[0.78, 0.90, 0.97, 1]} style={StyleSheet.absoluteFill} />
+          {heroArtist.artwork ? <Image source={{ uri: heroArtist.artwork }} style={StyleSheet.absoluteFill} /> : <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.surfaceElevated }]} />}
+          <LinearGradient pointerEvents="none" colors={["rgba(0,0,0,0.04)", "rgba(0,0,0,0.28)", "rgba(0,0,0,0.82)"]} locations={[0, 0.52, 1]} style={StyleSheet.absoluteFill} />
           <View style={styles.heroCopy}>
             <Text numberOfLines={1} style={styles.heroEyebrow}>Because you listen to <Text style={styles.heroEyebrowArtist}>{heroArtist.artist}</Text></Text>
             <Text numberOfLines={2} style={styles.heroTitle}>{heroArtist.topTrackTitle ? `${heroArtist.artist} — ${heroArtist.topTrackTitle}` : `${heroArtist.artist} Essentials`}</Text>
             <Pressable onPress={() => void playEditorial(`${heroArtist.artist} best songs`, `${heroArtist.artist} Essentials`)} accessibilityRole="button" accessibilityLabel={`View ${heroArtist.artist} essentials`} style={({ pressed }) => [styles.heroView, { opacity: pressed ? 0.82 : 1 }]}>
               <Text style={styles.heroViewText}>View</Text>
-              <Ionicons name="arrow-forward" size={16} color="#FFFFFF" />
+              <Ionicons name="arrow-forward" size={16} color="#1C1C1E" />
             </Pressable>
           </View>
         </View>
-        {/* Glass shadow: one continuous gradient starting inside the hero
-            and extending below it (net layout height zero, like Now
-            Playing's bleed shadow), so the artwork's glow/shadow spills
-            onto the page instead of ending at a hard edge. */}
-        <LinearGradient
-          pointerEvents="none"
-          colors={["rgba(0,0,0,0)", isDark ? "rgba(0,0,0,0.42)" : "rgba(0,0,0,0.20)", isDark ? "rgba(0,0,0,0.30)" : "rgba(0,0,0,0.12)", "rgba(0,0,0,0)"]}
-          locations={[0, 0.42, 0.62, 1]}
-          style={styles.heroBleedShadow}
-        />
+          </View>
         </View>
       ) : null}
 
@@ -165,12 +168,15 @@ export default function ListenScreen() {
         <View key={shelf.title} style={styles.section}>
           {shelfHeading(shelf.title)}
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontal}>
-            {shelf.items.map((item) => (
+            {shelf.items.map((item, index) => (
               <Pressable key={item.id} onPress={() => void playEditorial(item.query, item.title)} accessibilityRole="button" accessibilityLabel={`Play ${item.title}, LumaMusic`} style={({ pressed }) => [styles.editorialCard, { opacity: pressed ? 0.85 : 1 }]}>
                 <View style={[styles.editorialCover, { backgroundColor: item.palette[0] }]}>
-                  <View style={styles.editorialPattern}>
-                    {[0, 1, 2, 3, 4, 5].map((n) => <View key={n} style={[styles.editorialDiamond, { backgroundColor: item.palette[1] }]} />)}
-                  </View>
+                  {item.photo && tracks[index]?.artwork ? <Image source={{ uri: tracks[index].artwork }} style={StyleSheet.absoluteFill} /> : null}
+                  {item.photo && tracks[index]?.artwork ? <View style={styles.editorialScrim} /> : (
+                    <View style={styles.editorialPattern}>
+                      {[0, 1, 2, 3, 4, 5].map((n) => <View key={n} style={[styles.editorialDiamond, { backgroundColor: item.palette[1] }]} />)}
+                    </View>
+                  )}
                   <View style={styles.editorialLogoPill}><LumaWordmark height={30} /></View>
                   <Text style={styles.editorialCoverTitle} numberOfLines={2}>{item.cover}</Text>
                 </View>
@@ -231,21 +237,27 @@ export default function ListenScreen() {
   </SafeAreaView>;
 }
 
-function createStyles(colors: ThemePalette, radius: ThemeRadius, isDark: boolean) { return StyleSheet.create({
+function createStyles(colors: ThemePalette, radius: ThemeRadius) { return StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   content: { paddingBottom: 120 },
-  heroWrap: { marginTop: 12 },
-  // Full-bleed: no side margins, no corner radius, no card edge — the
-  // artwork itself is the surface and the gradients melt it out.
-  hero: { height: 340, overflow: "hidden", justifyContent: "flex-end", backgroundColor: colors.background },
-  heroBleedShadow: { height: 240, marginTop: -120, marginBottom: -120, zIndex: 1 },
-  heroCopy: { paddingHorizontal: 20, paddingBottom: 34, gap: 6, zIndex: 2 },
+  heroWrap: { marginTop: 20 },
+  // Bleed wash: full width, starts just above the card and extends 120pt
+  // below it; the gradient over it fades to the page background, so the
+  // artwork colour melts out instead of ending at the card edge. It sits
+  // behind the card and the shelves below render above it.
+  heroBleed: { pointerEvents: "none", position: "absolute", left: 0, right: 0, top: -12, bottom: -120, opacity: 0.62 },
+  heroBleedFade: { position: "absolute", left: 0, right: 0, top: -12, bottom: -120 },
+  // Glass shadow lives on this wrapper: overflow:"hidden" on the card
+  // itself would clip its own shadow.
+  heroShadow: { marginHorizontal: 20, borderRadius: radius.card + 4, shadowColor: "#000000", shadowOpacity: 0.45, shadowRadius: 32, shadowOffset: { width: 0, height: 18 }, elevation: 14 },
+  hero: { height: 300, borderRadius: radius.card + 4, overflow: "hidden", justifyContent: "flex-end", backgroundColor: colors.surface },
+  heroCopy: { padding: 20, gap: 6 },
   heroEyebrow: { color: "rgba(255,255,255,0.82)", fontSize: 15, lineHeight: 20 },
   heroEyebrowArtist: { color: "#FFFFFF", fontWeight: "700" },
   heroTitle: { color: "#FFFFFF", fontSize: 26, lineHeight: 31, fontWeight: "800", letterSpacing: -0.4 },
-  heroView: { marginTop: 8, alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: "rgba(28,28,30,0.42)", borderWidth: StyleSheet.hairlineWidth, borderColor: "rgba(255,255,255,0.32)", borderRadius: 999, paddingHorizontal: 18, minHeight: 38, shadowColor: "#000000", shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.35, shadowRadius: 14, elevation: 6 },
-  heroViewText: { color: "#FFFFFF", fontSize: 15, fontWeight: "700" },
-  section: { marginTop: 28, position: "relative", zIndex: 2 },
+  heroView: { marginTop: 8, alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: "rgba(255,255,255,0.92)", borderRadius: 999, paddingHorizontal: 18, minHeight: 38 },
+  heroViewText: { color: "#1C1C1E", fontSize: 15, fontWeight: "700" },
+  section: { marginTop: 28 },
   sectionHeading: { paddingHorizontal: 20, flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", marginBottom: 12 },
   sectionTitle: { color: colors.text, fontSize: 22, lineHeight: 28, fontWeight: "700", letterSpacing: -0.3, flex: 1, minWidth: 0 },
   seeAll: { flexDirection: "row", alignItems: "center", gap: 1, flexShrink: 0 },
@@ -259,6 +271,7 @@ function createStyles(colors: ThemePalette, radius: ThemeRadius, isDark: boolean
   emptyText: { color: colors.muted, fontSize: 15, lineHeight: 20, paddingHorizontal: 20, paddingVertical: 8 },
   editorialCard: { width: 168 },
   editorialCover: { width: 168, height: 168, borderRadius: radius.artwork, overflow: "hidden", justifyContent: "flex-end", padding: 13 },
+  editorialScrim: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(0,0,0,0.28)" },
   editorialPattern: { ...StyleSheet.absoluteFill, flexDirection: "row", flexWrap: "wrap", padding: 14, gap: 13, alignContent: "center", justifyContent: "center" },
   editorialDiamond: { width: 34, height: 34, transform: [{ rotate: "45deg" }], opacity: 0.55, borderRadius: 6 },
   editorialLogoPill: { position: "absolute", top: 10, left: 10 },
