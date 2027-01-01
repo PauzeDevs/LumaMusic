@@ -27,7 +27,14 @@ export async function collectSearchPagesDetailed<T extends { id: string }>(
   initialPage: SearchPage<T>,
   limit: number,
   fetchPage: (continuation: string) => Promise<SearchPage<T>>,
-  maxPages = 6
+  maxPages = 6,
+  /**
+   * Counts how many collected items survive the caller's post-filter
+   * (dedupe / placeholder-drop / ranking). Pagination continues until
+   * that post-filter count reaches `limit`, so dropped rows are
+   * replaced from later pages instead of shrinking the result.
+   */
+  countCollected?: (items: T[]) => number
 ): Promise<CollectedSearchPages<T>> {
   const safeLimit = Number.isFinite(limit) ? Math.max(0, Math.min(1000, Math.floor(limit))) : 0;
   if (safeLimit === 0) return { items: [], partial: false };
@@ -45,7 +52,10 @@ export async function collectSearchPagesDetailed<T extends { id: string }>(
       if (!item?.id || seenIds.has(item.id)) continue;
       seenIds.add(item.id);
       collected.push(item);
-      if (collected.length >= safeLimit) return { items: collected, partial: false };
+      if (!countCollected && collected.length >= safeLimit) return { items: collected, partial: false };
+    }
+    if (countCollected && countCollected(collected) >= safeLimit) {
+      return { items: collected, partial: false };
     }
     if (pagesProcessed + 1 >= pageLimit) break;
     const tokens = Array.isArray(page.continuationTokens) ? page.continuationTokens : [];
@@ -72,9 +82,10 @@ export async function collectSearchPages<T extends { id: string }>(
   initialPage: SearchPage<T>,
   limit: number,
   fetchPage: (continuation: string) => Promise<SearchPage<T>>,
-  maxPages = 6
+  maxPages = 6,
+  countCollected?: (items: T[]) => number
 ): Promise<T[]> {
-  const { items } = await collectSearchPagesDetailed(initialPage, limit, fetchPage, maxPages);
+  const { items } = await collectSearchPagesDetailed(initialPage, limit, fetchPage, maxPages, countCollected);
   return items;
 }
 
