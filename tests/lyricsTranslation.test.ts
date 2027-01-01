@@ -35,3 +35,43 @@ test("falls back to GTX when MyMemory quota is exhausted", async () => {
     globalThis.fetch = originalFetch;
   }
 });
+
+test("persistent cache per song/language/line works offline", async () => {
+  const { setLyricsTranslationStorage, translationCacheKey } = await import("../services/lyricsTranslation");
+  const store = new Map<string, string>();
+  const storage = {
+    getItem: async (k: string) => store.get(k) ?? null,
+    setItem: async (k: string, v: string) => { store.set(k, v); },
+    multiGet: async (ks: string[]) => ks.map((k) => [k, store.get(k) ?? null] as const),
+    multiSet: async (ps: [string, string][]) => { for (const [k, v] of ps) store.set(k, v); }
+  };
+  const line = "Persistent cache unique line xyz";
+  store.set(translationCacheKey("song1", "en", line), JSON.stringify({ source: line, translated: "Cached offline", savedAt: 1 }));
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async () => { throw new Error("offline"); }) as typeof fetch;
+  try {
+    const out = await translateLyricLines([{ time: 1, text: line }], "en", undefined, { songKey: "song1", storage });
+    assert.deepEqual(out, ["Cached offline"]);
+    // Different song does not reuse another song's entry.
+    await assert.rejects(
+      translateLyricLines([{ time: 1, text: line + " other" }], "en", undefined, { songKey: "song2", storage }),
+      /could not translate/
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+    setLyricsTranslationStorage(undefined);
+  }
+});
+
+test("quota failure is honest when both providers 429", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async () => new Response("{}", { status: 429 })) as typeof fetch;
+  try {
+    await assert.rejects(
+      translateLyricLines([{ time: 1, text: "Quota unique line abc" }], "en", undefined, { songKey: "q", storage: null }),
+      /quota reached/i
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

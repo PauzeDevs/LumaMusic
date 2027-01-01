@@ -4,9 +4,127 @@ import type { LyricLine } from "./lyrics";
 const CACHE_LIMIT = 80;
 const cache = new Map<string, string>();
 
-/** Drop cached lyric translations (clear-local-data). */
-export function clearLyricsTranslationCache(): void {
+export const TRANSLATION_CACHE_PREFIX = "lumamusic.lyricsTranslation.v1:";
+const TRANSLATION_CACHE_INDEX_KEY = TRANSLATION_CACHE_PREFIX + "__index";
+const PERSISTENT_CACHE_LIMIT = 500;
+
+export type TranslationCacheStorage = {
+  getItem: (key: string) => Promise<string | null>;
+  setItem: (key: string, value: string) => Promise<void>;
+  removeItem?: (key: string) => Promise<void>;
+  getAllKeys?: () => Promise<readonly string[]>;
+  multiGet?: (keys: string[]) => Promise<readonly (readonly [string, string | null])[]>;
+  multiSet?: (pairs: [string, string][]) => Promise<void>;
+  multiRemove?: (keys: string[]) => Promise<void>;
+};
+
+let storageOverride: TranslationCacheStorage | null | undefined;
+
+/** Test seam; pass null to disable persistence. */
+export function setLyricsTranslationStorage(storage: TranslationCacheStorage | null | undefined): void {
+  storageOverride = storage;
+}
+
+function persistentStorage(): TranslationCacheStorage | null {
+  if (storageOverride !== undefined) return storageOverride;
+  try {
+    // Lazy require so Node tests importing this module never load the
+    // React Native AsyncStorage native bridge.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const mod = require("@react-native-async-storage/async-storage");
+    return (mod?.default ?? mod) as TranslationCacheStorage;
+  } catch {
+    return null;
+  }
+}
+
+function hashLine(text: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(36);
+}
+
+/** Persistent cache key: per song, per language, per line. */
+export function translationCacheKey(songKey: string, language: string, line: string): string {
+  return `${TRANSLATION_CACHE_PREFIX}${encodeURIComponent(songKey || "shared")}:${language}:${hashLine(line)}`;
+}
+
+async function readPersistent(
+  storage: TranslationCacheStorage,
+  keys: string[]
+): Promise<Map<string, string>> {
+  const found = new Map<string, string>();
+  try {
+    const pairs = storage.multiGet
+      ? await storage.multiGet(keys)
+      : await Promise.all(keys.map(async (key) => [key, await storage.getItem(key)] as const));
+    for (const [key, raw] of pairs) {
+      if (!raw) continue;
+      try {
+        const parsed = JSON.parse(raw) as { source?: unknown; translated?: unknown };
+        if (typeof parsed.source === "string" && typeof parsed.translated === "string" && parsed.translated.trim()) {
+          found.set(key, JSON.stringify(parsed));
+        }
+      } catch { /* corrupt entry: ignore, will be overwritten */ }
+    }
+  } catch { /* storage unavailable: translation still works uncached */ }
+  return found;
+}
+
+async function writePersistent(
+  storage: TranslationCacheStorage,
+  entries: Array<{ key: string; source: string; translated: string }>
+): Promise<void> {
+  if (!entries.length) return;
+  try {
+    const now = Date.now();
+    const pairs: [string, string][] = entries.map((entry) => [
+      entry.key,
+      JSON.stringify({ source: entry.source, translated: entry.translated, savedAt: now })
+    ]);
+    if (storage.multiSet) await storage.multiSet(pairs);
+    else await Promise.all(pairs.map(([key, value]) => storage.setItem(key, value)));
+    // Bounded index for eviction + clear-local-data.
+    let index: string[] = [];
+    try {
+      const raw = await storage.getItem(TRANSLATION_CACHE_INDEX_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      if (Array.isArray(parsed)) index = parsed.filter((k): k is string => typeof k === "string");
+    } catch { index = []; }
+    for (const [key] of pairs) {
+      index = index.filter((k) => k !== key);
+      index.push(key);
+    }
+    const evicted = index.splice(0, Math.max(0, index.length - PERSISTENT_CACHE_LIMIT));
+    if (evicted.length) {
+      if (storage.multiRemove) await storage.multiRemove(evicted).catch(() => undefined);
+      else if (storage.removeItem) await Promise.all(evicted.map((k) => storage.removeItem!(k).catch(() => undefined)));
+    }
+    await storage.setItem(TRANSLATION_CACHE_INDEX_KEY, JSON.stringify(index));
+  } catch { /* persistence is best-effort */ }
+}
+
+/** Drop cached lyric translations, memory + persistent (clear-local-data). */
+export async function clearLyricsTranslationCache(): Promise<void> {
   cache.clear();
+  const storage = persistentStorage();
+  if (!storage) return;
+  try {
+    let keys: string[] = [];
+    if (storage.getAllKeys) {
+      keys = (await storage.getAllKeys()).filter((k) => k.startsWith(TRANSLATION_CACHE_PREFIX));
+    } else {
+      const raw = await storage.getItem(TRANSLATION_CACHE_INDEX_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      if (Array.isArray(parsed)) keys = parsed.filter((k): k is string => typeof k === "string");
+      keys.push(TRANSLATION_CACHE_INDEX_KEY);
+    }
+    if (storage.multiRemove) await storage.multiRemove(keys);
+    else if (storage.removeItem) await Promise.all(keys.map((k) => storage.removeItem!(k)));
+  } catch { /* best-effort */ }
 }
 // MyMemory's query limit is in bytes. Counting characters undercounted
 // Punjabi/Hindi lines (3 bytes per character in UTF-8) by ~3x.
@@ -121,7 +239,7 @@ async function translateBatchMyMemory(lines: string[], language: string, signal?
   const source = lines.join(`\n${LINE_DELIMITER}\n`);
   const params = new URLSearchParams({ q: source, langpair: `auto|${language}` });
   const response = await fetchWithTimeout(`https://api.mymemory.translated.net/get?${params.toString()}`, signal);
-  if (!response.ok) throw new Error(`Translation service returned ${response.status}.`);
+  if (!response.ok) throw new Error(response.status === 429 ? "Translation quota reached (429)." : `Translation service returned ${response.status}.`);
   const payload = await readBoundedJson<{
     responseStatus?: number | string;
     responseData?: { translatedText?: unknown };
@@ -137,7 +255,7 @@ async function translateBatchGtx(lines: string[], language: string, signal?: Abo
   const source = lines.join(`\n${LINE_DELIMITER}\n`);
   const params = new URLSearchParams({ client: "gtx", sl: "auto", tl: language, dt: "t", q: source });
   const response = await fetchWithTimeout(`https://translate.googleapis.com/translate_a/single?${params.toString()}`, signal);
-  if (!response.ok) throw new Error(`Translation fallback returned ${response.status}.`);
+  if (!response.ok) throw new Error(response.status === 429 ? "Translation quota reached (429)." : `Translation fallback returned ${response.status}.`);
   const payload = await readBoundedJson<unknown>(response, MAX_RESPONSE_BYTES, "Translation fallback");
   const translated = parseGtxTranslation(payload);
   if (!translated) throw new Error("Translation fallback could not translate this section.");
@@ -160,7 +278,8 @@ async function translateBatch(lines: string[], language: string, signal?: AbortS
 export async function translateLyricLines(
   lines: LyricLine[],
   language: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  options?: { songKey?: string; storage?: TranslationCacheStorage | null }
 ): Promise<string[]> {
   if (!/^[a-z]{2,3}(?:-[A-Za-z]{2,8})?$/.test(language ?? "")) {
     throw new Error("Unsupported translation language.");
@@ -185,8 +304,35 @@ export async function translateLyricLines(
     else pendingByText.set(text, [index]);
   });
 
-  const pending = [...pendingByText.entries()].map(([text, indexes]) => ({ text, indexes }));
+  let pending = [...pendingByText.entries()].map(([text, indexes]) => ({ text, indexes }));
+  // Persistent per-song/language/line cache, checked before any network
+  // call so a previously translated song works fully offline.
+  const songKey = options?.songKey ?? "shared";
+  const storage = options?.storage !== undefined ? options.storage : persistentStorage();
+  if (storage && pending.length) {
+    const keys = pending.map((item) => translationCacheKey(songKey, language, item.text));
+    const stored = await readPersistent(storage, keys);
+    if (stored.size) {
+      const remaining: typeof pending = [];
+      pending.forEach((item, i) => {
+        const raw = stored.get(keys[i]);
+        let hit: string | null = null;
+        if (raw) {
+          try {
+            const parsed = JSON.parse(raw) as { source?: unknown; translated?: unknown };
+            if (parsed.source === item.text && typeof parsed.translated === "string") hit = parsed.translated;
+          } catch { hit = null; }
+        }
+        if (hit) {
+          for (const index of item.indexes) output[index] = hit;
+          cache.set(`${language}::${item.text}`, hit);
+        } else remaining.push(item);
+      });
+      pending = remaining;
+    }
+  }
   let anyBatchSucceeded = false;
+  let quotaFailed = false;
   let anyBatchFailed = false;
 
   for (let start = 0; start < pending.length;) {
@@ -234,6 +380,7 @@ export async function translateLyricLines(
         // Partial failure: keep the lines that did translate; this group
         // falls back to the original text instead of discarding everything.
         anyBatchFailed = true;
+        if (error instanceof Error && /quota|429/i.test(error.message)) quotaFailed = true;
         translatedChunks.push(...group);
         for (let i = 0; i < group.length; i++) chunkSucceeded.push(false);
       }
@@ -251,6 +398,13 @@ export async function translateLyricLines(
       // otherwise masquerade as the translation all session.
       if (!complete) continue;
       cache.set(`${language}::${item.text}`, value);
+      if (storage) {
+        void writePersistent(storage, [{
+          key: translationCacheKey(songKey, language, item.text),
+          source: item.text,
+          translated: value
+        }]);
+      }
       while (cache.size > CACHE_LIMIT) {
         const oldest = cache.keys().next().value;
         if (oldest === undefined) break;
@@ -261,7 +415,9 @@ export async function translateLyricLines(
   // Everything failed: surface the error so the UI can say so, instead of
   // silently presenting the original as a "translation".
   if (anyBatchFailed && !anyBatchSucceeded && pending.length > 0) {
-    throw new Error("Translation service could not translate these lyrics.");
+    throw new Error(quotaFailed
+      ? "Translation quota reached for now. Cached translations still work offline — try again later."
+      : "Translation service could not translate these lyrics.");
   }
   return output;
 }

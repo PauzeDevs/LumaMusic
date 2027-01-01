@@ -38,7 +38,7 @@ export default function LyricsScreen() {
   const [lyrics, setLyrics] = useState<LyricsState>({ status: "unconfigured" });
   const [translationLanguage, setTranslationLanguage] = useState<string | null>(null);
   const [translatedLines, setTranslatedLines] = useState<string[] | null>(null);
-  const [translationError, setTranslationError] = useState(false);
+  const [translationError, setTranslationError] = useState<string | null>(null);
   const [selectionAnchor, setSelectionAnchor] = useState<number | null>(null);
   const [selectedLines, setSelectedLines] = useState<number[]>([]);
   const [sharePreviewOpen, setSharePreviewOpen] = useState(false);
@@ -84,7 +84,7 @@ export default function LyricsScreen() {
     setSelectedLines([]);
     setSharePreviewOpen(false);
     setTranslatedLines(null);
-    setTranslationError(false);
+    setTranslationError(null);
     lineOffsets.current = [];
   }, [track?.id]);
 
@@ -161,17 +161,17 @@ export default function LyricsScreen() {
   useEffect(() => {
     if (!translationLanguage || lyrics.status !== "available") {
       setTranslatedLines(null);
-      setTranslationError(false);
+      setTranslationError(null);
       return;
     }
     const controller = new AbortController();
     setTranslatedLines(null);
-    setTranslationError(false);
-    translateLyricLines(lyrics.lines, translationLanguage, controller.signal)
+    setTranslationError(null);
+    translateLyricLines(lyrics.lines, translationLanguage, controller.signal, { songKey: track?.id ?? track?.title ?? "shared" })
       .then(setTranslatedLines)
-      .catch(() => { if (!controller.signal.aborted) setTranslationError(true); });
+      .catch((error) => { if (!controller.signal.aborted) setTranslationError(error instanceof Error ? error.message : "Translation unavailable. Try again later."); });
     return () => controller.abort();
-  }, [lyrics, translationLanguage]);
+  }, [lyrics, translationLanguage, track?.id, track?.title]);
 
   const chooseTranslation = () => {
     const options = [
@@ -287,7 +287,7 @@ export default function LyricsScreen() {
           </ScrollView>
           {scrollHeld && isSynced ? <Pressable onPress={returnToCurrentLine} style={styles.returnPill} accessibilityRole="button" accessibilityLabel="Back to current line"><Ionicons name="locate-outline" size={15} color="#FFFFFF" /><Text style={styles.returnPillText}>Back to current line</Text></Pressable> : null}
           {translationLanguage && !translatedLines && !translationError ? <View style={styles.translationPill}><ActivityIndicator size="small" color="#FFFFFF" /><Text style={styles.translationPillText}>Translating lyrics…</Text></View> : null}
-          {translationError ? <View style={styles.translationPill}><Text style={styles.translationPillText}>Translation unavailable — tap the language icon to retry</Text></View> : null}
+          {translationError ? <View style={styles.translationPill}><Text style={styles.translationPillText}>{translationError}</Text></View> : null}
           <View style={styles.providerFooter}>
             <Text style={styles.providerText}>{selectionAnchor !== null ? "Tap more lines to extend your selection (up to 6)" : "Tap a synced line to jump · long-press to share lyrics"}</Text>
             {isSynced ? <View style={styles.syncControlRow}>
