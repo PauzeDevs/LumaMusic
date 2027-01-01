@@ -41,6 +41,23 @@ test("release signing config is injected and used when credentials exist", () =>
   assert.match(out, /release \{[^}]*signingConfig \(\(System\.getenv\("LUMA_UPLOAD_STORE_FILE"\)[^}]*\? signingConfigs\.release : signingConfigs\.debug\)/);
 });
 
+test("partial signing credentials fail in the guard, naming missing variables only", () => {
+  const out = applyReleaseSigning(TEMPLATE);
+  for (const name of [
+    "LUMA_UPLOAD_STORE_FILE",
+    "LUMA_UPLOAD_STORE_PASSWORD",
+    "LUMA_UPLOAD_KEY_ALIAS",
+    "LUMA_UPLOAD_KEY_PASSWORD",
+  ]) {
+    assert.ok(out.includes(`"${name}"`), `guard checks ${name}`);
+  }
+  assert.match(out, /partially configured; missing:/);
+  assert.match(out, /missingSigningVars\.join/);
+  // The workflow-name fallback must warn so it is not mistaken for the
+  // explicit opt-in, and must say how to remove it.
+  assert.match(out, /allowed by workflow-name recognition/);
+});
+
 test("applying the plugin twice is a no-op", () => {
   const once = applyReleaseSigning(TEMPLATE);
   assert.equal(applyReleaseSigning(once), once);

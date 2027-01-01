@@ -36,5 +36,9 @@ owner's own device testing, not public distribution.
 ## Other notable components
 
 - Expo / React Native and the JavaScript dependencies in `package.json` are
-  predominantly MIT-licensed; their licence texts ship in `node_modules`.
+  predominantly MIT-licensed (the rest are ISC/BSD/Apache-2.0/MPL-2.0 and
+  similar; no GPL-only JavaScript packages); their licence texts ship in
+  `node_modules`.
+- AndroidX Media3 (`androidx.media3:*`, pinned in
+  `modules/luma-audio-engine/android/build.gradle`) is Apache-2.0 (Google).
 - `com.android.tools:desugar_jdk_libs_nio` is Apache-2.0 (Google).
