@@ -13,6 +13,33 @@ export function getLyricSeekPosition(lineTime: number | null, syncOffsetMs: numb
   const offsetSeconds = Number.isFinite(syncOffsetMs) ? syncOffsetMs / 1000 : 0;
   return Math.max(0, lineTime + offsetSeconds);
 }
+export function isSyncedLyrics(state: LyricsState): boolean {
+  return state.status === "available" && state.lines.some((line) => line.time !== null);
+}
+
+/** Never downgrade synced lyrics to plain for the same song on a refetch
+ * (duration/metadata healing changes the cache key and a later lookup can
+ * return a plain record — the plain/synced flip at song end). */
+export function preferSyncedLyrics(previous: LyricsState, next: LyricsState): LyricsState {
+  if (isSyncedLyrics(previous) && !isSyncedLyrics(next)) return previous;
+  return next;
+}
+
+/** Active line with hysteresis: native position jitter around a line
+ * boundary must not flicker between two lines (Heaven/Chaa). Going
+ * backwards requires a real seek (>0.4s before the line start). */
+export function stableActiveLyricIndex(
+  lines: readonly LyricLine[], position: number, previousIndex: number
+): number {
+  let raw = -1;
+  lines.forEach((line, index) => { if (line.time !== null && line.time <= position) raw = index; });
+  if (raw < previousIndex && previousIndex >= 0) {
+    const prevTime = lines[previousIndex]?.time;
+    if (prevTime !== null && prevTime !== undefined && position >= prevTime - 0.4) return previousIndex;
+  }
+  return raw;
+}
+
 export type LyricsState =
   | { status: "unconfigured" | "loading" | "not_found" | "restricted" | "error" }
   | { status: "available"; lines: LyricLine[]; provider: string; copyright?: string; attribution?: { text: string; url?: string } };
@@ -137,9 +164,15 @@ export function parseLrc(value: string): LyricLine[] {
     }
   }
 
-  return decorated
+  const sorted = decorated
     .sort((a, b) => a.sortKey - b.sortKey || a.index - b.index)
     .map(({ line }) => line);
+  // Drop adjacent exact duplicates (same timestamp + text) that some
+  // records repeat — they render as overlapping/flickering lines.
+  return sorted.filter((line, i) => {
+    const prev = sorted[i - 1];
+    return !(prev && prev.time === line.time && prev.text === line.text);
+  });
 }
 
 function normalize(value: unknown): string {

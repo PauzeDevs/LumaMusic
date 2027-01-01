@@ -21,7 +21,7 @@ import { GlassActionPill } from "../components/GlassPills";
 import { LyricsQuoteIcon } from "../components/LyricsQuoteIcon";
 import { YouTubeMusicVideoPlayer, type YouTubeMusicVideoPlayerHandle } from "../components/YouTubeMusicVideoPlayer";
 import { findMatchingYouTubeMusicVideo, hasMusicVideo, isValidYouTubeVideoId } from "../services/youtubeMusicVideoMatch";
-import { getLyrics, type LyricsState } from "../services/lyrics";
+import { getLyrics, preferSyncedLyrics, stableActiveLyricIndex, type LyricsState } from "../services/lyrics";
 import { artworkUrlForSize, bestArtworkUrl } from "../services/artworkUrl";
 import { isLikedId } from "../services/likedSet";
 import { Artwork } from "../components/Artwork";
@@ -201,7 +201,7 @@ const LyricLine = memo(function LyricLine({ styles, index, text, words, playback
       // Clamp spring overshoot: opacity must never dip to invisible.
       opacity: opacity.interpolate({ inputRange: [0, 0.3, 1], outputRange: [0.3, 0.3, 1], extrapolate: "clamp" as const }),
       transformOrigin: "left center" as const,
-      transform: [{ scale }]
+      transform: [{ scale: scale.interpolate({ inputRange: [0.96, 1.03], outputRange: [0.96, 1.03], extrapolate: "clamp" as const }) }]
     }),
     [opacity, scale]
   );
@@ -243,8 +243,20 @@ function useLyricsPosition(): number {
     return () => clearInterval(id);
   }, [isPlaying]);
   const offsetSeconds = lyricsSyncOffsetMs / 1000;
-  if (!isPlaying) return position - offsetSeconds;
-  return anchor.current.position + (now - anchor.current.at) / 1000 + 0.15 - offsetSeconds;
+  const candidate = !isPlaying
+    ? position - offsetSeconds
+    : anchor.current.position + (now - anchor.current.at) / 1000 + 0.15 - offsetSeconds;
+  // Monotonic while playing: extrapolated position runs ahead of the
+  // next native tick, which then snaps it backwards across a line
+  // boundary and flickers the active line. A real seek back (>0.4s)
+  // still resets.
+  const last = useRef(candidate);
+  if (!isPlaying || candidate < last.current - 0.4 || candidate > last.current + 2) {
+    last.current = candidate;
+  } else if (candidate > last.current) {
+    last.current = candidate;
+  }
+  return last.current;
 }
 
 const LyricsOverlay = memo(function LyricsOverlay({
@@ -292,21 +304,32 @@ const LyricsOverlay = memo(function LyricsOverlay({
     });
     return () => { scrollY.removeListener(id); scrollAnimation.current?.stop(); };
   }, [scrollY]);
+  const trackKey = `${track.id}::${track.title}::${track.artist}`;
+  const trackRef = useRef(track);
+  trackRef.current = track;
+  const loadedKeyRef = useRef<string | null>(null);
   useEffect(() => {
     let cancelled = false;
-    setOverlayLyrics({ status: "loading" });
-    lyricLineOffsets.current = [];
-    hasScrolledOnce.current = false;
-    scrollHeldRef.current = false;
-    setScrollHeld(false);
-    getLyrics(track, lyricsProvider).then((result) => { if (!cancelled) setOverlayLyrics(result); })
-      .catch(() => { if (!cancelled) setOverlayLyrics({ status: "error" }); });
+    const sameSong = loadedKeyRef.current === trackKey;
+    if (!sameSong) {
+      setOverlayLyrics({ status: "loading" });
+      lyricLineOffsets.current = [];
+      hasScrolledOnce.current = false;
+      scrollHeldRef.current = false;
+      setScrollHeld(false);
+    }
+    getLyrics(trackRef.current, lyricsProvider).then((result) => {
+      if (cancelled) return;
+      loadedKeyRef.current = trackKey;
+      setOverlayLyrics((prev) => sameSong ? preferSyncedLyrics(prev, result) : result);
+    }).catch(() => { if (!cancelled && !sameSong) setOverlayLyrics({ status: "error" }); });
     return () => { cancelled = true; };
-  }, [track, lyricsProvider]);
+  }, [trackKey, lyricsProvider]);
+  const prevActiveRef = useRef(-1);
   const activeLyricIndex = useMemo(() => {
-    if (overlayLyrics.status !== "available") return -1;
-    let active = -1;
-    overlayLyrics.lines.forEach((line, index) => { if (line.time !== null && line.time <= playbackPosition) active = index; });
+    if (overlayLyrics.status !== "available") { prevActiveRef.current = -1; return -1; }
+    const active = stableActiveLyricIndex(overlayLyrics.lines, playbackPosition, prevActiveRef.current);
+    prevActiveRef.current = active;
     return active;
   }, [overlayLyrics, playbackPosition]);
   const overlaySynced = overlayLyrics.status === "available" && overlayLyrics.lines.some((line) => line.time !== null);
@@ -1087,7 +1110,7 @@ function createStyles(colors: ThemePalette, isDark: boolean, surfaceStyle: Surfa
   lyricsHeaderTitle: { color: "#FFFFFF", fontSize: 19, fontWeight: "700" },
   lyricsHeaderArtist: { color: "rgba(255,255,255,0.72)", fontSize: 16, marginTop: 2 },
   lyricsScroll: { flex: 1 },
-  lyricsContent: { paddingBottom: 180, gap: 26, paddingLeft: 6, paddingRight: 6 },
+  lyricsContent: { paddingBottom: 180, gap: 30, paddingLeft: 6, paddingRight: 6 },
   lyricLine: { color: "#FFFFFF", fontSize: 31, lineHeight: 42, minHeight: 42, fontWeight: "800", letterSpacing: -0.4, paddingLeft: 4 },
   lyricLineActive: { color: "#FFFFFF" },
   lyricsState: { flex: 1, alignItems: "flex-start", gap: 14, paddingTop: 30 },
