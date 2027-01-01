@@ -433,7 +433,7 @@ export default function NowPlayingScreen() {
   const isDark = true;
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const track = usePlayerStore((s) => s.currentTrack);
+  const track = usePlayerStore((s) => s.displayTrack ?? s.currentTrack);
   const isPlaying = usePlayerStore((s) => s.isPlaying);
   const isBuffering = usePlayerStore((s) => s.isBuffering);
   // No playbackPosition/playbackDuration subscription here: position ticks

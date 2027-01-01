@@ -19,7 +19,11 @@ export default function QueueScreen() {
   const moveQueueTrack = usePlayerStore((s) => s.moveQueueTrack);
   const clearQueue = usePlayerStore((s) => s.clearQueue);
   const { playTrack } = useAudioEngine();
-  const currentIndex = usePlayerStore((s) => s.currentQueueIndex);
+  const currentIndex = usePlayerStore((s) => {
+    if (!s.displayTrack) return s.currentQueueIndex;
+    const i = s.queue.findIndex((item) => item.id === s.displayTrack?.id);
+    return i >= 0 ? i : s.currentQueueIndex;
+  });
   const automixEnabled = usePreferencesStore((s) => s.automixEnabled);
   const setAutomixEnabled = usePreferencesStore((s) => s.setAutomixEnabled);
   const autoplayEnabled = usePreferencesStore((s) => s.autoplayEnabled);

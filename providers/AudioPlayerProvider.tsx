@@ -285,6 +285,7 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
     const hadPreload = preloadedNativeNextTrack.current !== null || crossfadeTriggeredForTrack.current !== null;
     preloadedNativeNextTrack.current = null;
     crossfadeTriggeredForTrack.current = null;
+    usePlayerStore.getState().setDisplayTrack(null);
     if (hadPreload) ignoreRejection(cancelNativeAudioCrossfade());
   }, []);
 
@@ -1690,6 +1691,7 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
       if (preload && preload.track.id === event.trackId) {
         preloadedNativeNextTrack.current = null;
         crossfadeTriggeredForTrack.current = null;
+        usePlayerStore.getState().setDisplayTrack(null);
       }
     });
     const sleepFired = addNativeAudioSleepTimerFiredListener(() => {
@@ -1747,11 +1749,19 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
         ? nativeState.durationSeconds
         : Math.max(0, track.durationMs / 1000);
       latest.setDecodedAudioFormat(nativeState.decodedAudioFormat ?? null);
+      const display = latest.displayTrack;
+      const showingIncoming = Boolean(display && nativeState.incomingTrackId === display.id);
       setPlaybackStatus({
         isPlaying: nativeState.isPlaying,
         isBuffering: nativeState.isBuffering,
-        playbackPosition: Math.max(0, nativeState.positionSeconds),
-        playbackDuration: duration,
+        playbackPosition: showingIncoming
+          ? Math.max(0, nativeState.incomingPositionSeconds ?? 0)
+          : Math.max(0, nativeState.positionSeconds),
+        playbackDuration: showingIncoming && (nativeState.incomingDurationSeconds ?? 0) > 0
+          ? nativeState.incomingDurationSeconds as number
+          : showingIncoming && display
+            ? Math.max(0, display.durationMs / 1000)
+            : duration,
         playbackError: nativeState.error ?? null
       });
       if (nativeState.isPlaying && !nativeState.error) {
@@ -1941,6 +1951,8 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
       })) {
         prepared.starting = true;
         crossfadeTriggeredForTrack.current = track.id;
+        // UI switches to incoming song at fade start (title/artwork/lyrics/queue).
+        usePlayerStore.getState().setDisplayTrack(prepared.track);
         const automixPlan = crossfadePrefs.automixEnabled
           ? prepared.automixPlan ?? planTransitionWithRules({
               outgoing: { title: track.title, artist: track.artist, genre: track.genre, durationSeconds: duration, bpm: latestNativeBpm.current.outgoing, musicalKey: track.musicalKey, energy: track.energy },
@@ -1949,6 +1961,7 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
             })
           : null;
         ignoreRejection(startNativeAudioCrossfade(automixPlan?.durationSeconds ?? transitionDuration, automixPlan).catch(() => {
+          usePlayerStore.getState().setDisplayTrack(null);
           if (preloadedNativeNextTrack.current === prepared) preloadedNativeNextTrack.current = null;
           crossfadeTriggeredForTrack.current = null;
           if (!preloadedNativeNextTrack.current) ignoreRejection(cancelNativeAudioCrossfade());

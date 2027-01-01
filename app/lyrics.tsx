@@ -30,7 +30,7 @@ export default function LyricsScreen() {
   const setLyricsProvider = usePreferencesStore((state) => state.setLyricsProvider);
   const lyricsSyncOffsetMs = usePreferencesStore((state) => state.lyricsSyncOffsetMs);
   const setLyricsSyncOffsetMs = usePreferencesStore((state) => state.setLyricsSyncOffsetMs);
-  const track = usePlayerStore((state) => state.currentTrack);
+  const track = usePlayerStore((state) => state.displayTrack ?? state.currentTrack);
   const { seekTo } = useAudioEngine();
   const position = usePlayerStore((state) => state.playbackPosition);
   const adjustedPosition = position - lyricsSyncOffsetMs / 1000;
