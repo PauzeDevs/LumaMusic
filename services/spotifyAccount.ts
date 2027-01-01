@@ -37,7 +37,7 @@ export {
  */
 const TOKENS_KEY = "lumamusic-spotify-tokens";
 const PENDING_KEY = "lumamusic-spotify-pending-auth";
-const MAX_ENTRIES = 500;
+const MAX_ENTRIES = 300;
 
 type SpotifyTokens = { accessToken: string; refreshToken: string; expiresAt: number };
 

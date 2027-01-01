@@ -167,7 +167,7 @@ export default function ListenScreen() {
                       {[0, 1, 2, 3, 4, 5].map((n) => <View key={n} style={[styles.editorialDiamond, { backgroundColor: item.palette[1] }]} />)}
                     </View>
                   )}
-                  <View style={styles.editorialLogoPill}><LumaWordmark height={15} /></View>
+                  <View style={styles.editorialLogoPill}><LumaWordmark height={30} /></View>
                   <Text style={styles.editorialCoverTitle} numberOfLines={2}>{item.cover}</Text>
                 </View>
                 <Text numberOfLines={1} style={styles.cardTitle}>{item.title}</Text>
@@ -254,7 +254,7 @@ function createStyles(colors: ThemePalette, radius: ThemeRadius) { return StyleS
   editorialScrim: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(0,0,0,0.28)" },
   editorialPattern: { ...StyleSheet.absoluteFill, flexDirection: "row", flexWrap: "wrap", padding: 14, gap: 13, alignContent: "center", justifyContent: "center" },
   editorialDiamond: { width: 34, height: 34, transform: [{ rotate: "45deg" }], opacity: 0.55, borderRadius: 6 },
-  editorialLogoPill: { position: "absolute", top: 10, left: 10, borderRadius: 6, overflow: "hidden", backgroundColor: "#EFE0C8" },
+  editorialLogoPill: { position: "absolute", top: 10, left: 10 },
   editorialLogo: { width: 74, height: 15 },
   editorialCoverTitle: { color: "#FFFFFF", fontSize: 27, lineHeight: 31, fontWeight: "800", letterSpacing: -0.5 },
   hopGrid: { paddingHorizontal: 20, flexDirection: "row", flexWrap: "wrap", gap: 12 },

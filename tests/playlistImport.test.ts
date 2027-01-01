@@ -38,7 +38,7 @@ test("deduplicates entries without silently capping at 100", () => {
 test("reports truncation past the import cap instead of dropping silently", () => {
   const rows = ["Track Name,Artist", ...Array.from({ length: 520 }, (_, index) => `Song ${index},Artist`)];
   const result = parsePlaylistExportDetailed(rows.join("\n"));
-  assert.equal(result.entries.length, 500);
+  assert.equal(result.entries.length, 300);
   assert.equal(result.totalFound, 520);
   assert.equal(result.truncated, true);
 });
