@@ -20,6 +20,9 @@ import { getFeaturedPlaylists, getDiscoveryTracks, searchYouTubeMusicTracks } fr
 import type { ThemePalette } from "../../theme/colors";
 import type { ThemeRadius } from "../../theme/themeModules";
 import type { MusicTrack } from "../../types/music";
+import { useBottomContentPadding } from "../../components/bottomChrome";
+import { Artwork } from "../../components/Artwork";
+import { artworkUrlForSize } from "../../services/artworkUrl";
 
 /** "#RGB" / "#RRGGBB" -> "rgba(r,g,b,alpha)"; anything else passes through. */
 function hexToRgba(hex: string, alpha: number): string {
@@ -37,6 +40,7 @@ function hexToRgba(hex: string, alpha: number): string {
  */
 export default function ListenScreen() {
   const { colors, radius, themeModule, isDark } = useTheme();
+  const bottomPadding = useBottomContentPadding(true);
   const styles = useMemo(() => createStyles(colors, radius, isDark), [colors, radius, isDark]);
   const { playTrack } = useAudioEngine();
   const recentTracks = useLibraryStore((state) => state.recentTracks);
@@ -56,7 +60,7 @@ export default function ListenScreen() {
 
   const trackCard = (track: MusicTrack, queue: MusicTrack[], size = 156) => (
     <Pressable key={track.id} onPress={() => play(track, queue)} accessibilityRole="button" accessibilityLabel={`Play ${track.title} by ${track.artist}`} style={({ pressed }) => [styles.card, { width: size, opacity: pressed ? 0.82 : 1 }]}>
-      {track.artwork ? <Image source={{ uri: track.artwork }} style={[styles.cardArt, { width: size, height: size }]} /> : <View style={[styles.cardFallback, { width: size, height: size }]}><Ionicons name="musical-notes" size={30} color={colors.accent} /></View>}
+      <Artwork uri={track.artwork} size={size} radius={Math.max(8, radius.artwork - 2)} />
       <Text numberOfLines={1} style={styles.cardTitle}>{track.title}</Text>
       <Text numberOfLines={1} style={styles.cardSubtitle}>{track.artist}</Text>
     </Pressable>
@@ -99,7 +103,7 @@ export default function ListenScreen() {
   const topCharts = tracks.slice(0, 10);
 
   return <SafeAreaView style={styles.safe} edges={["top"]}>
-    <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}
+    <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={[styles.content, { paddingBottom: bottomPadding }]}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.accent} colors={[colors.accent]} progressBackgroundColor={colors.surface} />}>
       <ScreenHeader title="Home" trailing={
         <Pressable onPress={() => router.navigate("/(tabs)/profile")} accessibilityRole="button" accessibilityLabel="Your profile" hitSlop={8}>
@@ -144,7 +148,7 @@ export default function ListenScreen() {
           <View style={styles.hopGrid}>
             {recentShelf.slice(0, 4).map((track) => (
               <Pressable key={track.id} onPress={() => play(track, recentShelf)} accessibilityRole="button" accessibilityLabel={`Play ${track.title} by ${track.artist}`} style={({ pressed }) => [styles.hopCard, { opacity: pressed ? 0.82 : 1 }]}>
-                {track.artwork ? <Image source={{ uri: track.artwork }} style={styles.hopArt} /> : <View style={[styles.hopArt, styles.hopArtFallback]}><Ionicons name="musical-notes" size={20} color={colors.accent} /></View>}
+                <Artwork uri={track.artwork} size={52} radius={Math.max(8, radius.artwork - 4)} />
                 <View style={styles.hopCopy}>
                   <Text numberOfLines={1} style={styles.hopTitle}>{track.title}</Text>
                   <Text numberOfLines={1} style={styles.cardSubtitle}>{track.artist}</Text>
@@ -195,7 +199,7 @@ export default function ListenScreen() {
                 accessibilityState={{ disabled: !playlist.sourcePlaylistId }}
                 onPress={() => { if (playlist.sourcePlaylistId) pushOnce({ pathname: "/playlist/[id]", params: { id: playlist.sourcePlaylistId, title: playlist.title, artwork: playlist.artwork } }); }}
                 style={({ pressed }) => [styles.card, { opacity: !playlist.sourcePlaylistId ? 0.55 : pressed ? 0.82 : 1 }]}>
-                {playlist.artwork ? <Image source={{ uri: playlist.artwork }} style={styles.cardArt} /> : <View style={styles.cardFallback}><Ionicons name="albums" size={30} color={colors.accent} /></View>}
+                <Artwork uri={playlist.artwork ?? ""} size={156} radius={Math.max(8, radius.artwork - 2)} />
                 <Text numberOfLines={1} style={styles.cardTitle}>{playlist.title}</Text>
                 <Text numberOfLines={1} style={styles.cardSubtitle}>{playlist.subtitle ?? "Playlist"}</Text>
               </Pressable>
@@ -220,7 +224,7 @@ export default function ListenScreen() {
           : topCharts.map((track, index) => (
             <Pressable key={track.id} onPress={() => play(track, tracks)} style={({ pressed }) => [styles.chartRow, { opacity: pressed ? 0.7 : 1 }]} accessibilityRole="button" accessibilityLabel={`Number ${index + 1}: play ${track.title} by ${track.artist}`}>
               <Text style={styles.chartRank}>{index + 1}</Text>
-              {track.artwork ? <Image source={{ uri: track.artwork }} style={styles.chartArt} /> : <View style={styles.chartArtFallback}><Ionicons name="musical-notes" color={colors.accent} size={18} /></View>}
+              <Artwork uri={track.artwork} size={48} radius={Math.max(6, radius.artwork - 6)} />
               <View style={styles.chartCopy}>
                 <Text numberOfLines={1} style={styles.chartTitle}>{track.title}</Text>
                 <Text numberOfLines={1} style={styles.cardSubtitle}>{track.artist}</Text>

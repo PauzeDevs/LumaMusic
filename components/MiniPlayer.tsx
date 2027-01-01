@@ -11,6 +11,7 @@ import { usePreferencesStore } from "../store/preferences";
 import { useTheme } from "../theme/useTheme";
 import { createCoalescedCall } from "../services/coalescedCall";
 import { Artwork } from "./Artwork";
+import { MINI_PLAYER_HEIGHT, MINI_PLAYER_TAB_GAP, TAB_BAR_HEIGHT } from "./bottomChrome";
 import { AudioQualityBadge } from "./AudioQualityBadge";
 
 const TAB_PATHS = new Set(["/", "/search", "/library", "/profile"]);
@@ -45,8 +46,13 @@ function MiniProgress() {
   };
   const finish = () => { coalescedRef.current?.flush(); setScrubRatio(null); };
   const responder = useMemo(() => PanResponder.create({
-    onStartShouldSetPanResponder: () => durationRef.current > 0,
-    onMoveShouldSetPanResponder: () => durationRef.current > 0,
+    // Drag-only seek: the strip overlays the bottom of the transport
+    // buttons, so claiming the touch on press-down stole play/next taps
+    // (and seeked on a stray tap). Only a clear horizontal drag claims it;
+    // a tap falls through to the button underneath.
+    onStartShouldSetPanResponder: () => false,
+    onMoveShouldSetPanResponder: (_event, gesture) =>
+      durationRef.current > 0 && Math.abs(gesture.dx) > 10 && Math.abs(gesture.dx) > Math.abs(gesture.dy),
     onPanResponderGrant: (event) => update(event.nativeEvent.locationX),
     onPanResponderMove: (event) => update(event.nativeEvent.locationX),
     onPanResponderRelease: finish,
@@ -124,7 +130,7 @@ export function MiniPlayer() {
 
   if (!track || hidden) return null;
   const material = isDark ? glass.materialDark : glass.materialLight;
-  const bottom = TAB_PATHS.has(pathname) ? Math.max(insets.bottom, 10) + 68 : Math.max(insets.bottom, 10);
+  const bottom = TAB_PATHS.has(pathname) ? Math.max(insets.bottom, 10) + TAB_BAR_HEIGHT + MINI_PLAYER_TAB_GAP : Math.max(insets.bottom, 10);
 
   return (
     <Animated.View
@@ -157,13 +163,13 @@ export function MiniPlayer() {
           <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}><Text numberOfLines={1} style={[styles.miniArtist, { color: colors.muted, flexShrink: 1 }]}>{track.artist}</Text><AudioQualityBadge compact /></View>
         </View>
       </Pressable>
-      <Pressable onPress={() => void playPrevious()} hitSlop={8} style={styles.transportButton} accessibilityRole="button" accessibilityLabel="Previous track">
+      <Pressable onPress={() => void playPrevious()} hitSlop={4} style={styles.transportButton} accessibilityRole="button" accessibilityLabel="Previous track">
         <Ionicons name="play-back" size={24} color={colors.text} />
       </Pressable>
-      <Pressable onPress={togglePlayback} hitSlop={10} style={styles.transportButton} accessibilityRole="button" accessibilityLabel={showPause ? "Pause" : "Play"}>
+      <Pressable onPress={togglePlayback} hitSlop={4} style={styles.transportButton} accessibilityRole="button" accessibilityLabel={showPause ? "Pause" : "Play"}>
         <Ionicons name={showPause ? "pause" : "play"} size={28} color={colors.text} />
       </Pressable>
-      <Pressable onPress={() => void playNext()} hitSlop={10} style={styles.transportButton} accessibilityRole="button" accessibilityLabel="Next track">
+      <Pressable onPress={() => void playNext()} hitSlop={4} style={styles.transportButton} accessibilityRole="button" accessibilityLabel="Next track">
         <Ionicons name="play-forward" size={24} color={colors.text} />
       </Pressable>
       <MiniProgress />
@@ -173,16 +179,16 @@ export function MiniPlayer() {
 
 const styles = StyleSheet.create({
   mini: {
-    position: "absolute", left: 16, right: 16, height: 62, paddingHorizontal: 10,
+    position: "absolute", left: 16, right: 16, height: MINI_PLAYER_HEIGHT, paddingHorizontal: 10,
     borderRadius: 22, borderWidth: StyleSheet.hairlineWidth, flexDirection: "row",
     alignItems: "center", gap: 6, overflow: "hidden", zIndex: 50, elevation: 12,
     shadowColor: "#000", shadowOpacity: 0.18, shadowRadius: 20, shadowOffset: { width: 0, height: 8 }
   },
-  miniMain: { flex: 1, flexDirection: "row", alignItems: "center", gap: 10, minWidth: 0 },
+  miniMain: { flex: 1, flexDirection: "row", alignItems: "center", gap: 10, minWidth: 0, minHeight: 48 },
   miniCopy: { flex: 1, gap: 1, minWidth: 0 },
   miniTitle: { fontSize: 15, fontWeight: "600" },
   miniArtist: { fontSize: 13 },
-  transportButton: { width: 34, height: 44, alignItems: "center", justifyContent: "center" },
+  transportButton: { width: 40, height: 48, alignItems: "center", justifyContent: "center" },
   // Tall invisible hit strip along the bottom edge; the visible bar stays
   // thin and thickens slightly while scrubbing.
   progressTouch: { position: "absolute", bottom: 0, left: 0, right: 0, height: 20, justifyContent: "flex-end" },
