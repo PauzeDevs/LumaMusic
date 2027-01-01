@@ -42,11 +42,14 @@ export async function setOpenRouterApiKey(key: string): Promise<boolean> {
   return true;
 }
 
-export async function deleteOpenRouterApiKey(): Promise<void> {
+export async function deleteOpenRouterApiKey(): Promise<boolean> {
   cachedKey = null;
   try {
     await SecureStore().deleteItemAsync(KEY_NAME);
+    return true;
   } catch {
-    // Already gone / keystore unavailable.
+    // Keystore unavailable: report it so clear-local-data can warn
+    // instead of claiming the key is gone.
+    return false;
   }
 }

@@ -29,7 +29,7 @@ export default function PrivacyScreen() {
 
   const confirmClearLibrary = () => Alert.alert(
     "Clear all local data?",
-    "This permanently removes from this device:\n\n• Liked tracks, playlists and playlist covers\n• Recent listening history and listening statistics\n• Imported audio copies inside LumaMusic\n• Appearance and audio preferences\n• Installed modules, extensions and custom looks\n\nIt does not delete your original audio files outside LumaMusic, and it cannot erase logs held by music/lyrics providers you streamed from. This action cannot be undone.",
+    "This stops playback and permanently removes from this device:\n\n• Liked tracks, playlists and playlist covers\n• Recent listening history, listening statistics and the current queue\n• Imported audio copies inside LumaMusic and import history\n• Appearance and audio preferences\n• Installed modules, extensions and custom looks\n• Cached lyrics/translations, search results and your Muzo/OpenRouter keys\n\nIt does not delete your original audio files outside LumaMusic, and it cannot erase logs held by music/lyrics providers you streamed from. This action cannot be undone.",
     [
       { text: "Keep my data", style: "cancel" },
       { text: "Clear everything", style: "destructive", onPress: () => { void runClear(); } }
@@ -42,7 +42,7 @@ export default function PrivacyScreen() {
     try {
       const report = await clearAllLocalData();
       Alert.alert(
-        "Local data cleared",
+        report.warnings.length ? "Local data mostly cleared" : "Local data cleared",
         `Removed your library, history, statistics, preferences and ${report.filesDeleted} managed file${report.filesDeleted === 1 ? "" : "s"}.` +
           (report.warnings.length ? "\n\n" + report.warnings.join("\n\n") : "")
       );
@@ -62,7 +62,7 @@ export default function PrivacyScreen() {
       <ScrollView contentContainerStyle={[styles.content, { paddingBottom: bottomPadding }]} showsVerticalScrollIndicator={false}>
         <View style={styles.heroIcon}><Ionicons name="shield-checkmark-outline" size={30} color={colors.accent} /></View>
         <Text style={styles.heroTitle}>What LumaMusic keeps, and where.</Text>
-        <Text style={styles.copy}>Your library, history and statistics are stored on this device. Streaming, search and lyrics contact third-party providers. LumaMusic has no account and sends no push notifications.</Text>
+        <Text style={styles.copy}>Your library, history and statistics are stored on this device. Streaming, search, lyrics, translation and playlist import contact third-party providers. LumaMusic has no account, no analytics and no push notifications.</Text>
 
         <Text style={styles.sectionTitle}>On This Device</Text>
         <View style={styles.panel}>
@@ -75,7 +75,7 @@ export default function PrivacyScreen() {
         </View>
         <View style={styles.note}>
           <Ionicons name="information-circle-outline" size={17} color={colors.accent} />
-          <Text style={styles.noteText}>Imported audio is copied into LumaMusic's own folder; clearing local data deletes those copies but never your original files. Search, streaming and lyrics requests go to third-party providers (such as YouTube Music and lyrics services) with your IP address and the track/search details needed to answer them.</Text>
+          <Text style={styles.noteText}>Imported audio is copied into LumaMusic's own folder; clearing local data deletes those copies but never your original files. Search and streaming go to YouTube Music, lyrics to LRCLIB/lyrics.ovh, lyric translation to MyMemory (Google Translate fallback), and playlist import fetches the public link from the provider you chose — each with your IP address and the details needed to answer. Optional Muzo lossless sends the track ID and your own key to Muzo; optional OpenRouter Automix sends only BPM/key/energy and your own key. The full policy is on the LumaMusic website.</Text>
         </View>
 
         <Text style={styles.sectionTitle}>Data Management</Text>
@@ -87,7 +87,7 @@ export default function PrivacyScreen() {
           <View style={styles.dangerIcon}><Ionicons name="trash-outline" size={19} color={colors.danger ?? "#E05A67"} /></View>
           <View style={{ flex: 1 }}>
             <Text style={styles.dangerTitle}>{clearing ? "Clearing…" : "Clear local data"}</Text>
-            <Text style={styles.actionSub}>Remove library, history, statistics, preferences and imported copies</Text>
+            <Text style={styles.actionSub}>Stop playback and remove library, history, statistics, preferences, caches, keys and imported copies</Text>
           </View>
           <Ionicons name="chevron-forward" size={17} color={colors.subtle} />
         </Pressable>

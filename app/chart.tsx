@@ -32,7 +32,9 @@ export default function ChartScreen() {
 
   const query = useQuery({
     queryKey: ["youtubeMusic", "editorial", queryText, editorialDayKey()],
-    queryFn: async () => dailySeededShuffle(editorialTracklist(await searchYouTubeMusicTracks(queryText, 50), 50), `${editorialDayKey()}:${queryText}`),
+    // Over-fetch: editorialTracklist drops compilations/long mixes, so
+    // searching for exactly 50 left Top 50 short. Fill to 50 post-filter.
+    queryFn: async () => dailySeededShuffle(editorialTracklist(await searchYouTubeMusicTracks(queryText, 100), 50), `${editorialDayKey()}:${queryText}`),
     staleTime: 24 * 60 * 60 * 1000,
     gcTime: 24 * 60 * 60 * 1000
   });

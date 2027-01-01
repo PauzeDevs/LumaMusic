@@ -17,6 +17,7 @@ import {
   failNativeAudioMediaItemRequest,
   setNativeAudioLibraryCatalog,
   cancelNativeAudioCrossfade,
+  promoteNativeAudioCrossfade,
   isNativeAudioEngineAvailable,
   loadNativeAudioTrack,
   pauseNativeAudioIfCurrentTrack,
@@ -61,6 +62,14 @@ import {
   resolvePreviousTrack,
   shouldPreloadNextTrack,
   shouldStartCrossfade,
+  advanceWhileRefilling,
+  canAttemptCrossfadePreload,
+  crossfadePreloadKey,
+  elementErrorOutcome,
+  isCrossfadeInFlight,
+  noteCrossfadePreloadFailure,
+  trackChangeIntent,
+  type CrossfadePreloadFailure,
   isRetryableCrossfadeStartError,
   MAX_CROSSFADE_START_ATTEMPTS,
   spendRecoveryAttempt,
@@ -204,6 +213,15 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
   const androidAutoSessionActive = useRef(false);
   const handledFinishedState = useRef(false);
   const fetchingAutoplayQueue = useRef(false);
+  // Next / track-end advance that arrived while an autoplay refill was in
+  // flight and the queue was already exhausted: run it when the refill
+  // lands instead of swallowing it (stall at queue end). Dropped if the
+  // user explicitly selects another track meanwhile.
+  const pendingAdvance = useRef<{ manual: boolean; explicitSelectionCount: number } | null>(null);
+  const explicitSelectionCount = useRef(0);
+  // Bounded crossfade-preload failures: max 2 attempts per (from,to),
+  // >=10s apart, instead of re-extracting on every 250ms status tick.
+  const crossfadePreloadFailure = useRef<CrossfadePreloadFailure | null>(null);
   const automaticRecovery = useRef<RecoveryWindow>(emptyRecoveryWindow());
   // Seek tapped while a stream is still resolving; consumed as the start
   // position when a source loads instead of being silently dropped.
@@ -746,7 +764,7 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
     graphRef.current = null;
   }, []);
 
-  const playTrack = useCallback(async (track: MusicTrack, nextQueue?: MusicTrack[], queueIndex?: number, resumePosition?: number, forceStreamRefresh = false, androidAutoRequest = false, preferAlternateSource = false) => {
+  const playTrack = useCallback(async (track: MusicTrack, nextQueue?: MusicTrack[], queueIndex?: number, resumePosition?: number, forceStreamRefresh = false, androidAutoRequest = false, preferAlternateSource = false, preserveIntent = false) => {
     if (androidAutoRequest) androidAutoSessionActive.current = true;
     pendingSeek.current = null;
     pendingResumePositionRef.current = Number.isFinite(resumePosition) && resumePosition !== undefined && resumePosition > 0 ? resumePosition : null;
@@ -766,6 +784,7 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
       clearTimeout(startupTimeoutRef.current);
       startupTimeoutRef.current = null;
     }
+    const intentBefore = usePlayerStore.getState().playbackIntent;
     const queue = nextQueue?.length ? nextQueue : [track];
     if (isLocalTrack(usePlayerStore.getState().currentTrack) || isExternalTrack(usePlayerStore.getState().currentTrack)) audioRef.current?.pause();
     nativePlaybackActive.current = false;
@@ -781,6 +800,16 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
     player.pause();
     disconnectGraph();
     usePlayerStore.getState().setTrack(track, queue, queueIndex);
+    // setTrack forces intent on (tap = play). Queue navigation (Next /
+    // Previous / automatic advance) preserves intent instead: skipping
+    // while paused must stay paused on the new track.
+    if (!trackChangeIntent({ preserveIntent, intentBefore })) {
+      setIntent(false);
+      usePlayerStore.getState().setPlaybackStatus({
+        isPlaying: false, isBuffering: false, playbackPosition: 0,
+        playbackDuration: Math.max(0, track.durationMs / 1000), playbackError: null
+      });
+    }
     useLibraryStore.getState().addRecentTrack(track);
     useListeningStatsStore.getState().beginTrack();
 
@@ -794,6 +823,14 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
     }
 
     if (isExternalTrack(track)) {
+      if (!usePlayerStore.getState().playbackIntent) {
+        // Paused queue navigation: land on the track paused without
+        // extracting a stream nobody asked to hear yet. Play re-resolves
+        // (sourceReady stays false, so toggle takes the retry path).
+        setLocalSource(null);
+        usePlayerStore.getState().setPlaybackStatus({ isPlaying: false, isBuffering: false, playbackPosition: 0, playbackDuration: Math.max(0, track.durationMs / 1000), playbackError: null });
+        return;
+      }
       setLocalSource(null);
       usePlayerStore.getState().setPlaybackStatus({ isPlaying: false, isBuffering: true, playbackPosition: 0, playbackDuration: Math.max(0, track.durationMs / 1000), playbackError: null });
       try {
@@ -972,7 +1009,7 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
         }
         if (requestId !== playbackRequestSequence.current) return;
         const errorMessage = error instanceof Error ? error.message : "Could not stream this track.";
-        usePlayerStore.getState().setPlaybackStatus({ isPlaying: false, isBuffering: false, playbackPosition: 0, playbackDuration: Math.max(0, track.durationMs / 1000), playbackError: errorMessage });
+        usePlayerStore.getState().setPlaybackStatus({ isPlaying: false, isBuffering: false, playbackPosition: Math.max(0, resumePosition ?? 0), playbackDuration: Math.max(0, track.durationMs / 1000), playbackError: errorMessage });
         setPlaybackError(errorMessage);
         throw error;
       }
@@ -1035,7 +1072,7 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
           if (!isCurrentRequest()) return;
           nativePlaybackActive.current = false;
           const message = error instanceof Error ? error.message : "Could not play this local track in Android Auto.";
-          usePlayerStore.getState().setPlaybackStatus({ isPlaying: false, isBuffering: false, playbackPosition: 0, playbackDuration: Math.max(0, track.durationMs / 1000), playbackError: message });
+          usePlayerStore.getState().setPlaybackStatus({ isPlaying: false, isBuffering: false, playbackPosition: Math.max(0, resumePosition ?? 0), playbackDuration: Math.max(0, track.durationMs / 1000), playbackError: message });
           setPlaybackError(message);
           throw error;
         }
@@ -1051,14 +1088,16 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
     // EQ/rate/lab preferences are read imperatively (nativeLabConfig /
     // getState) so dragging a slider never changes playTrack's identity and
     // therefore never re-syncs the Android Auto catalog.
-  }, [cancelCrossfadePreload, chosenNext, disconnectGraph, ensureAudioContext, hideRnaaNotification, player, setPlaybackError]);
+  }, [cancelCrossfadePreload, chosenNext, disconnectGraph, ensureAudioContext, hideRnaaNotification, player, setIntent, setPlaybackError]);
 
-  const playTrackSafely = useCallback(async (track: MusicTrack, queue: MusicTrack[], queueIndex?: number, resumePosition?: number, forceStreamRefresh = false, androidAutoRequest = false, preferAlternateSource = false) => {
-    try { await playTrack(track, queue, queueIndex, resumePosition, forceStreamRefresh, androidAutoRequest, preferAlternateSource); }
+  const playTrackSafely = useCallback(async (track: MusicTrack, queue: MusicTrack[], queueIndex?: number, resumePosition?: number, forceStreamRefresh = false, androidAutoRequest = false, preferAlternateSource = false, preserveIntent = false) => {
+    try { await playTrack(track, queue, queueIndex, resumePosition, forceStreamRefresh, androidAutoRequest, preferAlternateSource, preserveIntent); }
     catch (error) { setPlaybackError(error instanceof Error ? error.message : "Unable to open this track."); }
   }, [playTrack, setPlaybackError]);
 
   const playTrackFromApp = useCallback((track: MusicTrack, queue?: MusicTrack[], queueIndex?: number) => {
+    explicitSelectionCount.current += 1;
+    pendingAdvance.current = null;
     androidAutoSessionActive.current = false;
     const previousId = usePlayerStore.getState().currentTrack?.id;
     if (previousId && previousId !== track.id) {
@@ -1161,6 +1200,8 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
         ignoreRejection(failNativeAudioMediaItemRequest(trackId, "This track is no longer in your LumaMusic library."));
         return;
       }
+      explicitSelectionCount.current += 1;
+      pendingAdvance.current = null;
       const previousId = playerState.currentTrack?.id;
       if (previousId && previousId !== track.id) {
         playbackHistory.current = pushPlaybackHistory(playbackHistory.current, previousId);
@@ -1335,9 +1376,6 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
     try {
       const state = usePlayerStore.getState();
       if (state.queue.length === 0 || !state.currentTrack) return;
-      // A second Next while Up Next recommendations load must not fall
-      // through to the exhausted-queue pause below.
-      if (fetchingAutoplayQueue.current) return;
       if (!manual && !state.playbackIntent) return;
       if (!manual && state.repeatMode === "one") {
         await restartCurrentTrack(state, true);
@@ -1350,7 +1388,8 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
         playbackHistory.current = pushPlaybackHistory(playbackHistory.current, state.currentTrack.id);
         if (forwardHistory.current[forwardHistory.current.length - 1] === selection.track.id) forwardHistory.current.pop();
         cachedNextTrackId.current = null;
-        await playTrackSafely(selection.track, state.queue, selection.index);
+        // Queue navigation preserves intent: Next while paused lands paused.
+        await playTrackSafely(selection.track, state.queue, selection.index, undefined, false, false, false, true);
         return;
       }
       if (selection && !manual) {
@@ -1358,10 +1397,19 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
         await restartCurrentTrack(state, true);
         return;
       }
+      if (advanceWhileRefilling({ fetchingAutoplay: fetchingAutoplayQueue.current, hasSelection: false }) === "defer") {
+        // Queue exhausted while an autoplay refill (or an earlier Next's
+        // radio fetch) is still loading: remember the advance and run it
+        // when the fetch lands instead of swallowing Next / stalling at
+        // track end. A selection above always proceeds immediately.
+        pendingAdvance.current = { manual, explicitSelectionCount: explicitSelectionCount.current };
+        return;
+      }
 
       // Autoplay: queue exhausted -> similar songs (catalogue radio +
       // genre/artist search), similarity-ranked, appended for continuous
       // listening. Toggle off means stop at the end, honestly.
+      let pendingAdvanceConsumed = false;
       if (usePreferencesStore.getState().autoplayEnabled && isExternalTrack(state.currentTrack)) {
         fetchingAutoplayQueue.current = true;
         try {
@@ -1407,18 +1455,35 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
             playbackHistory.current = pushPlaybackHistory(playbackHistory.current, requestedTrackId);
             const expandedQueue = [...latest.queue, ...freshTracks];
             const firstIndex = latest.queue.length;
-            await playTrackSafely(freshTracks[0], expandedQueue, firstIndex);
+            await playTrackSafely(freshTracks[0], expandedQueue, firstIndex, undefined, false, false, false, true);
             return;
           }
         } catch {
           // Recommendation lookup is best-effort. Keep playback errors quiet at track end.
         } finally {
           fetchingAutoplayQueue.current = false;
+          const pending = pendingAdvance.current;
+          if (pending && pending.explicitSelectionCount === explicitSelectionCount.current) {
+            pendingAdvance.current = null;
+            pendingAdvanceConsumed = true;
+            // A second Next during the fetch advances once more from
+            // wherever the first advance landed (or into the queued
+            // recommendations when paused). If the queue is still
+            // exhausted this re-enters the fetch/stop path once, bounded
+            // by the pending slot being consumed first.
+            if (usePlayerStore.getState().currentTrack) {
+              ignoreRejection(advanceNext(pending.manual));
+            }
+          } else if (pending) {
+            pendingAdvance.current = null;
+          }
         }
       }
 
-      // Queue exhausted with nothing to autoplay: stop, intent off.
-      if (usePlayerStore.getState().currentTrack?.id === state.currentTrack.id) pausePlayback();
+      // Queue exhausted with nothing to autoplay: stop, intent off. Not
+      // when a pending advance was just handed off above — it owns the
+      // next step and pausing here would cancel it.
+      if (!pendingAdvanceConsumed && usePlayerStore.getState().currentTrack?.id === state.currentTrack.id) pausePlayback();
     } catch {
       // Transport actions must never surface as unhandled rejections.
     }
@@ -1426,8 +1491,71 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
 
   const playNext = useCallback(() => advanceNext(true), [advanceNext]);
 
+  /** Incoming track if an Automix/crossfade fade is actually in flight. */
+  const fadeInFlightTrack = useCallback((): MusicTrack | null => {
+    const state = usePlayerStore.getState();
+    return isCrossfadeInFlight({
+      displayTrackId: state.displayTrack?.id,
+      currentTrackId: state.currentTrack?.id,
+      triggeredForTrackId: crossfadeTriggeredForTrack.current,
+      preloadStarting: Boolean(preloadedNativeNextTrack.current?.starting)
+    }) ? state.displayTrack : null;
+  }, []);
+
+  /**
+   * Promote the incoming crossfade track in the store. Idempotent: the
+   * native completion event and a manual promote (seek/previous during
+   * the fade) can both arrive, in either order, exactly once counts.
+   */
+  const promoteCrossfadeInStore = useCallback((promoted: MusicTrack, positionSeconds: number) => {
+    const latest = usePlayerStore.getState();
+    if (latest.currentTrack?.id === promoted.id) {
+      if (latest.displayTrack) latest.setDisplayTrack(null);
+      return;
+    }
+    const preload = preloadedNativeNextTrack.current?.track.id === promoted.id
+      ? preloadedNativeNextTrack.current : null;
+    const outgoingId = latest.currentTrack?.id;
+    if (outgoingId && outgoingId !== promoted.id) {
+      playbackHistory.current = pushPlaybackHistory(playbackHistory.current, outgoingId);
+    }
+    preloadedNativeNextTrack.current = null;
+    crossfadeTriggeredForTrack.current = null;
+    cachedNextTrackId.current = null;
+    if (forwardHistory.current[forwardHistory.current.length - 1] === promoted.id) forwardHistory.current.pop();
+    sourceReady.current = true;
+    if (preload?.streamDurationSeconds) {
+      streamDuration.current = { trackId: promoted.id, seconds: preload.streamDurationSeconds };
+    }
+    latest.promoteCrossfadeTrack(promoted, positionSeconds);
+    if (preload?.streamQuality) usePlayerStore.getState().setStreamQuality(preload.streamQuality);
+    useLibraryStore.getState().addRecentTrack(promoted);
+    useListeningStatsStore.getState().beginTrack();
+    nativeEndedHandled.current = false;
+  }, []);
+
+  /**
+   * Seek/Previous during a fade act on the song the UI is showing: finish
+   * the fade natively (promote the incoming deck) first, then let the
+   * caller seek/skip on the promoted track. Acting on the outgoing deck
+   * sought/restarted a song the user was no longer looking at.
+   */
+  const promoteFadeIfInFlight = useCallback(async (): Promise<boolean> => {
+    const incoming = fadeInFlightTrack();
+    if (!incoming || !nativePlaybackActive.current) return false;
+    const positionSeconds = usePlayerStore.getState().playbackPosition;
+    try {
+      await promoteNativeAudioCrossfade();
+    } catch {
+      return false;
+    }
+    promoteCrossfadeInStore(incoming, positionSeconds);
+    return true;
+  }, [fadeInFlightTrack, promoteCrossfadeInStore]);
+
   const playPrevious = useCallback(async () => {
     try {
+      await promoteFadeIfInFlight();
       const state = usePlayerStore.getState();
       if (state.queue.length === 0 || !state.currentTrack) return;
       // Manual Previous ignores repeat-one; >3s in still restarts the track.
@@ -1446,7 +1574,7 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
         if (selection) {
           forwardHistory.current = pushPlaybackHistory(forwardHistory.current, state.currentTrack.id);
           cachedNextTrackId.current = null;
-          await playTrackSafely(selection.track, state.queue, selection.index);
+          await playTrackSafely(selection.track, state.queue, selection.index, undefined, false, false, false, true);
           return;
         }
       }
@@ -1458,14 +1586,14 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
       });
       if (selection && selection.track.id !== state.currentTrack.id) {
         cachedNextTrackId.current = null;
-        await playTrackSafely(selection.track, state.queue, selection.index);
+        await playTrackSafely(selection.track, state.queue, selection.index, undefined, false, false, false, true);
         return;
       }
       await restartCurrentTrack(state, state.playbackIntent);
     } catch {
       // Transport actions must never surface as unhandled rejections.
     }
-  }, [playTrackSafely, restartCurrentTrack]);
+  }, [playTrackSafely, promoteFadeIfInFlight, restartCurrentTrack]);
 
   const setPlaybackRate = useCallback((rate: number) => {
     if (!Number.isFinite(rate)) return;
@@ -1523,6 +1651,21 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
       const state = usePlayerStore.getState();
       const track = state.currentTrack;
       const target = Math.max(0, state.playbackDuration > 0 ? Math.min(seconds, state.playbackDuration) : seconds);
+      if ((isLocalTrack(track) || isExternalTrack(track)) && await promoteFadeIfInFlight()) {
+        // The fade finished instantly and the incoming deck is now the
+        // main deck: seek it (the track the UI was showing), not the
+        // outgoing song.
+        await seekNativeAudio(target);
+        const promoted = usePlayerStore.getState();
+        promoted.setPlaybackStatus({
+          isPlaying: promoted.isPlaying,
+          isBuffering: promoted.isBuffering,
+          playbackPosition: target,
+          playbackDuration: Math.max(promoted.playbackDuration, target),
+          playbackError: promoted.playbackError
+        });
+        return;
+      }
       if (isLocalTrack(track) || isExternalTrack(track)) {
         if (!sourceReady.current) {
           // Still resolving/loading: nothing to seek yet. Keep the target
@@ -1552,7 +1695,7 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
     } catch {
       // Transport actions must never surface as unhandled rejections.
     }
-  }, [cancelCrossfadePreload, player]);
+  }, [cancelCrossfadePreload, player, promoteFadeIfInFlight]);
 
   // Media-session transport (lock screen / media card / headset / Auto)
   // routes through JS, never the raw ExoPlayer: play/pause keep intent
@@ -1657,32 +1800,14 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
         latest.sleepTimerMinutes === -1 ||
         !latest.playbackIntent ||
         !latest.queue.some((item) => item.id === promoted.id);
-      const outgoingId = latest.currentTrack?.id;
-      if (outgoingId && outgoingId !== promoted.id) {
-        playbackHistory.current = pushPlaybackHistory(playbackHistory.current, outgoingId);
-      }
-      preloadedNativeNextTrack.current = null;
-      crossfadeTriggeredForTrack.current = null;
-      cachedNextTrackId.current = null;
-      if (forwardHistory.current[forwardHistory.current.length - 1] === promoted.id) forwardHistory.current.pop();
-      sourceReady.current = true;
-      if (preload?.streamDurationSeconds) {
-        streamDuration.current = { trackId: promoted.id, seconds: preload.streamDurationSeconds };
-      }
-      latest.promoteCrossfadeTrack(promoted, event.positionSeconds);
-      if (preload?.streamQuality) {
-        usePlayerStore.getState().setStreamQuality(preload.streamQuality);
-      }
-      useLibraryStore.getState().addRecentTrack(promoted);
-      useListeningStatsStore.getState().beginTrack();
-      nativeEndedHandled.current = false;
+      promoteCrossfadeInStore(promoted, event.positionSeconds ?? latest.playbackPosition);
       if (shouldStop) {
         if (latest.sleepTimerMinutes === -1) setSleepTimerMinutesState(null);
         pausePlayback();
       }
     });
     return () => subscription?.remove();
-  }, [pausePlayback, setSleepTimerMinutesState]);
+  }, [pausePlayback, promoteCrossfadeInStore, setSleepTimerMinutesState]);
 
   useEffect(() => {
     if (!useNativeExternalPlayback) return;
@@ -1840,6 +1965,19 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
             // Refill is best-effort; queue-end advance retries.
           } finally {
             fetchingAutoplayQueue.current = false;
+            const pending = pendingAdvance.current;
+            if (pending) {
+              pendingAdvance.current = null;
+              // Next / track-end arrived while the refill loaded and the
+              // queue was exhausted: advance now that recommendations
+              // have landed (or fall through to the normal fetch/stop
+              // path once if the refill added nothing). An explicit
+              // selection meanwhile wins and drops the pending advance.
+              if (pending.explicitSelectionCount === explicitSelectionCount.current &&
+                  usePlayerStore.getState().currentTrack) {
+                ignoreRejection(advanceNext(pending.manual));
+              }
+            }
           }
         })());
       }
@@ -1865,7 +2003,11 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
         crossfadeDurationSeconds: transitionDuration,
         dataSaverEnabled: crossfadePrefs.dataSaverEnabled,
         hasNextTrack: Boolean(validNext)
-      }) && validNext && (
+      }) && validNext && canAttemptCrossfadePreload(
+        crossfadePreloadFailure.current,
+        crossfadePreloadKey(track.id, validNext.track.id),
+        Date.now()
+      ) && (
         !preloadedNativeNextTrack.current ||
         preloadedNativeNextTrack.current.fromTrackId !== track.id ||
         preloadedNativeNextTrack.current.track.id !== validNext.track.id
@@ -1909,6 +2051,9 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
             preload.streamDurationSeconds = stream.durationSeconds;
             preload.streamQuality = streamQualityFor(stream);
             preload.ready = true;
+            if (crossfadePreloadFailure.current?.key === crossfadePreloadKey(preload.fromTrackId, preload.track.id)) {
+              crossfadePreloadFailure.current = null;
+            }
             // Automix: planner decides, engine executes. Computed now
             // (AI optional/BYOK, 4s timeout) so the fade never waits on it;
             // rule plan is the instant fallback at fade start.
@@ -1932,7 +2077,17 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
               }).catch(() => undefined));
             }
           } catch {
-            if (preloadedNativeNextTrack.current === preload) preloadedNativeNextTrack.current = null;
+            if (preloadedNativeNextTrack.current === preload) {
+              preloadedNativeNextTrack.current = null;
+              // Bounded: max 2 extraction/prepare attempts per transition,
+              // >=10s apart, instead of retrying every 250ms status tick
+              // for the whole preload window.
+              crossfadePreloadFailure.current = noteCrossfadePreloadFailure(
+                crossfadePreloadFailure.current,
+                crossfadePreloadKey(preload.fromTrackId, preload.track.id),
+                Date.now()
+              );
+            }
           }
         })());
       }
@@ -2005,7 +2160,7 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
       }
     });
     return () => subscription?.remove();
-  }, [cancelCrossfadePreload, chosenNext, invalidateStaleNext, onLocalAudioEnded, playTrackSafely, setIntent, setPlaybackError, setPlaybackStatus]);
+  }, [advanceNext, cancelCrossfadePreload, chosenNext, invalidateStaleNext, onLocalAudioEnded, playTrackSafely, setIntent, setPlaybackError, setPlaybackStatus]);
 
   useEffect(() => {
     const playListener = PlaybackNotificationManager.addEventListener("playbackNotificationPlay", () => {
@@ -2095,10 +2250,48 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
             onLoad={() => onLocalAudioLoad(localSource.instance, currentTrack?.id ?? "")}
             onError={(error) => {
               const latest = usePlayerStore.getState();
-              if (localSource.instance !== localSourceSequence.current || latest.currentTrack?.id !== currentTrack?.id) return;
+              const track = latest.currentTrack;
+              if (localSource.instance !== localSourceSequence.current || !track || track.id !== currentTrack?.id) return;
               sourceReady.current = false;
+              // Fallback/local errors used to zero position+duration and
+              // give up immediately. Preserve the listener's place and
+              // recover within the same bounded budget as the native
+              // route: fresh resolve (then verified alternate) for
+              // external tracks, a reload at the same position for local
+              // files. Only surface the error when intent is off or the
+              // budget is spent — still at the preserved position.
+              const outcome = elementErrorOutcome({
+                intentPlaying: latest.playbackIntent,
+                positionSeconds: latest.playbackPosition,
+                durationSeconds: latest.playbackDuration,
+                catalogueDurationSeconds: Math.max(0, track.durationMs / 1000)
+              });
+              if (outcome.action === "recover" && (isExternalTrack(track) || isLocalTrack(track))) {
+                const spent = spendRecoveryAttempt(automaticRecovery.current, track.id, Date.now());
+                if (spent) {
+                  automaticRecovery.current = spent.window;
+                  const preferAlternate = spent.attempt >= 2 && isExternalTrack(track);
+                  if (preferAlternate) markStreamSourceFailed(extractYouTubeVideoId(track));
+                  setPlaybackStatus({
+                    isPlaying: false, isBuffering: true,
+                    playbackPosition: outcome.positionSeconds,
+                    playbackDuration: outcome.durationSeconds,
+                    playbackError: null
+                  });
+                  ignoreRejection(playTrackSafely(
+                    track, latest.queue, latest.currentQueueIndex,
+                    outcome.positionSeconds, isExternalTrack(track), false, preferAlternate
+                  ));
+                  return;
+                }
+              }
+              setPlaybackStatus({
+                isPlaying: false, isBuffering: false,
+                playbackPosition: outcome.positionSeconds,
+                playbackDuration: outcome.durationSeconds,
+                playbackError: error.message
+              });
               setPlaybackError(error.message);
-              setPlaybackStatus({ isPlaying: false, isBuffering: false, playbackPosition: 0, playbackDuration: 0, playbackError: error.message });
             }}
             onEnded={() => onLocalAudioEnded(localSource.instance, currentTrack?.id ?? "")}
           >

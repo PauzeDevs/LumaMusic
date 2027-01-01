@@ -1,12 +1,18 @@
 import { Linking } from "react-native";
 import type { MusicArtist, MusicPlaylist, MusicTrack } from "../types/music";
 import { readBoundedText } from "./boundedResponse";
+import { getDataGeneration, isCurrentDataGeneration } from "./dataGeneration";
 import { bestArtworkUrl, isAllowedArtworkUrl } from "./artworkUrl";
 import { rankTracksForQuery } from "./searchRanking";
+import { dropPlaceholderArtistTracks, isPlaceholderArtistName } from "./artistBackfill";
 import { SEARCH_PROFILES, TtlCache, extractVisitorData, shouldRetryInnerTube, type InnerTubeProfile } from "./searchFallback";
 import { appendPageWithBoundaryDedupe, collectSearchPages } from "./searchPagination";
 import {
   artistHandle,
+  browseHeaderGenre,
+  browseHeaderTitle,
+  findBrowseHeader,
+  parseTrackByline,
   continuationTokens,
   dedupeSameSongs,
   isNonSongRow,
@@ -47,7 +53,23 @@ async function coalesce<T>(map: Map<string, Promise<unknown>>, key: string, load
 // UC page; coalesce in-flight requests and cache the payload briefly so
 // discography streams in from one fetch instead of two sequential ones.
 const browseCache = new TtlCache<Obj>(5 * 60_000);
+let visitorDataCache: { value: string; at: number } | null = null;
 const browseInFlight = new Map<string, Promise<Obj>>();
+
+/**
+ * Drop every search/artist/browse cache (clear-local-data). In-flight
+ * requests that started before the clear are generation-gated at their
+ * cache-write sites, so they cannot repopulate what was just cleared.
+ */
+export function clearYouTubeMusicCaches(): void {
+  searchCache.clear();
+  searchInFlight.clear();
+  artistResultCache.clear();
+  artistInFlight.clear();
+  browseCache.clear();
+  browseInFlight.clear();
+  visitorDataCache = null;
+}
 async function browsePayload(browseId: string): Promise<Obj> {
   const cached = browseCache.get(browseId);
   if (cached) return cached;
@@ -65,18 +87,18 @@ async function browsePayload(browseId: string): Promise<Obj> {
     }
   })();
   browseInFlight.set(browseId, request);
+  const generation = getDataGeneration();
   try {
     const payload = await request;
-    browseCache.set(browseId, payload);
+    if (isCurrentDataGeneration(generation)) browseCache.set(browseId, payload);
     return payload;
   } finally {
     browseInFlight.delete(browseId);
   }
 }
-let visitorDataCache: { value: string; at: number } | null = null;
-
 async function freshVisitorData(): Promise<string | undefined> {
   if (visitorDataCache && Date.now() - visitorDataCache.at < 30 * 60_000) return visitorDataCache.value;
+  const generation = getDataGeneration();
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 3_000);
   try {
@@ -87,7 +109,7 @@ async function freshVisitorData(): Promise<string | undefined> {
     if (!response.ok) return undefined;
     const html = await readBoundedText(response, 2 * 1024 * 1024, "YouTube Music").catch(() => "");
     const value = extractVisitorData(html);
-    if (value) visitorDataCache = { value, at: Date.now() };
+    if (value && isCurrentDataGeneration(generation)) visitorDataCache = { value, at: Date.now() };
     return value;
   } catch { return undefined; } finally { clearTimeout(timeout); }
 }
@@ -184,11 +206,45 @@ function collectRenderers(root: any, rendererName: string, output: Obj[] = []): 
   return output;
 }
 
+type BrowseTrackMetadata = {
+  artist?: string;
+  artists?: string[];
+  artwork?: string;
+  album?: string;
+  genre?: string;
+  /** Artist page: header name/artists backfill byline-less rows. */
+  headerArtistFallback?: boolean;
+  /** Counts surviving tracks (post dedupe/drop) toward the limit. */
+  countCollected?: (tracks: MusicTrack[]) => number;
+};
+
 async function browseTracksWithContinuation(
   initialPayload: Obj,
   limit: number,
-  releaseMetadata?: { artist?: string; artists?: string[]; artwork?: string }
+  releaseMetadata?: BrowseTrackMetadata
 ): Promise<MusicTrack[]> {
+  // Header backfill: album/playlist/artist pages carry the credit,
+  // cover and album name in the browse header while track rows often
+  // have blank bylines. Dropping those rows as "Unknown Artist" (or
+  // showing them uncredited) broke albums/playlists whose rows rely
+  // on the header.
+  const header = findBrowseHeader(initialPayload);
+  const headerArtwork = header
+    ? upgradeThumbnail(thumbnailUrl(header.thumbnail ?? header.foregroundThumbnail ?? header))
+    : "";
+  const headerArtists = releaseHeaderArtists(initialPayload);
+  const headerTitle = browseHeaderTitle(initialPayload);
+  const fallbackArtists = releaseMetadata?.artists ??
+    (releaseMetadata?.artist ? [releaseMetadata.artist] :
+      releaseMetadata?.headerArtistFallback
+        ? (headerArtists.length > 0 ? headerArtists : headerTitle ? [headerTitle] : [])
+        : []);
+  const album = releaseMetadata?.album ?? "";
+  const genre = releaseMetadata?.genre ?? browseHeaderGenre(initialPayload);
+  const artwork = releaseMetadata?.artwork || headerArtwork;
+  const countCollected = releaseMetadata?.countCollected ??
+    ((tracks: MusicTrack[]) => dropPlaceholderArtistTracks(tracks).length);
+
   let collected: MusicTrack[] = [];
   const seenTokens = new Set<string>();
   let payload = initialPayload;
@@ -205,14 +261,19 @@ async function browseTracksWithContinuation(
         // Keep ALL credited artists: album rows often have a blank byline
         // and navigation metadata names only the entry-point artist, so
         // union the track credit with the full album credit.
-        artist: mergeArtistCredits(track.artist, releaseMetadata?.artists ?? (releaseMetadata?.artist ? [releaseMetadata.artist] : [])) || track.artist,
-        artwork: releaseMetadata?.artwork || track.artwork
+        artist: mergeArtistCredits(track.artist, fallbackArtists) || track.artist,
+        artwork: artwork || track.artwork,
+        album: track.album || album || undefined,
+        genre: track.genre || genre || undefined
       }));
     // Only page-boundary overlap is deduped: a playlist that intentionally
     // lists a song twice keeps both copies (global uniqueById dropped
     // them, and could also stop pagination early by undercounting).
     collected = appendPageWithBoundaryDedupe(collected, pageTracks);
-    if (collected.length >= limit) break;
+    // Paginate post-filter: rows that will be dropped (placeholder
+    // artist, duplicates) do not count toward the limit, so later
+    // pages replace them instead of the album/playlist coming up short.
+    if (countCollected(collected) >= limit) break;
     const token = continuationTokens(section).find((candidate) => !seenTokens.has(candidate));
     if (!token) break;
     seenTokens.add(token);
@@ -224,7 +285,7 @@ async function browseTracksWithContinuation(
       break;
     }
   }
-  return collected.slice(0, limit);
+  return dropPlaceholderArtistTracks(collected).slice(0, limit);
 }
 
 function uniqueById<T extends { id: string }>(items: T[]): T[] {
@@ -347,28 +408,26 @@ function parseDuration(value: string): number {
   return parts.reduce((total, part) => total * 60 + part, 0);
 }
 
-function artistFor(item: Obj): string {
-  const byline = item.flexColumns?.[1]?.musicResponsiveListItemFlexColumnRenderer?.text ??
+function bylineFor(item: Obj): Obj | undefined {
+  return item.flexColumns?.[1]?.musicResponsiveListItemFlexColumnRenderer?.text ??
     item.shortBylineText ?? item.longBylineText ?? item.subtitle ?? item.ownerText ?? item.author;
+}
+
+function linkedArtistsFor(item: Obj): string[] {
+  const byline = bylineFor(item);
   const runs: Obj[] = Array.isArray(byline?.runs) ? byline.runs : [];
-  const linkedArtists = runs
+  return runs
     .filter((run) => {
       const id = run.navigationEndpoint?.browseEndpoint?.browseId ?? "";
       return typeof id === "string" && id.startsWith("UC") && readText(run).trim().length > 0;
     })
     .map((run) => readText(run).trim());
+}
 
-  if (linkedArtists.length > 0) return linkedArtists.join(", ");
-
-  const segments = readText(byline).split("•").map((part) => part.trim()).filter(Boolean);
-  const ignored = new Set(["song", "video", "album", "single", "ep", "playlist", "music video",
-    "episode", "episodes", "podcast", "podcasts", "official audio", "official video"]);
-  const candidate = segments.find((part) =>
-    !ignored.has(part.toLowerCase()) &&
-    !/^\d+:\d{2}(:\d{2})?$/.test(part) &&
-    !/\bviews?\b/i.test(part) &&
-    !/^\d{4}$/.test(part));
-  return candidate ?? "Unknown Artist";
+function artistFor(item: Obj): string {
+  // Linked artist runs are authoritative: one linked run named
+  // "Simon & Garfunkel" is one artist, never re-split from text.
+  return parseTrackByline(bylineFor(item), linkedArtistsFor(item)).artist || "Unknown Artist";
 }
 
 /** First linked artist channel (UC…) in a track byline, when present. */
@@ -423,6 +482,15 @@ function mapTrack(item: Obj): MusicTrack | null {
       return feat ? feat[1].trim() : credited;
     })(),
     artistId: artistIdFor(item),
+    // Album/genre from the byline ("Song \u2022 Artist \u2022 Album \u2022 3:13");
+    // dropping them left stats/Re'cap album+genre permanently empty.
+    ...(() => {
+      const parsed = parseTrackByline(bylineFor(item), linkedArtistsFor(item));
+      return {
+        ...(parsed.album ? { album: parsed.album } : {}),
+        ...(parsed.genre ? { genre: parsed.genre } : {})
+      };
+    })(),
     artwork: imageFor(item, videoId),
     durationMs: durationSeconds * 1000,
     isStreamable: true
@@ -454,7 +522,7 @@ function mapPlaylist(item: Obj): MusicPlaylist | null {
 function mapArtist(item: Obj): MusicArtist | null {
   const browseId = browseIdFor(item);
   const name = titleFor(item).trim();
-  if (!/^UC[A-Za-z0-9_-]{10,}$/.test(browseId) || !name) return null;
+  if (!/^UC[A-Za-z0-9_-]{10,}$/.test(browseId) || !name || isPlaceholderArtistName(name)) return null;
 
   return {
     id: "youtube-artist:" + browseId,
@@ -477,35 +545,41 @@ function searchItems(payload: Obj): Obj[] {
   ];
 }
 
-/** Search with continuation pagination until `limit` unique items are collected. */
+/**
+ * Search with continuation pagination until `limit` items survive the
+ * caller's post-filter. The old early return at ceil(limit * 0.6)
+ * shipped ~60% of the requested results whenever page 1 cleared that
+ * bar, and post-filter drops (dedupe, placeholder artists, album/
+ * playlist id checks) shrank it further.
+ */
 async function searchPaged<T extends { id: string }>(
   query: string,
   params: string | undefined,
   limit: number,
   mapItem: (payload: Obj) => T[],
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  refine?: (items: T[]) => T[]
 ): Promise<T[]> {
   const payload = await searchRequest(query, params, signal);
-  const firstPage = mapItem(payload);
-  if (uniqueById(firstPage).length >= Math.ceil(limit * 0.6)) {
-    return uniqueById(firstPage).slice(0, limit);
-  }
   return collectSearchPages(
-    { items: firstPage, continuationTokens: continuationTokens(payload) },
+    { items: mapItem(payload), continuationTokens: continuationTokens(payload) },
     limit,
     async (continuation) => {
       const next = await innerTubePost(SEARCH_URL, { continuation }, { timeoutMs: SEARCH_TIMEOUT_MS, signal });
       return { items: mapItem(next), continuationTokens: continuationTokens(next) };
-    }
+    },
+    6,
+    refine ? (items) => refine(items).length : undefined
   );
 }
 
 async function cachedCategory<T>(key: string, load: () => Promise<T[]>): Promise<T[]> {
   const hit = searchCache.get(key) as T[] | undefined;
   if (hit) return hit;
+  const generation = getDataGeneration();
   return coalesce(searchInFlight, key, async () => {
     const value = await load();
-    if (value.length) searchCache.set(key, value);
+    if (value.length && isCurrentDataGeneration(generation)) searchCache.set(key, value);
     return value;
   });
 }
@@ -517,14 +591,14 @@ export type YouTubeMusicSearchAll = {
 /** Parse every category out of ONE unfiltered search payload (pure). */
 export function parseSearchAll(payload: Obj, query: string): YouTubeMusicSearchAll {
   const items = searchItems(payload);
-  const songs = rankTracksForQuery(dedupeSameSongs(uniqueById(
+  const songs = rankTracksForQuery(dropPlaceholderArtistTracks(dedupeSameSongs(uniqueById(
     collectRenderers(payload, "musicResponsiveListItemRenderer").map(mapTrack).filter((i): i is MusicTrack => Boolean(i))
-  )), query).slice(0, 20);
+  ))), query).slice(0, 20);
   return {
     songs,
     artists: uniqueById(items.map(mapArtist).filter((i): i is MusicArtist => Boolean(i))).slice(0, 20),
     albums: uniqueById(items.map(mapRelease).filter((i): i is MusicRelease => Boolean(i))
-      .filter((i) => /^(MPRE|OLAK|M)/.test(i.browseId))).slice(0, 20),
+      .filter((i) => /^(MPRE|OLAK|M(?!PSP))/.test(i.browseId))).slice(0, 20),
     playlists: uniqueById(items.map(mapPlaylist).filter((i): i is MusicPlaylist => Boolean(i))).slice(0, 20)
   };
 }
@@ -541,10 +615,11 @@ export async function searchYouTubeMusicAll(query: string, signal?: AbortSignal)
   const key = `all:${normalized.toLowerCase()}`;
   const hit = searchCache.get(key) as YouTubeMusicSearchAll | undefined;
   if (hit) return hit;
+  const generation = getDataGeneration();
   return coalesce(searchInFlight, key, async () => {
     const payload = await searchRequest(normalized, undefined, signal);
     const result = parseSearchAll(payload, normalized);
-    if (result.songs.length || result.artists.length || result.albums.length) searchCache.set(key, result);
+    if ((result.songs.length || result.artists.length || result.albums.length) && isCurrentDataGeneration(generation)) searchCache.set(key, result);
     return result;
   });
 }
@@ -558,19 +633,22 @@ export async function searchYouTubeMusicTracks(query: string, limit = 25, signal
       .map(mapTrack)
       .filter((item): item is MusicTrack => Boolean(item));
 
+  const generation = getDataGeneration();
   const cacheKey = `tracks:${normalized.toLowerCase()}:${safe}`;
   const cached = searchCache.get(cacheKey) as MusicTrack[] | undefined;
   if (cached) return cached;
+  const refine = (items: MusicTrack[]) =>
+    rankTracksForQuery(dropPlaceholderArtistTracks(dedupeSameSongs(uniqueById(items))), normalized);
   let tracks: MusicTrack[];
   try {
-    tracks = await searchPaged(normalized, FILTER_SONGS, safe, mapTracks, signal);
-    if (tracks.length === 0) tracks = await searchPaged(normalized, undefined, safe, mapTracks, signal);
+    tracks = await searchPaged(normalized, FILTER_SONGS, safe, mapTracks, signal, refine);
+    if (refine(tracks).length === 0) tracks = await searchPaged(normalized, undefined, safe, mapTracks, signal, refine);
   } catch (error) {
     // Both Music profiles failed: main-YouTube search still returns songs.
     tracks = await fallbackWebTrackSearch(normalized, safe).catch(() => { throw error; });
   }
-  const ranked = rankTracksForQuery(dedupeSameSongs(uniqueById(tracks)), normalized).slice(0, safe);
-  if (ranked.length) searchCache.set(cacheKey, ranked);
+  const ranked = refine(tracks).slice(0, safe);
+  if (ranked.length && isCurrentDataGeneration(generation)) searchCache.set(cacheKey, ranked);
   return ranked;
 }
 
@@ -609,7 +687,7 @@ export async function searchYouTubeMusicAlbums(query: string, limit = 20, signal
     searchItems(payload)
       .map(mapRelease)
       .filter((item): item is MusicRelease => Boolean(item))
-      .filter((item) => /^(MPRE|OLAK|M)/.test(item.browseId)), signal
+      .filter((item) => /^(MPRE|OLAK|M(?!PSP))/.test(item.browseId)), signal
   ));
 }
 
@@ -627,7 +705,7 @@ export async function getYouTubeMusicUpNextTracks(videoId: string, limit = 20): 
   });
   const panelItems = collectRenderers(payload, "playlistPanelVideoRenderer");
   const tracks = panelItems.map(mapTrack).filter((item): item is MusicTrack => Boolean(item));
-  return dedupeSameSongs(uniqueById(tracks)).slice(0, safe);
+  return dropPlaceholderArtistTracks(dedupeSameSongs(uniqueById(tracks))).slice(0, safe);
 }
 
 /**
@@ -663,10 +741,14 @@ export async function getYouTubeMusicArtistTracks(artistId: string, limit = 30):
   const key = `artistTracks:${browseId}:${safe}`;
   const hit = artistResultCache.get(key) as MusicTrack[] | undefined;
   if (hit) return hit;
+  const generation = getDataGeneration();
   return coalesce(artistInFlight, key, async () => {
     const payload = await browsePayload(browseId);
-    const tracks = dedupeSameSongs(await browseTracksWithContinuation(payload, safe));
-    if (tracks.length) artistResultCache.set(key, tracks);
+    const tracks = dedupeSameSongs(await browseTracksWithContinuation(payload, safe, {
+      headerArtistFallback: true,
+      countCollected: (items) => dropPlaceholderArtistTracks(dedupeSameSongs(items)).length
+    }));
+    if (tracks.length && isCurrentDataGeneration(generation)) artistResultCache.set(key, tracks);
     return tracks;
   });
 }
@@ -724,7 +806,8 @@ function mapRelease(item: Obj): MusicRelease | null {
     artwork: imageFor(item),
     kind,
     trackCount: countMatch ? Number(countMatch[1]) : 0,
-    artist: linkedArtistNames(byline).join(", ")
+    artist: linkedArtistNames(byline).join(", ") ||
+      parseTrackByline(byline).artist
   };
 }
 
@@ -740,6 +823,7 @@ export async function getYouTubeMusicArtistReleases(artistId: string, limit = 30
 }
 
 async function loadArtistReleases(browseId: string, safe: number, cacheKey: string): Promise<MusicRelease[]> {
+  const generation = getDataGeneration();
   const collected: MusicRelease[] = [];
   const seenTokens = new Set<string>();
   let payload = await browsePayload(browseId);
@@ -752,7 +836,7 @@ async function loadArtistReleases(browseId: string, safe: number, cacheKey: stri
     collected.push(...cards
       .map(mapRelease)
       .filter((item): item is MusicRelease => Boolean(item))
-      .filter((item) => /^(MPRE|OLAK|M)/.test(item.browseId)));
+      .filter((item) => /^(MPRE|OLAK|M(?!PSP))/.test(item.browseId)));
 
     if (uniqueById(collected).length >= safe) break;
     const token = continuationTokens(payload).find((candidate) => !seenTokens.has(candidate));
@@ -767,7 +851,7 @@ async function loadArtistReleases(browseId: string, safe: number, cacheKey: stri
   }
 
   const releases = uniqueById(collected).slice(0, safe);
-  if (releases.length) artistResultCache.set(cacheKey, releases);
+  if (releases.length && isCurrentDataGeneration(generation)) artistResultCache.set(cacheKey, releases);
   return releases;
 }
 
@@ -797,7 +881,8 @@ export async function getYouTubeMusicRelease(
     : releaseMetadata?.artist ? [releaseMetadata.artist] : [];
   const tracks = await browseTracksWithContinuation(payload, safe, {
     artists,
-    artwork: releaseMetadata?.artwork
+    artwork: releaseMetadata?.artwork,
+    album: browseHeaderTitle(payload) || undefined
   });
   return { tracks, artist: artists.join(", ") };
 }

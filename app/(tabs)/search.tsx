@@ -10,6 +10,7 @@ import { PlaylistRow } from "../../components/PlaylistRow";
 import { ScrollReveal } from "../../components/ScrollReveal";
 import { SiriRefreshOverlay, useSiriRefresh } from "../../components/SiriRefresh";
 import { TrackRow } from "../../components/TrackRow";
+import { LumaWordmark } from "../../components/LumaWordmark";
 import { Artwork } from "../../components/Artwork";
 import { useBottomContentPadding } from "../../components/bottomChrome";
 import { artworkUrlForSize } from "../../services/artworkUrl";
@@ -63,16 +64,6 @@ export default function SearchScreen() {
     const timer = setTimeout(() => setDebouncedQuery(trimmed), delay);
     return () => clearTimeout(timer);
   }, [query]);
-
-  const moodQueries = useQueries({
-    queries: moods.map((mood) => ({
-      queryKey: ["youtubeMusic", "mood-art", mood.query],
-      queryFn: ({ signal }) => searchYouTubeMusicTracks(mood.query, 3, signal),
-      enabled: !query.trim(),
-      staleTime: 1000 * 60 * 30,
-      retry: false
-    }))
-  });
 
   // "All" = ONE unfiltered request parsed into every category, instead of
   // four filtered searches competing (the main search-latency cost).
@@ -147,8 +138,6 @@ export default function SearchScreen() {
     (visibleQueries.some((item) => item.isPlaceholderData) || query.trim() !== debouncedQuery);
 
   // Pull-to-refresh only refetches this screen's visible search queries.
-  // Mood artwork is decorative and cached for 30 minutes; refetching its
-  // eight searches on every pull (or on pulls from other tabs) was wasteful.
   const refreshSearch = useCallback(async () => {
     if (!debouncedQuery) return;
     await Promise.allSettled(visibleQueries.map((item) => item.refetch()));
@@ -254,6 +243,10 @@ export default function SearchScreen() {
               {dailySeededShuffle(EDITORIAL_PLAYLISTS, editorialDayKey()).map((item) => (
                 <Pressable key={item.id} onPress={() => pushOnce({ pathname: "/chart", params: { title: item.title, query: item.query } })} style={styles.albumCard} accessibilityRole="button" accessibilityLabel={`Open ${item.title}, LumaMusic`}>
                   <View style={[styles.editorialCover, { backgroundColor: item.palette[0] }]}>
+                    <View style={styles.editorialPattern}>
+                      {[0, 1, 2, 3, 4, 5].map((n) => <View key={n} style={[styles.editorialDiamond, { backgroundColor: item.palette[1] }]} />)}
+                    </View>
+                    <View style={styles.editorialLogo}><LumaWordmark height={24} /></View>
                     <Text style={styles.editorialCoverTitle}>{item.cover}</Text>
                   </View>
                   <Text numberOfLines={1} style={styles.albumTitle}>{item.title}</Text>
@@ -266,21 +259,16 @@ export default function SearchScreen() {
               <Text style={styles.sectionHint}>Moods, moments and genres</Text>
             </View>
             <View style={styles.moodGrid}>
-              {moods.map((mood, index) => {
-                const art = moodQueries[index]?.data ?? [];
-                return (
-                  <Pressable key={mood.label} onPress={() => chooseMood(mood.query)} style={[styles.moodCard, { backgroundColor: mood.tint }]} accessibilityRole="button" accessibilityLabel={`Browse ${mood.label} music`}>
-                    {art[0]?.artwork ? <Image source={{ uri: artworkUrlForSize(art[0].artwork, 306) }} style={styles.moodArtwork} /> : null}
-                    {art[1]?.artwork ? <Image source={{ uri: artworkUrlForSize(art[1].artwork, 198) }} style={styles.moodArtworkSmall} /> : null}
-                    <View style={styles.moodShade} />
-                    <View style={styles.moodCardTop}>
-                      <Text style={styles.moodLabel}>{mood.label}</Text>
-                      <Ionicons name={mood.icon as never} size={17} color="#FFFFFF" />
-                    </View>
-                    {art[2]?.artwork ? <Image source={{ uri: artworkUrlForSize(art[2].artwork, 126) }} style={styles.moodArtworkTiny} /> : null}
-                  </Pressable>
-                );
-              })}
+              {moods.map((mood) => (
+                <Pressable key={mood.label} onPress={() => chooseMood(mood.query)} style={[styles.moodCard, { backgroundColor: mood.tint }]} accessibilityRole="button" accessibilityLabel={`Browse ${mood.label} music`}>
+                  <View style={styles.moodShade} />
+                  <Ionicons name={mood.icon as never} size={76} color="rgba(255,255,255,0.16)" style={styles.moodIconBackdrop} />
+                  <View style={styles.moodCardTop}>
+                    <Text style={styles.moodLabel}>{mood.label}</Text>
+                    <Ionicons name={mood.icon as never} size={17} color="#FFFFFF" />
+                  </View>
+                </Pressable>
+              ))}
             </View>
           </ScrollReveal>
         ) : (
@@ -358,10 +346,8 @@ function createStyles(colors: ThemePalette) { return StyleSheet.create({
   sectionHint: { color: colors.muted, fontSize: 13, marginTop: 2 },
   moodGrid: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", rowGap: 11 },
   moodCard: { width: "48.5%", height: 104, borderRadius: 12, overflow: "hidden", padding: 13, justifyContent: "space-between" },
-  moodArtwork: { position: "absolute", width: 102, height: 102, right: 5, bottom: -8, borderRadius: 15, transform: [{ rotate: "-10deg" }] },
-  moodArtworkSmall: { position: "absolute", width: 66, height: 66, right: 58, bottom: 0, borderRadius: 11, transform: [{ rotate: "9deg" }] },
-  moodArtworkTiny: { position: "absolute", width: 42, height: 42, right: 12, bottom: 5, borderRadius: 8, transform: [{ rotate: "12deg" }] },
   moodShade: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(0,0,0,0.24)" },
+  moodIconBackdrop: { position: "absolute", right: 2, bottom: -14, transform: [{ rotate: "-10deg" }] },
   moodCardTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   moodLabel: { color: "#FFFFFF", fontSize: 17, fontWeight: "600", textShadowColor: "rgba(0,0,0,0.5)", textShadowRadius: 5 },
   resultsHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 27, marginBottom: 17 },
@@ -383,6 +369,9 @@ function createStyles(colors: ThemePalette) { return StyleSheet.create({
   albumArtFallback: { width: 126, height: 126, borderRadius: 12, backgroundColor: colors.surface, alignItems: "center", justifyContent: "center" },
   albumTitle: { color: colors.text, fontSize: 15, fontWeight: "400", marginTop: 8 },
   albumSubtitle: { color: colors.muted, fontSize: 13, marginTop: 1 },
-  editorialCover: { width: 126, height: 126, borderRadius: 12, justifyContent: "flex-end", padding: 10 },
+  editorialCover: { width: 126, height: 126, borderRadius: 12, overflow: "hidden", justifyContent: "flex-end", padding: 10 },
+  editorialPattern: { ...StyleSheet.absoluteFill, flexDirection: "row", flexWrap: "wrap", padding: 10, gap: 9, alignContent: "center", justifyContent: "center" },
+  editorialDiamond: { width: 25, height: 25, transform: [{ rotate: "45deg" }], opacity: 0.55, borderRadius: 5 },
+  editorialLogo: { position: "absolute", top: 8, left: 8 },
   editorialCoverTitle: { color: "#FFFFFF", fontSize: 22, fontWeight: "800", letterSpacing: -0.4 }
 }); }

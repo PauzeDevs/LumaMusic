@@ -39,12 +39,15 @@ export async function setMuzoApiKey(key: string): Promise<boolean> {
   return true;
 }
 
-export async function deleteMuzoApiKey(): Promise<void> {
+export async function deleteMuzoApiKey(): Promise<boolean> {
   cachedKey = null;
   clearMuzoCache();
   try {
     await SecureStore.deleteItemAsync(KEY_NAME);
+    return true;
   } catch {
-    // Already gone / keystore unavailable: nothing else to do.
+    // Keystore unavailable: report it so clear-local-data can warn
+    // instead of claiming the key is gone.
+    return false;
   }
 }

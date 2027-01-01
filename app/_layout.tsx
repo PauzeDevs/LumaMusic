@@ -1,4 +1,6 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { queryClient } from "../services/queryClient";
+import { PersistErrorBanner } from "../components/PersistErrorBanner";
 import { Stack } from "expo-router";
 import { AppState, useColorScheme, View } from "react-native";
 import { useEffect } from "react";
@@ -20,7 +22,6 @@ import { installCrashCapture, promptToSharePendingCrashLog } from "../services/c
 // share prompt for a previous crash waits for hydration in RootLayout.
 installCrashCapture();
 
-const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 60_000, gcTime: 2 * 60_000, retry: 1, refetchOnWindowFocus: false } } });
 function ThemedNavigator() {
   const { colors, isDark } = useTheme();
   const motionStyle = usePreferencesStore((state) => state.motionStyle);
@@ -49,6 +50,7 @@ function ThemedNavigator() {
       <Stack.Screen name="amazon-callback" options={{ presentation: "card", animation: screenAnimation("fade"), animationDuration: transitionDuration }} />
       <Stack.Screen name="audio-settings" options={{ presentation: "card", animation: screenAnimation("slide_from_right"), animationDuration: transitionDuration }} />
     </Stack>
+    <PersistErrorBanner />
     <MiniPlayer />
   </View></PlaylistPickerProvider></GlassBlurTarget>;
 }

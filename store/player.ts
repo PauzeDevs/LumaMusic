@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { LIMITS, sanitizeTrack, sanitizeTrackList } from "./validation";
+import { backfillTrackArtists, isPlaceholderArtistName } from "../services/artistBackfill";
 
 /** Sleep timer: null = off, -1 = end of track, otherwise 1..1440 minutes. */
 export function sanitizeSleepTimerMinutes(minutes: number | null): number | null | undefined {
@@ -92,6 +93,8 @@ type PlayerState = {
   removeQueueItemAt: (index: number) => void;
   moveQueueTrack: (from: number, to: number) => void;
   clearQueue: () => void;
+  /** Full reset for clear-local-data: no track, no queue, no intent. */
+  resetPlayer: () => void;
   toggleShuffle: () => void;
   cycleRepeat: () => void;
   /** Explicit setters for media-session repeat/shuffle commands. */
@@ -129,7 +132,15 @@ export const usePlayerStore = create<PlayerState>((set) => ({
     // track. Truncating to the first 500 first made every track past
     // #500 unreachable in context: tapping #700 unshifted it ahead of
     // #1 and Next played the wrong song.
-    const fullQueue = sanitizeTrackList(queue, MAX_QUEUE_CONTEXT, { allowDuplicates: true });
+    // Backfill first, then drop placeholder-artist catalogue tracks from
+    // the queue. The selected track itself is kept (repaired when a donor
+    // exists) so a legacy stored copy cannot break playback outright.
+    const sanitizedQueue = sanitizeTrackList(queue, MAX_QUEUE_CONTEXT, { allowDuplicates: true });
+    const repairedQueue = backfillTrackArtists(sanitizedQueue, [track, ...sanitizedQueue]);
+    track = backfillTrackArtists([track], repairedQueue)[0];
+    const fullQueue = repairedQueue.filter(
+      (item) => item.id === track.id || item.source === "local" || !isPlaceholderArtistName(item.artist)
+    );
     if (fullQueue.length === 0) fullQueue.push(track);
     let selectedIndex = queueIndex !== undefined && Number.isInteger(queueIndex) &&
       queueIndex >= 0 && queueIndex < fullQueue.length && fullQueue[queueIndex]?.id === track.id
@@ -162,8 +173,10 @@ export const usePlayerStore = create<PlayerState>((set) => ({
       const knownIds = new Set(queue.map((track) => track.id));
       for (const rawTrack of tracks ?? []) {
         if (queue.length >= LIMITS.queueTracks) break;
-        const track = sanitizeTrack(rawTrack);
-        if (!track || knownIds.has(track.id)) continue;
+        const raw = sanitizeTrack(rawTrack);
+        if (!raw || knownIds.has(raw.id)) continue;
+        const track = backfillTrackArtists([raw], [raw, ...queue])[0];
+        if (track.source !== "local" && isPlaceholderArtistName(track.artist)) continue;
         queue.push(track);
         knownIds.add(track.id);
         added += 1;
@@ -265,6 +278,24 @@ export const usePlayerStore = create<PlayerState>((set) => ({
   clearQueue: () => set((state) => state.queue.length === 0 ? state : {
     queue: state.queue.slice(0, state.currentQueueIndex + 1),
     currentQueueIndex: state.currentQueueIndex
+  }),
+  resetPlayer: () => set({
+    currentTrack: null,
+    displayTrack: null,
+    currentQueueIndex: 0,
+    isPlaying: false,
+    playbackIntent: false,
+    isBuffering: false,
+    playbackPosition: 0,
+    playbackDuration: 0,
+    playbackError: null,
+    streamQuality: null,
+    decodedAudioFormat: null,
+    sleepTimerMinutes: null,
+    sleepTimerEndsAt: null,
+    queue: [],
+    isShuffled: false,
+    repeatMode: "off"
   }),
   toggleShuffle: () => set((state) => ({ isShuffled: !state.isShuffled })),
   cycleRepeat: () => set((state) => ({

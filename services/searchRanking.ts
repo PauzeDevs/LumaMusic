@@ -1,4 +1,5 @@
 import type { MusicTrack } from "../types/music";
+import { dedupeSameSongs } from "./youtubeMusicParsing";
 
 /**
  * Unicode-aware normalization for matching. Latin diacritics are folded
@@ -53,17 +54,10 @@ export function rankTracksForQuery(tracks: MusicTrack[], query: string): MusicTr
     return { track, score };
   });
   scored.sort((a, b) => b.score - a.score);
-  const seen = new Set<string>();
-  return scored.map(({ track }) => track).filter((track) => {
-    const title = normalizeForMatch(track.title);
-    const artist = normalizeForMatch(track.artist);
-    // Duration bucket (~15s) in the key: title|artist alone deleted
-    // distinct versions (radio edit vs extended, intro vs full) that
-    // share a name, while true duplicate uploads land in one bucket.
-    const durationBucket = track.durationMs > 0 ? Math.round(track.durationMs / 15_000) : 0;
-    const key = title || artist ? `${title}|${artist}|${durationBucket}` : `id:${track.id}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
+  // Same dedupe rules as the catalogue lists (artist overlap required,
+  // duration never overrides an artist conflict, unknown copies absorb
+  // only when unambiguous). The old title|artist|duration-bucket key
+  // kept unknown+credited copies of one song and split true duplicates
+  // that straddled a 15s bucket boundary.
+  return dedupeSameSongs(scored.map(({ track }) => track));
 }

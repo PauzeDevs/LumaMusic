@@ -18,7 +18,7 @@ import { useLibraryStore } from "../store/library";
 import { BackButton } from "../components/BackButton";
 import { useBottomContentPadding } from "../components/bottomChrome";
 
-type Match = { entry: ImportedPlaylistEntry; track: MusicTrack };
+type Match = { entry: ImportedPlaylistEntry; track: MusicTrack; index: number };
 type ImportSource = { provider: string; sourceRef?: string; syncPlaylistId?: string };
 
 /** Same cap as the export-file picker, so a giant paste cannot freeze the screen. */
@@ -39,6 +39,7 @@ export default function ImportPlaylistScreen() {
   const [progressTotal, setProgressTotal] = useState(0);
   const [matches, setMatches] = useState<Match[]>([]);
   const [unmatchedEntries, setUnmatchedEntries] = useState<ImportedPlaylistEntry[]>([]);
+  const unmatchedIndicesRef = useRef<number[]>([]);
   const [previewed, setPreviewed] = useState(false);
   const [saved, setSaved] = useState(false);
   const [timeline, setTimeline] = useState<ImportTimelineStep[]>([]);
@@ -72,18 +73,21 @@ export default function ImportPlaylistScreen() {
     entries: ImportedPlaylistEntry[],
     generation: number,
     preferIsrc = false
-  ): Promise<{ found: Match[]; missing: ImportedPlaylistEntry[] } | null> => {
+  ): Promise<{ found: Match[]; missing: ImportedPlaylistEntry[]; missingIndices: number[] } | null> => {
     const found: Match[] = [];
     const missing: ImportedPlaylistEntry[] = [];
+    const missingIndices: number[] = [];
     setProgress(0);
     setProgressTotal(entries.length);
     for (let index = 0; index < entries.length; index += MATCH_BATCH) {
       const batch = entries.slice(index, index + MATCH_BATCH);
-      const results = await Promise.all(batch.map(async (entry) => {
+      const results = await Promise.all(batch.map(async (entry, batchOffset) => {
         try {
           const candidates = await searchYouTubeMusicTracks(matchQuery(entry, preferIsrc), 6);
           const best = rankCandidates(entry, candidates)[0];
-          return isConfidentMatch(entry, best) ? { entry, track: best.track } as Match : null;
+          return isConfidentMatch(entry, best)
+            ? { entry, track: best.track, index: index + batchOffset } as Match
+            : null;
         } catch {
           return null;
         }
@@ -91,22 +95,24 @@ export default function ImportPlaylistScreen() {
       if (generationRef.current !== generation) return null; // cancelled / superseded
       results.forEach((result, batchIndex) => {
         if (result) found.push(result);
-        else missing.push(batch[batchIndex]);
+        else { missing.push(batch[batchIndex]); missingIndices.push(index + batchIndex); }
       });
       setProgress(Math.min(entries.length, index + batch.length));
     }
-    return { found, missing };
+    return { found, missing, missingIndices };
   }, []);
 
   const previewMatches = useCallback(async (
     providedEntries?: ImportedPlaylistEntry[],
-    source: ImportSource = { provider: "file" }
+    source: ImportSource = { provider: "file" },
+    totalFound?: number
   ) => {
     let entries: ImportedPlaylistEntry[];
     if (providedEntries) {
       entries = providedEntries.slice(0, MAX_IMPORTED_ENTRIES);
-      if (providedEntries.length > MAX_IMPORTED_ENTRIES) {
-        Alert.alert("Playlist truncated", `${providedEntries.length} tracks found; only the first ${MAX_IMPORTED_ENTRIES} will be imported.`);
+      const total = Math.max(totalFound ?? 0, providedEntries.length);
+      if (total > MAX_IMPORTED_ENTRIES) {
+        Alert.alert("Playlist truncated", `${total} tracks found; only the first ${MAX_IMPORTED_ENTRIES} will be imported.`);
       }
     } else try {
       const parsed = parsePlaylistExportDetailed(rawText);
@@ -137,6 +143,7 @@ export default function ImportPlaylistScreen() {
       // imports with the song twice.
       setMatches(result.found);
       setUnmatchedEntries(result.missing);
+      unmatchedIndicesRef.current = result.missingIndices;
       setPreviewed(true);
       addStep("matched", `${result.found.length} matched · ${result.missing.length} not found`);
     } catch (error) {
@@ -164,7 +171,12 @@ export default function ImportPlaylistScreen() {
     setIsImportingLink(true);
     try {
       if (link.provider === "youtube") {
-        const tracks = await getYouTubeMusicPlaylistTracks(link.id, MAX_IMPORTED_ENTRIES);
+        // Fetch one past the cap so truncation is reported, not silent.
+        const fetched = await getYouTubeMusicPlaylistTracks(link.id, MAX_IMPORTED_ENTRIES + 1);
+        const tracks = fetched.slice(0, MAX_IMPORTED_ENTRIES);
+        if (fetched.length > MAX_IMPORTED_ENTRIES) {
+          Alert.alert("Playlist truncated", `This playlist has more than ${MAX_IMPORTED_ENTRIES} tracks; only the first ${MAX_IMPORTED_ENTRIES} will be imported.`);
+        }
         if (generationRef.current !== generation) return;
         if (tracks.length === 0) {
           Alert.alert("No tracks found", "This playlist may be private, unavailable, or empty. Try a public YouTube Music playlist.");
@@ -173,14 +185,14 @@ export default function ImportPlaylistScreen() {
         addStep("fetched", `${tracks.length} tracks received`);
         sourceRef.current = { provider: "youtube", sourceRef: trimmed, syncPlaylistId };
         setPlaylistName((current) => current.trim() === "Imported playlist" ? "YouTube Music playlist" : current);
-        setMatches(tracks.map((track) => ({ entry: { title: track.title, artist: track.artist }, track })));
+        setMatches(tracks.map((track, index) => ({ entry: { title: track.title, artist: track.artist }, track, index })));
         setUnmatchedEntries([]);
         setSaved(false);
         setPreviewed(true);
         addStep("matched", `${tracks.length} matched · 0 not found`);
         return;
       }
-      const { name, entries } = await fetchPlaylistLinkEntries(link);
+      const { name, entries, totalFound } = await fetchPlaylistLinkEntries(link);
       if (generationRef.current !== generation) return;
       if (!entries.length) {
         Alert.alert(
@@ -191,7 +203,7 @@ export default function ImportPlaylistScreen() {
       }
       addStep("fetched", `${entries.length} tracks received`);
       if (name) setPlaylistName((current) => current.trim() === "Imported playlist" ? name.slice(0, 50) : current);
-      await previewMatches(entries, { provider: link.provider, sourceRef: trimmed, syncPlaylistId });
+      await previewMatches(entries, { provider: link.provider, sourceRef: trimmed, syncPlaylistId }, totalFound);
     } catch (error) {
       Alert.alert("Import failed", error instanceof Error ? error.message : "Couldn't read this playlist link. Please try again.");
     } finally {
@@ -254,10 +266,20 @@ export default function ImportPlaylistScreen() {
     setIsMatching(true);
     addStep("retry", `Retrying ${unmatchedEntries.length} unmatched tracks`);
     try {
+      const retryIndices = unmatchedIndicesRef.current;
       const result = await matchEntries(unmatchedEntries, generation, true);
       if (!result || generationRef.current !== generation) return;
-      setMatches((current) => [...current, ...result.found]);
+      // Retry results slot back into their original playlist positions
+      // instead of appending at the end and scrambling the order.
+      const reindexed = result.found.map((match) => ({
+        ...match,
+        index: retryIndices[match.index] ?? match.index
+      }));
+      setMatches((current) => [...current, ...reindexed].sort((a, b) => a.index - b.index));
       setUnmatchedEntries(result.missing);
+      unmatchedIndicesRef.current = result.missingIndices.map(
+        (missingIndex) => retryIndices[missingIndex] ?? missingIndex
+      );
       addStep("matched", `Retry found ${result.found.length} more · ${result.missing.length} still not found`);
     } finally {
       if (generationRef.current === generation) setIsMatching(false);

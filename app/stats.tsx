@@ -8,7 +8,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useListeningStatsStore, type ListeningTrackStat } from "../store/listeningStats";
 import { buildListeningRecap } from "../services/listeningRecap";
 import { buildRecapCards, longestStreak } from "../services/recapCards";
-import { aggregateArtistSeconds, splitArtistCredits } from "../services/artistCredits";
+import { aggregateArtistSeconds, isCreditableArtistName, splitArtistCredits } from "../services/artistCredits";
 import { createArtistImageResolver } from "../services/recapArtistImage";
 import { RecapStory } from "../components/RecapStory";
 import { getYouTubeMusicArtistHeroImage, searchYouTubeMusicArtists } from "../services/youtubeMusic";
@@ -93,7 +93,11 @@ export default function ListeningStatsScreen() {
     // credited individually; stored combined rows self-correct on read.
     const artistSeconds = aggregateArtistSeconds([...tracks.values()]);
     const artists = new Set(artistSeconds.keys());
-    const topTracks = [...tracks.values()].sort((a, b) => b.seconds - a.seconds);
+    // Placeholder-credit rows stay in stored stats (totals above keep
+    // their seconds/plays) but never surface as a song/artist here.
+    const topTracks = [...tracks.values()]
+      .filter((track) => isCreditableArtistName(track.artist))
+      .sort((a, b) => b.seconds - a.seconds);
     const topGenres = [...genres.entries()].sort((a, b) => b[1] - a[1]);
     const timeline = mode === "year"
       ? MONTHS.map((name, index) => ({ label: name.slice(0, 3), seconds: Object.entries(days).filter(([key]) => { const d = dateParts(key); return d.year === year && d.month === index; }).reduce((sum, [, day]) => sum + day.seconds, 0) }))
