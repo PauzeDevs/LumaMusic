@@ -1,7 +1,27 @@
 export type ImportedPlaylistEntry = {
   title: string;
   artist: string;
+  /** Track length when the source reported it; used for match scoring. */
+  durationMs?: number;
+  /** ISRC when the source reported it; used for retry matching. */
+  isrc?: string;
 };
+
+/** Optional duration/ISRC fields, only present when really reported. */
+export function entryExtras(source: Record<string, unknown>): Pick<ImportedPlaylistEntry, "durationMs" | "isrc"> {
+  const extras: Pick<ImportedPlaylistEntry, "durationMs" | "isrc"> = {};
+  const externalIds = source.external_ids && typeof source.external_ids === "object"
+    ? source.external_ids as Record<string, unknown> : {};
+  const isrc = source.isrc ?? source.ISRC ?? externalIds.isrc;
+  if (typeof isrc === "string" && /^[A-Za-z0-9-]{8,20}$/.test(isrc.trim())) extras.isrc = isrc.trim();
+  const millis = Number(source.duration_ms ?? source.durationInMillis ?? source.durationMs);
+  if (Number.isFinite(millis) && millis > 0) extras.durationMs = millis;
+  else {
+    const seconds = Number(source.duration_seconds ?? source.durationSeconds);
+    if (Number.isFinite(seconds) && seconds > 0) extras.durationMs = seconds * 1000;
+  }
+  return extras;
+}
 
 export type PlaylistImportResult = {
   entries: ImportedPlaylistEntry[];
@@ -114,7 +134,7 @@ function parseJsonExport(input: string): ImportedPlaylistEntry[] {
         (source.release_date !== undefined && source.duration_ms === undefined && source.duration === undefined));
     if (!looksLikeAlbum && typeof titleValue === "string" && titleValue.trim() && artistValue !== undefined) {
       const artist = artistText(artistValue);
-      if (artist) entries.push({ title: titleValue.trim(), artist });
+      if (artist) entries.push({ title: titleValue.trim(), artist, ...entryExtras(source) });
     }
 
     // Push children in reverse so the stack pops them in document order
@@ -264,11 +284,17 @@ export function parsePlaylistExportDetailed(raw: string): PlaylistImportResult {
     const artistAliases = ["artist name s", "artist names", "artist name", "artists", "artist", "performer", "album artist"];
     const titleIndex = headers.findIndex((header) => titleAliases.includes(header));
     const artistIndex = headers.findIndex((header) => artistAliases.includes(header));
+    const isrcIndex = headers.findIndex((header) => header === "isrc");
+    const durationMsIndex = headers.findIndex((header) => ["duration ms", "durationms", "duration in millis"].includes(header));
 
     if (titleIndex >= 0) {
       const entries = rows.slice(1).map((row) => ({
         title: (row[titleIndex] ?? "").trim(),
-        artist: artistIndex >= 0 ? (row[artistIndex] ?? "").trim() : ""
+        artist: artistIndex >= 0 ? (row[artistIndex] ?? "").trim() : "",
+        ...entryExtras({
+          isrc: isrcIndex >= 0 ? (row[isrcIndex] ?? "").trim() : undefined,
+          duration_ms: durationMsIndex >= 0 ? Number(row[durationMsIndex]) : undefined
+        })
       })).filter((entry) => entry.title.length > 0);
       if (entries.length > 0) return toResult(entries);
     } else if (rows.length >= 2) {

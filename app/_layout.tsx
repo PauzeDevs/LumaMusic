@@ -44,6 +44,9 @@ function ThemedNavigator() {
       <Stack.Screen name="playlist/[id]" options={{ animation: screenAnimation("slide_from_right"), animationDuration: transitionDuration }} />
       <Stack.Screen name="liked" options={{ presentation: "card", animation: screenAnimation("slide_from_right"), animationDuration: transitionDuration }} />
       <Stack.Screen name="import-playlist" options={{ presentation: "card", animation: screenAnimation("slide_from_right"), animationDuration: transitionDuration }} />
+      <Stack.Screen name="import" options={{ presentation: "card", animation: screenAnimation("slide_from_right"), animationDuration: transitionDuration }} />
+      <Stack.Screen name="spotify-callback" options={{ presentation: "card", animation: screenAnimation("fade"), animationDuration: transitionDuration }} />
+      <Stack.Screen name="amazon-callback" options={{ presentation: "card", animation: screenAnimation("fade"), animationDuration: transitionDuration }} />
       <Stack.Screen name="audio-settings" options={{ presentation: "card", animation: screenAnimation("slide_from_right"), animationDuration: transitionDuration }} />
     </Stack>
     <MiniPlayer />
