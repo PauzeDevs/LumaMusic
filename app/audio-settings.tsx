@@ -214,6 +214,13 @@ export default function AudioSettingsScreen() {
     </View>
     <ScrollView contentContainerStyle={stylesForScreen.content} showsVerticalScrollIndicator={false}>
       <Text style={stylesForScreen.intro}>Shape the sound, tune the space, and keep your settings saved on this device.</Text>
+      <View style={stylesForScreen.featureCard}>
+        <View style={stylesForScreen.cardHeader}>
+          <View style={stylesForScreen.cardIcon}><Ionicons name="pulse-outline" size={21} color={colors.accent} /></View>
+          <View style={{ flex: 1 }}><Text style={stylesForScreen.cardEyebrow}>LumaMusic DSP engine</Text><Text style={stylesForScreen.cardTitle}>powered by LumaSonicX Technology</Text></View>
+        </View>
+        <Text style={stylesForScreen.cardSub}>Our own decoded-PCM DSP layer, running on-device in the native player: 5-band EQ, preamp and limiter, reverb, stereo balance, 3D Spatial widening (not Dolby Atmos), live BPM analysis, and the Automix transition engine. Bit-transparent bypass when everything is off — no processing, no colouration.</Text>
+      </View>
 
       <View style={stylesForScreen.featureCard}>
         <View style={stylesForScreen.cardHeader}>
@@ -313,7 +320,7 @@ export default function AudioSettingsScreen() {
             <View style={[stylesForScreen.toggleDot, automixEnabled && stylesForScreen.toggleDotOn]} />
           </Pressable>
         </View>
-        <Text style={stylesForScreen.cardSub}>Beatmatched blends like Apple Music Automix: tempo stretch, beat-aligned start, bass EQ swap and an equal-power fade, planned from each song's BPM/key/energy. When tempo is unknown it honestly falls back to a timed crossfade. Also toggleable above the queue.</Text>
+        <Text style={stylesForScreen.cardSub}>Automix, powered by LumaSonicX Technology. Beatmatched blends: tempo stretch, beat-aligned start, bass EQ swap and an equal-power fade, planned from each song's BPM/key/energy. When tempo is unknown it honestly falls back to a timed crossfade. Also toggleable above the queue.</Text>
         <View style={{ marginTop: 18 }}>
           <Text style={stylesForScreen.sectionLabel}>Blend length</Text>
           <View style={stylesForScreen.presetRow}>
