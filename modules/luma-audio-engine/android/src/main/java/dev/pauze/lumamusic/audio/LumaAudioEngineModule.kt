@@ -67,7 +67,6 @@ class LumaAudioEngineModule : Module() {
   private var activeTrackId: String? = null
   private var catalogDurationSeconds: Double = 0.0
   private var lastError: String? = null
-  private var foregroundPlaybackStarted = false
   private var sleepTimerRunnable: Runnable? = null
   // Signature of the last emitted state, excluding position. Lets the
   // progress emitter stay silent while paused/idle instead of emitting an
@@ -239,13 +238,10 @@ class LumaAudioEngineModule : Module() {
       LumaMediaLibraryService.setTransportControlListener { event ->
         if (!released.get()) sendEvent("onTransportControlRequested", event)
       }
-      // The service can be destroyed under us (swipe-from-recents while
-      // paused, system kill): clear the started flag so the next play()
-      // restarts it instead of assuming a media card that no longer
-      // exists and leaving playback killable in the background.
-      LumaMediaLibraryService.setServiceDestroyedListener {
-        foregroundPlaybackStarted = false
-      }
+      // No service-destroyed listener needed: startMediaLibraryService()
+      // re-starts/re-promotes unconditionally on every play/load, so a
+      // service destroyed under us (swipe-from-recents while paused,
+      // system kill) is recreated instead of assumed to still exist.
       handler.post {
         if (released.get()) return@post
         player = LumaSharedPlayer.attachModule(context).also { sharedPlayer ->
@@ -365,6 +361,11 @@ class LumaAudioEngineModule : Module() {
         // error; a failed load must not leave a sticky error cleared while
         // nothing new is playing, nor keep the old error after recovery.
         lastError = null
+        // Start (or re-promote) the foreground service on load, not only
+        // on play(): a load after the service was demoted/destroyed while
+        // paused otherwise played with no foreground protection or media
+        // card until the next explicit play.
+        if (autoPlay ?: true) startMediaLibraryService()
         emitState(current)
         null
       }
@@ -469,6 +470,16 @@ class LumaAudioEngineModule : Module() {
 
     AsyncFunction("cancelCrossfade") { promise: Promise ->
       runOnMain(promise) { cancelCrossfadeInternal(); null }
+    }
+
+    // Finish an in-flight fade now (seek/previous during Automix act on
+    // the incoming track the UI shows, not the outgoing deck). No fade
+    // in flight is a no-op; promotion emits onCrossfadeComplete as usual.
+    AsyncFunction("promoteCrossfade") { promise: Promise ->
+      runOnMain(promise) {
+        if (crossfadeActive && incomingPlayer != null) promoteIncomingPlayer()
+        null
+      }
     }
 
     AsyncFunction("play") { promise: Promise ->
@@ -614,7 +625,12 @@ class LumaAudioEngineModule : Module() {
   }
 
   private fun startMediaLibraryService() {
-    if (foregroundPlaybackStarted) return
+    // Deliberately no "already started" early return: Media3 can demote
+    // the service from foreground while paused (and it can be destroyed
+    // on task removal) without this module hearing about it in time, so
+    // assuming a previous start still holds left replays unprotected
+    // with no media card. Every play/load re-starts it; the service
+    // re-promotes itself synchronously in onStartCommand.
     val context = appContext.reactContext?.applicationContext ?: return
     val intent = Intent(context, LumaMediaLibraryService::class.java)
     try {
@@ -624,20 +640,20 @@ class LumaAudioEngineModule : Module() {
       // app with ForegroundServiceDidNotStartInTimeException).
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent)
       else context.startService(intent)
-      foregroundPlaybackStarted = true
     } catch (error: Exception) {
       // Android 12+ throws ForegroundServiceStartNotAllowedException
       // (an IllegalStateException) when an FGS is started from the
       // background without an exemption. Playback itself must not fail
       // because of that: fall back to a plain start (the service can
       // still foreground itself once Media3 posts its notification, and
-      // Android Auto binds it directly), and leave the flag unset so a
-      // later foreground play() retries the FGS start.
+      // Android Auto binds it directly); the next play/load retries the
+      // foreground start.
       try {
         context.startService(intent)
-        foregroundPlaybackStarted = true
       } catch (_: Exception) {
-        lastError = "Could not start Android media session service: ${error.message ?: "unknown error"}"
+        // Do not set lastError: JS treats a native error as a stream
+        // failure and spends recovery attempts re-resolving a healthy
+        // stream. The next foreground play/load retries the start.
       }
     }
   }
