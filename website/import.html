@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#fbfbfd">
+<meta name="description" content="Import your playlists into LumaMusic — connect Spotify, or paste a public playlist link from Apple Music, YouTube Music, Tidal, JioSaavn, Deezer, SoundCloud, Gaana, Wynk, Hungama or Amazon Music.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Import your music — LumaMusic">
+<meta property="og:description" content="Connect Spotify or paste a public playlist link. No credentials on this page, ever.">
+<meta property="og:url" content="https://lumamusic.devs.surf/import.html">
+<link rel="canonical" href="https://lumamusic.devs.surf/import.html">
+<title>Import your music — LumaMusic</title>
+<link rel="icon" href="./assets/lumamusic-icon.png" type="image/png">
+<link rel="stylesheet" href="./styles.css?v=22">
+<style>
+  .import-card{max-width:680px;margin:40px auto 0;text-align:left;background:var(--card);
+    border:1px solid var(--hairline);border-radius:var(--radius);padding:28px}
+  .service-grid{display:flex;flex-wrap:wrap;gap:8px;margin:14px 0 4px}
+  .service{border:1px solid var(--hairline);background:var(--bg);color:var(--ink);
+    border-radius:980px;padding:8px 16px;font:inherit;font-size:15px;cursor:pointer}
+  .service[aria-pressed="true"]{background:#1d1d1f;color:#fff;border-color:#1d1d1f}
+  .import-card label{display:block;font-weight:600;margin:22px 0 8px}
+  .import-card input[type="url"]{width:100%;font:inherit;font-size:17px;padding:13px 16px;
+    border:1px solid var(--hairline);border-radius:12px;background:var(--bg);color:var(--ink)}
+  .import-card .btn{margin-top:18px;border:0;cursor:pointer;font-family:inherit}
+  .import-card .btn[disabled]{opacity:.45;cursor:default}
+  .steps{max-width:680px;margin:28px auto 0;text-align:left;color:var(--ink-2);font-size:16px}
+  .steps li{margin:8px 0 8px 20px}
+  .timeline{max-width:680px;margin:28px auto 0;text-align:left;background:var(--bg-tint);
+    border:1px solid var(--hairline);border-radius:var(--radius);padding:20px 28px;display:none}
+  .timeline h3{margin-bottom:10px}
+  .timeline ol{list-style:none}
+  .timeline li{display:flex;gap:14px;align-items:baseline;padding:5px 0;color:var(--ink-2);
+    animation:step-in .45s ease both}
+  .timeline .offset{font-variant-numeric:tabular-nums;color:var(--ink-3);font-size:13px;
+    min-width:52px;text-align:right}
+  .timeline .dot{width:8px;height:8px;border-radius:50%;background:var(--accent);flex:none;
+    align-self:center}
+  @keyframes step-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+  .error{color:#d70015;font-size:15px;margin-top:12px;display:none}
+</style>
+</head>
+<body>
+<header class="nav">
+  <div class="nav-inner">
+    <a class="brand" href="./index.html"><img src="./assets/lumamusic-icon.png" alt="" width="22" height="22">LumaMusic</a>
+    <nav aria-label="Primary">
+      <a href="./index.html#overview">Overview</a>
+      <a href="./index.html#features">Features</a>
+      <a href="./import.html" aria-current="page">Import</a>
+      <a href="./index.html#faq">FAQ</a>
+    </nav>
+    <a class="btn btn-dark btn-small" href="https://github.com/PauzeDevs/LumaMusic/releases" target="_blank" rel="noopener">Download</a>
+  </div>
+</header>
+
+<main>
+  <section class="hero">
+    <div class="container center">
+      <p class="eyebrow">Import</p>
+      <h1>Bring your music<br>with you.</h1>
+      <p class="subhead">Connect Spotify for your playlists and Liked Songs, or paste a public playlist link from almost anywhere. LumaMusic matches the tracks — up to 500 at a time — and you preview everything before saving.</p>
+    </div>
+
+    <div class="container">
+      <div class="import-card">
+        <h3>Spotify account</h3>
+        <p class="lede" style="font-size:16px">Official Spotify login, routed back through this site into the app. Your password only ever goes to Spotify — never to this page, never to LumaMusic.</p>
+        <a class="btn btn-dark" id="spotify-connect" href="lumamusic://import-playlist?spotify=connect">Connect Spotify in the app</a>
+
+        <label id="service-label">Or paste a public playlist link</label>
+        <div class="service-grid" role="group" aria-labelledby="service-label" id="services"></div>
+        <label for="playlist-url">Playlist link</label>
+        <input type="url" id="playlist-url" inputmode="url" autocomplete="off" autocapitalize="none"
+               placeholder="https://…" aria-describedby="link-help">
+        <p class="fine left" id="link-help">Public links only — private or login-walled playlists can't be read. Amazon Music account import needs Amazon's closed-beta approval, so public Amazon links only for now. JioSaavn, Gaana, Wynk and Hungama have no public developer login, so public links it is. Deezer and SoundCloud account apps aren't available to us either; their public links work.</p>
+        <p class="error" id="link-error" role="alert"></p>
+        <button class="btn btn-dark" id="import-link" disabled>Open in LumaMusic to import</button>
+      </div>
+
+      <div class="timeline" id="timeline" aria-live="polite">
+        <h3>Request timelapse</h3>
+        <ol id="timeline-steps"></ol>
+        <p class="fine left">Captured in this browser tab only (session storage) and in the app on your device. No codes, tokens, links or personal data are sent to or stored on any server.</p>
+      </div>
+
+      <ol class="steps">
+        <li><strong>Pick a service</strong> — or just paste the link; LumaMusic recognises it.</li>
+        <li><strong>Open in the app</strong> — the link hands off to LumaMusic on this device.</li>
+        <li><strong>Preview matches</strong> — see what matched and what didn't, retry the misses.</li>
+        <li><strong>Save</strong> — your playlist, in your library. Re-import later to sync new tracks.</li>
+      </ol>
+      <p class="fine center">No LumaMusic yet? <a href="https://github.com/PauzeDevs/LumaMusic/releases" target="_blank" rel="noopener">Download for Android</a> first, then come back here.</p>
+    </div>
+  </section>
+</main>
+
+<script>
+(function () {
+  var SERVICES = [
+    { id: "spotify", label: "Spotify", hosts: ["open.spotify.com", "play.spotify.com"], hint: "https://open.spotify.com/playlist/…" },
+    { id: "apple", label: "Apple Music", hosts: ["music.apple.com"], hint: "https://music.apple.com/in/playlist/…" },
+    { id: "youtube", label: "YouTube Music", hosts: ["music.youtube.com", "youtube.com", "m.youtube.com"], hint: "https://music.youtube.com/playlist?list=…" },
+    { id: "tidal", label: "Tidal", hosts: ["tidal.com", "listen.tidal.com"], hint: "https://tidal.com/browse/playlist/…" },
+    { id: "jiosaavn", label: "JioSaavn", hosts: ["jiosaavn.com"], hint: "https://www.jiosaavn.com/featured/…" },
+    { id: "deezer", label: "Deezer", hosts: ["deezer.com"], hint: "https://www.deezer.com/playlist/…" },
+    { id: "soundcloud", label: "SoundCloud", hosts: ["soundcloud.com"], hint: "https://soundcloud.com/artist/sets/…" },
+    { id: "gaana", label: "Gaana", hosts: ["gaana.com"], hint: "https://gaana.com/playlist/…" },
+    { id: "wynk", label: "Wynk", hosts: ["wynk.in"], hint: "https://wynk.in/music/playlist/…" },
+    { id: "hungama", label: "Hungama", hosts: ["hungama.com"], hint: "https://www.hungama.com/music/playlist/…" },
+    { id: "amazon", label: "Amazon Music", hosts: [], hint: "https://music.amazon.in/playlists/…" }
+  ];
+  var selected = null;
+  var grid = document.getElementById("services");
+  var input = document.getElementById("playlist-url");
+  var button = document.getElementById("import-link");
+  var error = document.getElementById("link-error");
+
+  // --- Timelapse: timestamps + labels in session storage only. ---
+  var steps = [];
+  try { steps = JSON.parse(sessionStorage.getItem("luma-import-timeline") || "[]"); } catch (e) { steps = []; }
+  function renderTimeline() {
+    if (!steps.length) return;
+    var box = document.getElementById("timeline");
+    var list = document.getElementById("timeline-steps");
+    box.style.display = "block";
+    var first = steps[0].at;
+    list.innerHTML = "";
+    steps.forEach(function (step, index) {
+      var li = document.createElement("li");
+      li.style.animationDelay = (index * 0.12) + "s";
+      var offset = document.createElement("span");
+      offset.className = "offset";
+      offset.textContent = "+" + ((step.at - first) / 1000).toFixed(1) + "s";
+      var dot = document.createElement("span");
+      dot.className = "dot";
+      var label = document.createElement("span");
+      label.textContent = step.label;
+      li.appendChild(offset); li.appendChild(dot); li.appendChild(label);
+      list.appendChild(li);
+    });
+  }
+  function mark(label, reset) {
+    if (reset) steps = [];
+    steps.push({ label: label, at: Date.now() });
+    steps = steps.slice(-12);
+    try { sessionStorage.setItem("luma-import-timeline", JSON.stringify(steps)); } catch (e) {}
+    renderTimeline();
+  }
+  renderTimeline();
+
+  function detectService(url) {
+    var host = url.hostname.toLowerCase().replace(/^www\./, "");
+    if (/^music\.amazon\.[a-z.]+$/.test(host)) return SERVICES[SERVICES.length - 1];
+    for (var i = 0; i < SERVICES.length; i++) {
+      if (SERVICES[i].hosts.indexOf(host) !== -1) return SERVICES[i];
+    }
+    return null;
+  }
+
+  SERVICES.forEach(function (service) {
+    var chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "service";
+    chip.textContent = service.label;
+    chip.setAttribute("aria-pressed", "false");
+    chip.addEventListener("click", function () {
+      selected = service;
+      grid.querySelectorAll(".service").forEach(function (el) { el.setAttribute("aria-pressed", "false"); });
+      chip.setAttribute("aria-pressed", "true");
+      input.placeholder = service.hint;
+      input.focus();
+      validate();
+    });
+    grid.appendChild(chip);
+  });
+
+  function validate() {
+    error.style.display = "none";
+    var value = input.value.trim();
+    if (!value) { button.disabled = true; return null; }
+    var url;
+    try { url = new URL(value); } catch (e) {
+      button.disabled = true;
+      error.textContent = "That doesn't look like a complete link yet.";
+      error.style.display = "block";
+      return null;
+    }
+    if (url.protocol !== "https:" && url.protocol !== "http:") {
+      button.disabled = true;
+      error.textContent = "Paste an https playlist link.";
+      error.style.display = "block";
+      return null;
+    }
+    var service = detectService(url);
+    if (!service) {
+      button.disabled = true;
+      error.textContent = "That service isn't supported yet. Try Spotify, Apple Music, YouTube Music, Tidal, JioSaavn, Deezer, SoundCloud, Gaana, Wynk, Hungama or Amazon Music.";
+      error.style.display = "block";
+      return null;
+    }
+    button.disabled = false;
+    return { url: value, service: service };
+  }
+  input.addEventListener("input", validate);
+
+  button.addEventListener("click", function () {
+    var result = validate();
+    if (!result) return;
+    mark("Request started · " + result.service.label, true);
+    mark("Service · " + result.service.label + " public link");
+    mark("App handoff");
+    window.location.href = "lumamusic://import?url=" + encodeURIComponent(result.url) +
+      "&service=" + encodeURIComponent(result.service.id);
+  });
+
+  document.getElementById("spotify-connect").addEventListener("click", function () {
+    mark("Request started · Spotify login", true);
+    mark("Service · Spotify account (official OAuth)");
+    mark("App handoff");
+  });
+})();
+</script>
+</body>
+</html>
