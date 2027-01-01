@@ -10,15 +10,6 @@ import { useTheme } from "../theme/useTheme";
 import { MAX_IMPORTED_ENTRIES, parsePlaylistExportDetailed, type ImportedPlaylistEntry } from "../services/playlistImport";
 import { fetchPlaylistLinkEntries, parsePlaylistLink, PLAYLIST_PROVIDER_LABELS } from "../services/playlistLink";
 import { isConfidentMatch, matchQuery, rankCandidates } from "../services/playlistMatch";
-import {
-  disconnectSpotify,
-  fetchSpotifyLikedEntries,
-  fetchSpotifyPlaylistEntries,
-  fetchSpotifyPlaylists,
-  isSpotifyConnected,
-  startSpotifyLogin,
-  type SpotifyPlaylistSummary
-} from "../services/spotifyAccount";
 import { loadImportHistory, recordImport, type ImportHistoryRecord } from "../services/importHistory";
 import { appendTimelineStep, timelineOffsetLabel, timelineStep, type ImportTimelineStep } from "../services/importTimeline";
 import { getYouTubeMusicPlaylistTracks, searchYouTubeMusicTracks } from "../services/youtubeMusic";
@@ -36,7 +27,7 @@ const MATCH_BATCH = 5;
 export default function ImportPlaylistScreen() {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
-  const params = useLocalSearchParams<{ url?: string; service?: string; spotify?: string }>();
+  const params = useLocalSearchParams<{ url?: string; service?: string }>();
   const [playlistName, setPlaylistName] = useState("Imported playlist");
   const [rawText, setRawText] = useState("");
   const [playlistUrl, setPlaylistUrl] = useState("");
@@ -50,9 +41,6 @@ export default function ImportPlaylistScreen() {
   const [saved, setSaved] = useState(false);
   const [timeline, setTimeline] = useState<ImportTimelineStep[]>([]);
   const [history, setHistory] = useState<ImportHistoryRecord[]>([]);
-  const [spotifyConnected, setSpotifyConnected] = useState(false);
-  const [spotifyPlaylists, setSpotifyPlaylists] = useState<SpotifyPlaylistSummary[]>([]);
-  const [spotifyBusy, setSpotifyBusy] = useState(false);
   const createPlaylistWithTracks = useLibraryStore((state) => state.createPlaylistWithTracks);
   const addTracksToPlaylist = useLibraryStore((state) => state.addTracksToPlaylist);
   const savingRef = useRef(false);
@@ -74,27 +62,9 @@ export default function ImportPlaylistScreen() {
     setTimeline(timelineRef.current);
   }, []);
 
-  const refreshSpotify = useCallback(async () => {
-    const connected = await isSpotifyConnected();
-    setSpotifyConnected(connected);
-    if (connected) {
-      setSpotifyBusy(true);
-      try {
-        setSpotifyPlaylists(await fetchSpotifyPlaylists());
-      } catch (error) {
-        Alert.alert("Spotify", error instanceof Error ? error.message : "Couldn't load your Spotify playlists.");
-      } finally {
-        setSpotifyBusy(false);
-      }
-    } else {
-      setSpotifyPlaylists([]);
-    }
-  }, []);
-
   useEffect(() => {
     void loadImportHistory().then(setHistory);
-    void refreshSpotify();
-  }, [refreshSpotify]);
+  }, []);
 
   const matchEntries = useCallback(async (
     entries: ImportedPlaylistEntry[],
@@ -237,22 +207,8 @@ export default function ImportPlaylistScreen() {
       resetTimeline("Request received from website");
       addStep("handoff", "App handoff from lumamusic.devs.surf/import.html");
       void importPlaylistLink(url);
-    } else if (params.spotify === "connect") {
-      handledDeepLinkRef.current = true;
-      resetTimeline("Request received from website");
-      addStep("handoff", "App handoff from lumamusic.devs.surf/import.html");
-      addStep("service", "Spotify account (official OAuth)");
-      void startSpotifyLogin()
-        .then(() => addStep("callback", "Waiting for Spotify callback via website"))
-        .catch((error: unknown) => Alert.alert("Spotify", error instanceof Error ? error.message : "Couldn't start Spotify login."));
-    } else if (params.spotify === "connected") {
-      handledDeepLinkRef.current = true;
-      resetTimeline("Spotify login");
-      addStep("callback", "Callback received via website");
-      addStep("handoff", "Connected — loading your playlists");
-      void refreshSpotify();
     }
-  }, [addStep, importPlaylistLink, params.spotify, params.url, refreshSpotify, resetTimeline]);
+  }, [addStep, importPlaylistLink, params.url, resetTimeline]);
 
   const importExportFile = async () => {
     try {
@@ -306,54 +262,9 @@ export default function ImportPlaylistScreen() {
     }
   };
 
-  const connectSpotify = async () => {
-    resetTimeline("Spotify login started");
-    addStep("service", "Spotify account (official OAuth)");
-    try {
-      await startSpotifyLogin();
-      addStep("callback", "Waiting for Spotify callback via website");
-    } catch (error) {
-      Alert.alert("Spotify", error instanceof Error ? error.message : "Couldn't start Spotify login.");
-    }
-  };
-
-  const importSpotify = async (summary: SpotifyPlaylistSummary | "liked", syncPlaylistId?: string) => {
-    const name = summary === "liked" ? "Liked Songs (Spotify)" : summary.name;
-    resetTimeline(`Import started · Spotify`);
-    addStep("service", summary === "liked" ? "Spotify Liked Songs" : `Spotify playlist “${name}”`);
-    setSpotifyBusy(true);
-    try {
-      const entries = summary === "liked"
-        ? await fetchSpotifyLikedEntries()
-        : await fetchSpotifyPlaylistEntries(summary.id);
-      if (!entries.length) {
-        Alert.alert("No tracks found", "This Spotify playlist is empty or its tracks are unavailable.");
-        return;
-      }
-      addStep("fetched", `${entries.length} tracks received`);
-      setPlaylistName(name.slice(0, 50));
-      await previewMatches(entries, {
-        provider: "spotify-account",
-        sourceRef: summary === "liked" ? "liked" : summary.id,
-        syncPlaylistId
-      });
-    } catch (error) {
-      Alert.alert("Spotify import failed", error instanceof Error ? error.message : "Please try again.");
-    } finally {
-      setSpotifyBusy(false);
-    }
-  };
-
   const reimport = async (record: ImportHistoryRecord) => {
-    if (record.provider === "spotify-account" && record.sourceRef) {
-      if (!spotifyConnected) {
-        Alert.alert("Connect Spotify first", "Re-importing this playlist needs your Spotify connection.");
-        return;
-      }
-      await importSpotify(
-        record.sourceRef === "liked" ? "liked" : { id: record.sourceRef, name: record.name, trackCount: 0 },
-        record.playlistId
-      );
+    if (record.provider === "spotify-account") {
+      Alert.alert("Spotify account import removed", "Paste a public Spotify playlist link to import it again — no login needed.");
       return;
     }
     if (record.sourceRef) {
@@ -429,45 +340,12 @@ export default function ImportPlaylistScreen() {
         <View style={styles.introCard}>
           <Ionicons name="swap-horizontal" size={24} color={colors.accent} />
           <Text style={styles.introTitle}>Bring your playlists over.</Text>
-          <Text style={styles.introCopy}>Connect Spotify, paste a public playlist link, or load an export file. LumaMusic matches tracks into its catalogue — up to {MAX_IMPORTED_ENTRIES} per import — and you preview everything before saving.</Text>
+          <Text style={styles.introCopy}>Paste a public playlist link (Spotify included — no login needed) or load an export file. LumaMusic matches tracks into its catalogue — up to {MAX_IMPORTED_ENTRIES} per import — and you preview everything before saving.</Text>
           <Pressable style={styles.helpLink} onPress={() => void Linking.openURL("https://lumamusic.devs.surf/import.html").catch(() => undefined)} accessibilityRole="link" accessibilityLabel="Open the LumaMusic import page on the website">
             <Text style={styles.helpText}>Import from the website</Text>
             <Ionicons name="open-outline" size={14} color={colors.accent} />
           </Pressable>
         </View>
-
-        <Text style={styles.label}>Spotify account</Text>
-        {spotifyConnected ? (
-          <View>
-            <Text style={styles.helper}>Connected. Pick a playlist, or import your Liked Songs. Tokens stay in your device keystore; LumaMusic only reads playlists.</Text>
-            <Pressable style={styles.secondaryButton} disabled={spotifyBusy || isMatching} onPress={() => void importSpotify("liked")}>
-              <Ionicons name="heart-outline" size={17} color={colors.accent} />
-              <Text style={styles.secondaryText}>Import Liked Songs</Text>
-            </Pressable>
-            {spotifyBusy ? <ActivityIndicator color={colors.accent} style={{ marginTop: 12 }} /> : null}
-            {spotifyPlaylists.map((playlist) => (
-              <Pressable key={playlist.id} style={styles.resultRow} disabled={spotifyBusy || isMatching} onPress={() => void importSpotify(playlist)}>
-                <Ionicons name="musical-notes-outline" size={16} color={colors.accent} />
-                <View style={{ flex: 1 }}>
-                  <Text numberOfLines={1} style={styles.resultTrack}>{playlist.name}</Text>
-                  <Text style={styles.resultArtist}>{playlist.trackCount} tracks</Text>
-                </View>
-                <Ionicons name="download-outline" size={16} color={colors.muted} />
-              </Pressable>
-            ))}
-            <Pressable style={styles.helpLink} onPress={() => { void disconnectSpotify().then(refreshSpotify); }}>
-              <Text style={styles.helpText}>Disconnect Spotify</Text>
-            </Pressable>
-          </View>
-        ) : (
-          <View>
-            <Pressable style={styles.primaryButton} onPress={() => void connectSpotify()}>
-              <Ionicons name="log-in-outline" size={17} color={colors.accent} />
-              <Text style={styles.primaryText}>Connect Spotify</Text>
-            </Pressable>
-            <Text style={styles.helper}>Official Spotify login in your browser, routed back through lumamusic.devs.surf. No password ever touches LumaMusic. Other services use public links below — Amazon Music account import needs Amazon's closed-beta approval, so public Amazon links only for now.</Text>
-          </View>
-        )}
 
         <Text style={styles.label}>Playlist name</Text>
         <TextInput value={playlistName} onChangeText={setPlaylistName} placeholder="Imported playlist" accessibilityLabel="Playlist name" placeholderTextColor={colors.subtle} style={styles.nameInput} maxLength={50} />

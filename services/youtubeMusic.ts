@@ -3,6 +3,7 @@ import type { MusicArtist, MusicPlaylist, MusicTrack } from "../types/music";
 import { readBoundedText } from "./boundedResponse";
 import { isAllowedArtworkUrl } from "./artworkUrl";
 import { rankTracksForQuery } from "./searchRanking";
+import { SEARCH_PROFILES, TtlCache, extractVisitorData, shouldRetryInnerTube, type InnerTubeProfile } from "./searchFallback";
 import { appendPageWithBoundaryDedupe, collectSearchPages } from "./searchPagination";
 import {
   artistHandle,
@@ -21,14 +22,30 @@ const BROWSE_URL = "https://music.youtube.com/youtubei/v1/browse?prettyPrint=fal
 const NEXT_URL = "https://music.youtube.com/youtubei/v1/next?prettyPrint=false";
 const MAX_INNERTUBE_BYTES = 5 * 1024 * 1024;
 
-const CONTEXT = {
-  client: {
-    clientName: "WEB_REMIX",
-    clientVersion: "1.20260707.12.00",
-    hl: "en",
-    gl: "US"
-  }
-};
+const CONTEXT = { client: { ...SEARCH_PROFILES[0] } };
+// Search must feel instant: 6s cap per attempt (was 15s, so four parallel
+// categories could each hang 15s+ and the screen sat on "Searching
+// everything"). Browse/next keep a longer budget for big tracklists.
+const SEARCH_TIMEOUT_MS = 6_000;
+const searchCache = new TtlCache<unknown>(5 * 60_000);
+let visitorDataCache: { value: string; at: number } | null = null;
+
+async function freshVisitorData(): Promise<string | undefined> {
+  if (visitorDataCache && Date.now() - visitorDataCache.at < 30 * 60_000) return visitorDataCache.value;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 3_000);
+  try {
+    const response = await fetch("https://music.youtube.com/", {
+      signal: controller.signal,
+      headers: { "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" }
+    });
+    if (!response.ok) return undefined;
+    const html = await readBoundedText(response, 2 * 1024 * 1024, "YouTube Music").catch(() => "");
+    const value = extractVisitorData(html);
+    if (value) visitorDataCache = { value, at: Date.now() };
+    return value;
+  } catch { return undefined; } finally { clearTimeout(timeout); }
+}
 
 // InnerTube search filter params
 const FILTER_SONGS = "EgWKAQIIAWoKEAkQBRAKEAMQBA==";
@@ -178,9 +195,10 @@ function uniqueById<T extends { id: string }>(items: T[]): T[] {
   });
 }
 
-async function innerTubePost(url: string, body: Obj): Promise<Obj> {
+async function innerTubePost(url: string, body: Obj, options: { timeoutMs?: number; profile?: InnerTubeProfile } = {}): Promise<Obj> {
+  const profile = options.profile ?? SEARCH_PROFILES[0];
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 15_000);
+  const timeout = setTimeout(() => controller.abort(), options.timeoutMs ?? 12_000);
   try {
     const response = await fetch(url, {
       method: "POST",
@@ -193,9 +211,10 @@ async function innerTubePost(url: string, body: Obj): Promise<Obj> {
         "User-Agent":
           "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
         "X-YouTube-Client-Name": "67",
-        "X-YouTube-Client-Version": CONTEXT.client.clientVersion
+        "X-YouTube-Client-Version": profile.clientVersion,
+        ...(profile.visitorData ? { "X-Goog-Visitor-Id": profile.visitorData } : {})
       },
-      body: JSON.stringify({ context: CONTEXT, ...body })
+      body: JSON.stringify({ context: { client: profile }, ...body })
     });
 
     if (!response.ok) {
@@ -227,15 +246,49 @@ async function innerTubePost(url: string, body: Obj): Promise<Obj> {
 }
 
 async function searchRequest(query: string, params?: string): Promise<Obj> {
+  const body = { query, ...(params ? { params } : {}) };
   try {
-    return await innerTubePost(SEARCH_URL, { query, ...(params ? { params } : {}) });
+    return await innerTubePost(SEARCH_URL, body, { timeoutMs: SEARCH_TIMEOUT_MS });
   } catch (error) {
-    // Only a rejected filter (HTTP 400) justifies an unfiltered retry.
-    // Retrying on timeouts/429/5xx doubled load and masked real errors
-    // behind unrelated unfiltered results.
-    if (!params || !(error instanceof InnerTubeError) || error.status !== 400) throw error;
-    return innerTubePost(SEARCH_URL, { query });
+    // A rejected filter (HTTP 400) justifies one unfiltered retry.
+    if (params && error instanceof InnerTubeError && error.status === 400) {
+      return innerTubePost(SEARCH_URL, { query }, { timeoutMs: SEARCH_TIMEOUT_MS });
+    }
+    // 403/429/5xx/timeout: exactly one retry on the fallback profile with
+    // a freshly fetched visitorData. (Observed: Songs 403 + other
+    // categories timing out at 15s with no visitor identity at all.)
+    const status = error instanceof InnerTubeError ? error.status : undefined;
+    const message = error instanceof Error ? error.message : "";
+    if (!shouldRetryInnerTube(status, message)) throw error;
+    const visitorData = await freshVisitorData();
+    return innerTubePost(SEARCH_URL, body, {
+      timeoutMs: SEARCH_TIMEOUT_MS,
+      profile: { ...SEARCH_PROFILES[1], ...(visitorData ? { visitorData } : {}) }
+    });
   }
+}
+
+/** Last-resort song search via the main YouTube InnerTube endpoint. */
+async function fallbackWebTrackSearch(query: string, limit: number): Promise<MusicTrack[]> {
+  const payload = await innerTubePost(
+    "https://www.youtube.com/youtubei/v1/search?prettyPrint=false",
+    { query: `${query} official audio` },
+    { timeoutMs: SEARCH_TIMEOUT_MS, profile: { clientName: "WEB", clientVersion: "2.20260707.00.00", hl: "en", gl: "IN" } }
+  );
+  return collectRenderers(payload, "videoRenderer").map((item) => {
+    const videoId = item.videoId;
+    const title = readText(item.title).trim();
+    if (!isValidVideoId(videoId) || !title) return null;
+    const artist = readText(item.ownerText).trim() || "Unknown Artist";
+    return {
+      id: "youtube:" + videoId, source: "youtube_music" as const, sourceTrackId: videoId,
+      youtubeVideoId: videoId,
+      youtubeUrl: "https://music.youtube.com/watch?v=" + encodeURIComponent(videoId),
+      permalink: "https://music.youtube.com/watch?v=" + encodeURIComponent(videoId),
+      title, artist, artwork: imageFor(item, videoId),
+      durationMs: parseDuration(readText(item.lengthText)) * 1000, isStreamable: true
+    } as MusicTrack;
+  }).filter((item): item is MusicTrack => Boolean(item)).slice(0, limit);
 }
 
 function parseDuration(value: string): number {
@@ -373,10 +426,18 @@ async function searchPaged<T extends { id: string }>(
     { items: mapItem(payload), continuationTokens: continuationTokens(payload) },
     limit,
     async (continuation) => {
-      const next = await innerTubePost(SEARCH_URL, { continuation });
+      const next = await innerTubePost(SEARCH_URL, { continuation }, { timeoutMs: SEARCH_TIMEOUT_MS });
       return { items: mapItem(next), continuationTokens: continuationTokens(next) };
     }
   );
+}
+
+async function cachedCategory<T>(key: string, load: () => Promise<T[]>): Promise<T[]> {
+  const hit = searchCache.get(key) as T[] | undefined;
+  if (hit) return hit;
+  const value = await load();
+  if (value.length) searchCache.set(key, value);
+  return value;
 }
 
 export async function searchYouTubeMusicTracks(query: string, limit = 25): Promise<MusicTrack[]> {
@@ -388,11 +449,20 @@ export async function searchYouTubeMusicTracks(query: string, limit = 25): Promi
       .map(mapTrack)
       .filter((item): item is MusicTrack => Boolean(item));
 
-  let tracks = await searchPaged(normalized, FILTER_SONGS, safe, mapTracks);
-  if (tracks.length === 0) {
-    tracks = await searchPaged(normalized, undefined, safe, mapTracks);
+  const cacheKey = `tracks:${normalized.toLowerCase()}:${safe}`;
+  const cached = searchCache.get(cacheKey) as MusicTrack[] | undefined;
+  if (cached) return cached;
+  let tracks: MusicTrack[];
+  try {
+    tracks = await searchPaged(normalized, FILTER_SONGS, safe, mapTracks);
+    if (tracks.length === 0) tracks = await searchPaged(normalized, undefined, safe, mapTracks);
+  } catch (error) {
+    // Both Music profiles failed: main-YouTube search still returns songs.
+    tracks = await fallbackWebTrackSearch(normalized, safe).catch(() => { throw error; });
   }
-  return rankTracksForQuery(uniqueById(tracks), normalized).slice(0, safe);
+  const ranked = rankTracksForQuery(uniqueById(tracks), normalized).slice(0, safe);
+  if (ranked.length) searchCache.set(cacheKey, ranked);
+  return ranked;
 }
 
 export async function getDiscoveryTracks(limit = 20): Promise<MusicTrack[]> {
@@ -403,9 +473,9 @@ export async function searchYouTubeMusicPlaylists(query: string, limit = 12): Pr
   const normalized = typeof query === "string" ? query.trim().slice(0, 200) : "";
   const safe = safeLimit(limit, 12, 50);
   if (!normalized || safe === 0) return [];
-  return searchPaged(normalized, FILTER_PLAYLISTS, safe, (payload) =>
+  return cachedCategory(`playlists:${normalized.toLowerCase()}:${safe}`, () => searchPaged(normalized, FILTER_PLAYLISTS, safe, (payload) =>
     searchItems(payload).map(mapPlaylist).filter((item): item is MusicPlaylist => Boolean(item))
-  );
+  ));
 }
 
 export async function getFeaturedPlaylists(limit = 8): Promise<MusicPlaylist[]> {
@@ -416,9 +486,9 @@ export async function searchYouTubeMusicArtists(query: string, limit = 20): Prom
   const normalized = typeof query === "string" ? query.trim().slice(0, 200) : "";
   const safe = safeLimit(limit, 20, 50);
   if (!normalized || safe === 0) return [];
-  return searchPaged(normalized, FILTER_ARTISTS, safe, (payload) =>
+  return cachedCategory(`artists:${normalized.toLowerCase()}:${safe}`, () => searchPaged(normalized, FILTER_ARTISTS, safe, (payload) =>
     searchItems(payload).map(mapArtist).filter((item): item is MusicArtist => Boolean(item))
-  );
+  ));
 }
 
 /** Search YouTube Music album and EP shelves. */
@@ -426,12 +496,12 @@ export async function searchYouTubeMusicAlbums(query: string, limit = 20): Promi
   const normalized = typeof query === "string" ? query.trim().slice(0, 200) : "";
   const safe = safeLimit(limit, 20, 50);
   if (!normalized || safe === 0) return [];
-  return searchPaged(normalized, FILTER_ALBUMS, safe, (payload) =>
+  return cachedCategory(`albums:${normalized.toLowerCase()}:${safe}`, () => searchPaged(normalized, FILTER_ALBUMS, safe, (payload) =>
     searchItems(payload)
       .map(mapRelease)
       .filter((item): item is MusicRelease => Boolean(item))
       .filter((item) => /^(MPRE|OLAK|M)/.test(item.browseId))
-  );
+  ));
 }
 
 /**
