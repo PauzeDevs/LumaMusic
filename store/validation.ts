@@ -97,6 +97,10 @@ export function sanitizeTrack(value: unknown): MusicTrack | null {
   if (/^https:\/\//i.test(artistArtwork)) track.artistArtwork = artistArtwork;
   const album = boundedString(value.album ?? value.albumTitle, 300);
   if (album) track.album = album;
+  if (typeof value.bpm === "number" && Number.isFinite(value.bpm) && value.bpm >= 40 && value.bpm <= 240) track.bpm = value.bpm;
+  const musicalKey = boundedString(value.musicalKey, 24);
+  if (musicalKey) track.musicalKey = musicalKey;
+  if (typeof value.energy === "number" && Number.isFinite(value.energy)) track.energy = Math.max(0, Math.min(1, value.energy));
   if (typeof value.playCount === "number" && Number.isFinite(value.playCount)) {
     track.playCount = Math.max(0, Math.min(1e12, Math.round(value.playCount)));
   }
@@ -253,7 +257,13 @@ export function sanitizePreferences(value: unknown) {
     // explicit stored true enables it. The key itself is never persisted
     // here — it lives in the platform keystore (services/muzoKeyStore).
     muzoEnabled: state.muzoEnabled === true,
-    muzoWifiOnly: state.muzoWifiOnly === true
+    muzoWifiOnly: state.muzoWifiOnly === true,
+    automixEnabled: state.automixEnabled === true,
+    automixDurationSeconds: clampedNumber(state.automixDurationSeconds, 6, 12, 8),
+    automixAiEnabled: state.automixAiEnabled === true,
+    automixAiModel: boundedString(state.automixAiModel, 120).trim() || "openai/gpt-4o-mini",
+    // Autoplay defaults ON (existing Up Next behaviour); explicit false stops it.
+    autoplayEnabled: state.autoplayEnabled !== false
   };
 }
 

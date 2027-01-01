@@ -17,15 +17,16 @@ internal object LumaSharedPlayer {
   private var moduleAttached = false
 
   /**
-   * Fast-start buffering: begin playback after ~1s buffered (default 2.5s),
-   * resume after rebuffer at 2s (default 5s), and keep a 15s minimum
-   * buffer instead of the 50s default so startup/seek/next-track loads
-   * don't wait to fill a huge buffer first. Max stays 50s for stability
-   * on slow networks once playing.
+   * Fast-start buffering for the <0.5s prefetched / <1s tap-to-sound
+   * target: begin playback after ~350ms buffered (default 2.5s), resume
+   * after rebuffer at 800ms (default 5s), 10s minimum buffer. Max stays
+   * 50s for stability on slow networks once playing. First-chunk start:
+   * ExoPlayer renders as soon as the start threshold is met, it does not
+   * wait for the minimum buffer.
    */
   fun fastStartLoadControl(): DefaultLoadControl =
     DefaultLoadControl.Builder()
-      .setBufferDurationsMs(15_000, 50_000, 1_000, 2_000)
+      .setBufferDurationsMs(10_000, 50_000, 350, 800)
       .setPrioritizeTimeOverSizeThresholds(true)
       .build()
 

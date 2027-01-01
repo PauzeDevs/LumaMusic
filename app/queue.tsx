@@ -8,6 +8,7 @@ import { Artwork } from "../components/Artwork";
 import { PageEntrance } from "../components/PageEntrance";
 import { useAudioEngine } from "../providers/AudioPlayerProvider";
 import { usePlayerStore } from "../store/player";
+import { usePreferencesStore } from "../store/preferences";
 import { useTheme } from "../theme/useTheme";
 
 export default function QueueScreen() {
@@ -19,6 +20,10 @@ export default function QueueScreen() {
   const clearQueue = usePlayerStore((s) => s.clearQueue);
   const { playTrack } = useAudioEngine();
   const currentIndex = usePlayerStore((s) => s.currentQueueIndex);
+  const automixEnabled = usePreferencesStore((s) => s.automixEnabled);
+  const setAutomixEnabled = usePreferencesStore((s) => s.setAutomixEnabled);
+  const autoplayEnabled = usePreferencesStore((s) => s.autoplayEnabled);
+  const setAutoplayEnabled = usePreferencesStore((s) => s.setAutoplayEnabled);
   const visibleQueue = queue.slice(Math.max(0, currentIndex)).map((track, offset) => ({ track, queueIndex: Math.max(0, currentIndex) + offset }));
   const remainingCount = visibleQueue.length;
 
@@ -31,6 +36,17 @@ export default function QueueScreen() {
         <Pressable disabled={remainingCount <= 1} accessibilityState={{ disabled: remainingCount <= 1 }} accessibilityRole="button" accessibilityLabel="Clear queue" onPress={() => Alert.alert("Clear queue?", "This keeps the current track and removes everything after it.", [{ text: "Cancel", style: "cancel" }, { text: "Clear", style: "destructive", onPress: clearQueue }])} style={styles.clear}><Text style={styles.clearText}>Clear</Text></Pressable>
       </View>
       <Text style={styles.caption}>{remainingCount} {remainingCount === 1 ? "track" : "tracks"} remaining</Text>
+      <View style={styles.toggleRow}>
+        <Pressable accessibilityRole="switch" accessibilityLabel="Automix" accessibilityState={{ checked: automixEnabled }} onPress={() => setAutomixEnabled(!automixEnabled)} style={[styles.modeToggle, automixEnabled && styles.modeToggleOn]}>
+          <Ionicons name="git-merge-outline" size={17} color={automixEnabled ? "#FFFFFF" : colors.muted} />
+          <Text style={[styles.modeToggleText, automixEnabled && styles.modeToggleTextOn]}>Automix {automixEnabled ? "On" : "Off"}</Text>
+        </Pressable>
+        <Pressable accessibilityRole="switch" accessibilityLabel="Autoplay" accessibilityState={{ checked: autoplayEnabled }} onPress={() => setAutoplayEnabled(!autoplayEnabled)} style={[styles.modeToggle, autoplayEnabled && styles.modeToggleOn]}>
+          <Ionicons name="infinite-outline" size={17} color={autoplayEnabled ? "#FFFFFF" : colors.muted} />
+          <Text style={[styles.modeToggleText, autoplayEnabled && styles.modeToggleTextOn]}>Autoplay {autoplayEnabled ? "On" : "Off"}</Text>
+        </Pressable>
+      </View>
+      <Text style={styles.modeHint}>{automixEnabled ? "DJ-style beatmatched transitions between songs. " : ""}{autoplayEnabled ? "Similar songs keep playing when the queue ends." : "Playback stops when the queue ends."}</Text>
       <FlatList data={visibleQueue} keyExtractor={({ track, queueIndex }) => `${track.id}-${queueIndex}`} contentContainerStyle={styles.list} initialNumToRender={10} maxToRenderPerBatch={10} windowSize={7} removeClippedSubviews renderItem={({ item }) => { const { track, queueIndex } = item; const isCurrent = queueIndex === currentIndex; return (
         
             <View style={[styles.row, isCurrent && styles.current]}>
@@ -60,7 +76,13 @@ return StyleSheet.create({
   title: { color: c.text, fontSize: 27, fontWeight: "800", marginTop: 3 },
   clear: { paddingHorizontal: 13, paddingVertical: 9, borderRadius: 12, backgroundColor: c.surface },
   clearText: { color: c.muted, fontSize: 11, fontWeight: "700" },
-  caption: { color: c.subtle, fontSize: 11, marginBottom: 14 },
+  caption: { color: c.subtle, fontSize: 11, marginBottom: 10 },
+  toggleRow: { flexDirection: "row", gap: 10, marginBottom: 8 },
+  modeToggle: { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, minHeight: 44, borderRadius: 14, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border },
+  modeToggleOn: { backgroundColor: c.accent, borderColor: c.accent },
+  modeToggleText: { color: c.muted, fontSize: 13, fontWeight: "800" },
+  modeToggleTextOn: { color: "#FFFFFF" },
+  modeHint: { color: c.subtle, fontSize: 11, marginBottom: 14 },
   list: { paddingBottom: 110 },
   row: { flexDirection: "row", alignItems: "center", gap: 12, padding: 10, borderRadius: 15, marginBottom: 7, backgroundColor: c.surface },
   current: { borderWidth: 1, borderColor: c.border, backgroundColor: c.surfaceElevated },

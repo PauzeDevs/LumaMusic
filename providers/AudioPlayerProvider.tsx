@@ -30,7 +30,10 @@ import {
   setNativeAudioPlaybackRate
 } from "../modules/luma-audio-engine/src";
 import { createCoalescedCall } from "../services/coalescedCall";
-import { getYouTubeMusicUpNextTracks } from "../services/youtubeMusic";
+import { getYouTubeMusicUpNextTracks, searchYouTubeMusicTracks } from "../services/youtubeMusic";
+import { planTransition } from "../services/automixAi";
+import { planTransitionWithRules, type TrackAudioFeatures, type TransitionPlan } from "../services/automix";
+import { detectLanguageHint, rankAutoplayCandidates, shouldRefillAutoplay } from "../services/autoplay";
 import { useLibraryStore } from "../store/library";
 import { useListeningStatsStore } from "../store/listeningStats";
 import { usePlayerStore } from "../store/player";
@@ -207,7 +210,11 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
   const audioRef = useRef<AudioTagHandle>(null);
   const nativePlaybackActive = useRef(false);
   const nativeEndedHandled = useRef(false);
-  const preloadedNativeNextTrack = useRef<{ track: MusicTrack; fromTrackId: string; requestId: number; ready: boolean; starting: boolean; streamDurationSeconds?: number; streamQuality?: ReturnType<typeof streamQualityFor> } | null>(null);
+  const preloadedNativeNextTrack = useRef<{ track: MusicTrack; fromTrackId: string; requestId: number; ready: boolean; starting: boolean; streamDurationSeconds?: number; streamQuality?: ReturnType<typeof streamQualityFor>; automixPlan?: TransitionPlan | null } | null>(null);
+  const latestNativeBpm = useRef<{ outgoing: number | null; incoming: number | null }>({ outgoing: null, incoming: null });
+  // Tap-to-sound instrumentation: set at playTrack, logged (dev) when the
+  // native deck first reports isPlaying for that track.
+  const tapToSoundRef = useRef<{ trackId: string; startedAt: number } | null>(null);
   const notificationPermissionRequested = useRef(false);
   const crossfadeTriggeredForTrack = useRef<string | null>(null);
   // Shuffle "next" is rolled once and cached until the track, queue or
@@ -350,7 +357,7 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
     const preload = preloadedNativeNextTrack.current;
     if (!preload) return;
     const stillValid =
-      usePreferencesStore.getState().autoCrossfadeEnabled &&
+      (usePreferencesStore.getState().autoCrossfadeEnabled || usePreferencesStore.getState().automixEnabled) &&
       state.playbackIntent &&
       state.sleepTimerMinutes !== -1 &&
       state.repeatMode !== "one" &&
@@ -413,6 +420,7 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
   const equalizerEnabled = usePreferencesStore((state) => state.equalizerEnabled);
   const equalizerBands = usePreferencesStore((state) => state.equalizerBands);
   const autoCrossfadeEnabled = usePreferencesStore((state) => state.autoCrossfadeEnabled);
+  const automixEnabled = usePreferencesStore((state) => state.automixEnabled);
   const preampDb = usePreferencesStore((state) => state.preampDb);
   const limiterEnabled = usePreferencesStore((state) => state.limiterEnabled);
   const spatialAudioEnabled = usePreferencesStore((state) => state.spatialAudioEnabled);
@@ -524,10 +532,10 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
 
   useEffect(() => applyEffects(spatialBalance, reverbPreset), [spatialBalance, reverbPreset, applyEffects]);
   useEffect(() => {
-    if (autoCrossfadeEnabled) return;
+    if (autoCrossfadeEnabled || automixEnabled) return;
     cachedNextTrackId.current = null;
     cancelCrossfadePreload();
-  }, [autoCrossfadeEnabled, cancelCrossfadePreload]);
+  }, [autoCrossfadeEnabled, automixEnabled, cancelCrossfadePreload]);
 
   useEffect(() => applyEqualizer(equalizerEnabled, equalizerBands), [equalizerEnabled, equalizerBands, applyEqualizer]);
 
@@ -740,6 +748,7 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
     pendingSeek.current = null;
     pendingResumePositionRef.current = Number.isFinite(resumePosition) && resumePosition !== undefined && resumePosition > 0 ? resumePosition : null;
     if (!isExternalTrack(track) && !isLocalTrack(track)) throw new Error("This track has no supported playback source.");
+    tapToSoundRef.current = { trackId: track.id, startedAt: Date.now() };
     const requestId = ++playbackRequestSequence.current;
     const isCurrentRequest = () => requestId === playbackRequestSequence.current && usePlayerStore.getState().currentTrack?.id === track.id;
     cancelCrossfadePreload();
@@ -1347,16 +1356,35 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
         return;
       }
 
-      // When the user's queue is exhausted, ask YouTube Music for its Up Next
-      // radio recommendations and append them to the queue for continuous listening.
-      if (isExternalTrack(state.currentTrack)) {
+      // Autoplay: queue exhausted -> similar songs (catalogue radio +
+      // genre/artist search), similarity-ranked, appended for continuous
+      // listening. Toggle off means stop at the end, honestly.
+      if (usePreferencesStore.getState().autoplayEnabled && isExternalTrack(state.currentTrack)) {
         fetchingAutoplayQueue.current = true;
         try {
           const requestedTrackId = state.currentTrack.id;
           const requestedQueueIndex = state.currentQueueIndex;
           const requestId = playbackRequestSequence.current;
           const videoId = state.currentTrack.youtubeVideoId || state.currentTrack.sourceTrackId?.replace(/^youtube:/i, "") || state.currentTrack.id.replace(/^youtube:/i, "");
-          const recommendations = await getYouTubeMusicUpNextTracks(videoId, 20);
+          const seedTrack = state.currentTrack;
+          const language = detectLanguageHint(seedTrack);
+          const [radio, genreSearch] = await Promise.all([
+            getYouTubeMusicUpNextTracks(videoId, 30).catch(() => [] as MusicTrack[]),
+            searchYouTubeMusicTracks(
+              [seedTrack.genre, language, seedTrack.artist].filter(Boolean).join(" ") || seedTrack.artist,
+              20
+            ).catch(() => [] as MusicTrack[])
+          ]);
+          const library = useLibraryStore.getState();
+          const recommendations = rankAutoplayCandidates({
+            seed: { track: seedTrack, bpm: latestNativeBpm.current.outgoing },
+            candidates: [...radio, ...genreSearch].filter(isPlayable),
+            queueIds: state.queue.map((item) => item.id),
+            recentIds: [...playbackHistory.current, ...library.recentTracks.slice(0, 30).map((item) => item.id)],
+            historyArtists: library.recentTracks.map((item) => item.artist),
+            historyGenres: library.recentTracks.map((item) => item.genre ?? "").filter(Boolean),
+            limit: 20
+          });
           const latest = usePlayerStore.getState();
           // The user may have selected another track while recommendations were loading.
           // Never let a stale radio response override a newer explicit selection.
@@ -1684,6 +1712,13 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
       // fire 12s after every native load (it was only cleared by the
       // element route, so a card pause inside the window got overridden
       // by the fallback switching routes and resuming).
+      if (nativeState.isPlaying && tapToSoundRef.current?.trackId === track.id) {
+        if (typeof process === "undefined" || process.env?.NODE_ENV !== "production") {
+          // eslint-disable-next-line no-console
+          console.log(`[LumaMusic] tap-to-sound ${Date.now() - tapToSoundRef.current.startedAt}ms`);
+        }
+        tapToSoundRef.current = null;
+      }
       if (nativeState.isPlaying && startupTimeoutRef.current) {
         clearTimeout(startupTimeoutRef.current);
         startupTimeoutRef.current = null;
@@ -1746,11 +1781,60 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
       if (nativeState.durationSeconds > 0) {
         streamDuration.current = { trackId: track.id, seconds: nativeState.durationSeconds };
       }
+      latestNativeBpm.current = {
+        outgoing: nativeState.estimatedBpm ?? track.bpm ?? null,
+        incoming: nativeState.incomingEstimatedBpm ?? null
+      };
       const crossfadePrefs = usePreferencesStore.getState();
+      const transitionEnabled = crossfadePrefs.autoCrossfadeEnabled || crossfadePrefs.automixEnabled;
+      const transitionDuration = crossfadePrefs.automixEnabled
+        ? crossfadePrefs.automixDurationSeconds
+        : crossfadePrefs.crossfadeDurationSeconds;
+      // Autoplay endless refill: top up while 2 tracks remain so the next
+      // track exists early enough for Automix preload. Best-effort only.
+      if (isExternalTrack(track) && shouldRefillAutoplay({
+        enabled: crossfadePrefs.autoplayEnabled,
+        intentPlaying: latest.playbackIntent,
+        repeatMode: latest.repeatMode,
+        queueLength: latest.queue.length,
+        currentIndex: latest.currentQueueIndex,
+        fetching: fetchingAutoplayQueue.current
+      })) {
+        fetchingAutoplayQueue.current = true;
+        const refillSeed = track;
+        const refillVideoId = track.youtubeVideoId || track.sourceTrackId?.replace(/^youtube:/i, "") || track.id.replace(/^youtube:/i, "");
+        ignoreRejection((async () => {
+          try {
+            const language = detectLanguageHint(refillSeed);
+            const [radio, genreSearch] = await Promise.all([
+              getYouTubeMusicUpNextTracks(refillVideoId, 30).catch(() => [] as MusicTrack[]),
+              searchYouTubeMusicTracks([refillSeed.genre, language, refillSeed.artist].filter(Boolean).join(" ") || refillSeed.artist, 20).catch(() => [] as MusicTrack[])
+            ]);
+            const current = usePlayerStore.getState();
+            if (!usePreferencesStore.getState().autoplayEnabled) return;
+            if (!current.queue.some((item) => item.id === refillSeed.id)) return;
+            const library = useLibraryStore.getState();
+            const ranked = rankAutoplayCandidates({
+              seed: { track: refillSeed, bpm: latestNativeBpm.current.outgoing },
+              candidates: [...radio, ...genreSearch].filter(isPlayable),
+              queueIds: current.queue.map((item) => item.id),
+              recentIds: [...playbackHistory.current, ...library.recentTracks.slice(0, 30).map((item) => item.id)],
+              historyArtists: library.recentTracks.map((item) => item.artist),
+              historyGenres: library.recentTracks.map((item) => item.genre ?? "").filter(Boolean),
+              limit: 20
+            });
+            if (ranked.length > 0) current.addTracksToQueue(ranked);
+          } catch {
+            // Refill is best-effort; queue-end advance retries.
+          } finally {
+            fetchingAutoplayQueue.current = false;
+          }
+        })());
+      }
       // Queue edits / sleep / repeat / intent changes cancel a stale
       // preload or in-flight fade (native cancel restores volume).
       invalidateStaleNext(latest);
-      const next = crossfadePrefs.autoCrossfadeEnabled &&
+      const next = transitionEnabled &&
           latest.playbackIntent && latest.sleepTimerMinutes !== -1 && latest.repeatMode !== "one"
         ? crossfadeNextSelection(chosenNext(latest, false), isExternalTrack)
         : null;
@@ -1759,14 +1843,14 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
       // end of the current track; data saver shrinks the window further.
       // The cached next choice means this never re-rolls per status tick.
       if (shouldPreloadNextTrack({
-        enabled: crossfadePrefs.autoCrossfadeEnabled,
+        enabled: transitionEnabled,
         intentPlaying: latest.playbackIntent,
         isPlaying: nativeState.isPlaying,
         sleepTimerMinutes: latest.sleepTimerMinutes,
         repeatMode: latest.repeatMode,
         durationSeconds: duration,
         positionSeconds: nativeState.positionSeconds,
-        crossfadeDurationSeconds: crossfadePrefs.crossfadeDurationSeconds,
+        crossfadeDurationSeconds: transitionDuration,
         dataSaverEnabled: crossfadePrefs.dataSaverEnabled,
         hasNextTrack: Boolean(validNext)
       }) && validNext && (
@@ -1774,7 +1858,7 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
         preloadedNativeNextTrack.current.fromTrackId !== track.id ||
         preloadedNativeNextTrack.current.track.id !== validNext.track.id
       )) {
-        const preload = { track: validNext.track, fromTrackId: track.id, requestId: playbackRequestSequence.current, ready: false, starting: false, streamDurationSeconds: undefined as number | undefined, streamQuality: undefined as ReturnType<typeof streamQualityFor> | undefined };
+        const preload = { track: validNext.track, fromTrackId: track.id, requestId: playbackRequestSequence.current, ready: false, starting: false, streamDurationSeconds: undefined as number | undefined, streamQuality: undefined as ReturnType<typeof streamQualityFor> | undefined, automixPlan: undefined as TransitionPlan | null | undefined };
         preloadedNativeNextTrack.current = preload;
         ignoreRejection((async () => {
           try {
@@ -1785,7 +1869,7 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
               !current.playbackIntent ||
               current.sleepTimerMinutes === -1 ||
               current.repeatMode === "one" ||
-              !usePreferencesStore.getState().autoCrossfadeEnabled ||
+              !(usePreferencesStore.getState().autoCrossfadeEnabled || usePreferencesStore.getState().automixEnabled) ||
               !current.queue.some((item) => item.id === preload.track.id) ||
               cachedNextTrackId.current !== preload.track.id) {
               if (preloadedNativeNextTrack.current === preload) preloadedNativeNextTrack.current = null;
@@ -1813,6 +1897,28 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
             preload.streamDurationSeconds = stream.durationSeconds;
             preload.streamQuality = streamQualityFor(stream);
             preload.ready = true;
+            // Automix: planner decides, engine executes. Computed now
+            // (AI optional/BYOK, 4s timeout) so the fade never waits on it;
+            // rule plan is the instant fallback at fade start.
+            if (usePreferencesStore.getState().automixEnabled) {
+              const prefs = usePreferencesStore.getState();
+              const features = (item: MusicTrack, bpm: number | null): TrackAudioFeatures => ({
+                title: item.title, artist: item.artist, genre: item.genre,
+                durationSeconds: item.durationMs > 0 ? item.durationMs / 1000 : null,
+                bpm: bpm ?? item.bpm ?? null,
+                musicalKey: item.musicalKey ?? null,
+                energy: item.energy ?? null
+              });
+              ignoreRejection(planTransition({
+                outgoing: features(track, latestNativeBpm.current.outgoing),
+                incoming: features(validNext.track, latestNativeBpm.current.incoming),
+                preferredDurationSeconds: prefs.automixDurationSeconds,
+                aiEnabled: prefs.automixAiEnabled,
+                aiModel: prefs.automixAiModel
+              }).then((plan) => {
+                if (preloadedNativeNextTrack.current === preload) preload.automixPlan = plan;
+              }).catch(() => undefined));
+            }
           } catch {
             if (preloadedNativeNextTrack.current === preload) preloadedNativeNextTrack.current = null;
           }
@@ -1820,14 +1926,14 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
       }
       const prepared = preloadedNativeNextTrack.current;
       if (prepared?.ready && !prepared.starting && prepared.fromTrackId === track.id && shouldStartCrossfade({
-        enabled: crossfadePrefs.autoCrossfadeEnabled,
+        enabled: transitionEnabled,
         intentPlaying: latest.playbackIntent,
         isPlaying: nativeState.isPlaying,
         sleepTimerMinutes: latest.sleepTimerMinutes,
         repeatMode: latest.repeatMode,
         durationSeconds: duration,
         positionSeconds: nativeState.positionSeconds,
-        crossfadeDurationSeconds: crossfadePrefs.crossfadeDurationSeconds,
+        crossfadeDurationSeconds: transitionDuration,
         playbackRate: latest.playbackRate,
         preparedTrackId: prepared.track.id,
         nextTrackId: validNext?.track.id,
@@ -1835,7 +1941,14 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
       })) {
         prepared.starting = true;
         crossfadeTriggeredForTrack.current = track.id;
-        ignoreRejection(startNativeAudioCrossfade(crossfadePrefs.crossfadeDurationSeconds).catch(() => {
+        const automixPlan = crossfadePrefs.automixEnabled
+          ? prepared.automixPlan ?? planTransitionWithRules({
+              outgoing: { title: track.title, artist: track.artist, genre: track.genre, durationSeconds: duration, bpm: latestNativeBpm.current.outgoing, musicalKey: track.musicalKey, energy: track.energy },
+              incoming: { title: prepared.track.title, artist: prepared.track.artist, genre: prepared.track.genre, durationSeconds: prepared.track.durationMs > 0 ? prepared.track.durationMs / 1000 : null, bpm: latestNativeBpm.current.incoming ?? prepared.track.bpm, musicalKey: prepared.track.musicalKey, energy: prepared.track.energy },
+              preferredDurationSeconds: crossfadePrefs.automixDurationSeconds
+            })
+          : null;
+        ignoreRejection(startNativeAudioCrossfade(automixPlan?.durationSeconds ?? transitionDuration, automixPlan).catch(() => {
           if (preloadedNativeNextTrack.current === prepared) preloadedNativeNextTrack.current = null;
           crossfadeTriggeredForTrack.current = null;
           if (!preloadedNativeNextTrack.current) ignoreRejection(cancelNativeAudioCrossfade());

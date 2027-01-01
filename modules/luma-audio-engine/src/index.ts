@@ -1,4 +1,5 @@
 import { requireOptionalNativeModule, type EventSubscription } from "expo-modules-core";
+import type { TransitionPlan } from "../../../services/automix";
 import type {
   AudioEngineCapabilities,
   AudioEngineState,
@@ -38,7 +39,7 @@ type NativeAudioEngineModule = {
   load(track: AudioEngineTrack, startPositionSeconds?: number, autoPlay?: boolean): Promise<void>;
   pauseIfCurrentTrack(trackId: string): Promise<void>;
   prepareNext(track: AudioEngineTrack): Promise<void>;
-  startCrossfade(durationSeconds: number): Promise<void>;
+  startCrossfade(durationSeconds: number, plan?: TransitionPlan | null): Promise<void>;
   cancelCrossfade(): Promise<void>;
   play(): Promise<void>;
   pause(): Promise<void>;
@@ -125,9 +126,9 @@ export async function prepareNativeNextTrack(track: AudioEngineTrack): Promise<v
   return nativeModule.prepareNext(track);
 }
 
-export async function startNativeAudioCrossfade(durationSeconds: number): Promise<void> {
+export async function startNativeAudioCrossfade(durationSeconds: number, plan?: TransitionPlan | null): Promise<void> {
   if (!nativeModule) throw new Error("Native audio engine is not installed in this build.");
-  return nativeModule.startCrossfade(durationSeconds);
+  return nativeModule.startCrossfade(durationSeconds, plan ?? null);
 }
 
 export async function cancelNativeAudioCrossfade(): Promise<void> {

@@ -10,6 +10,7 @@ import {
 } from "../store/persistedStorage";
 import { usePreferencesStore } from "../store/preferences";
 import { deleteMuzoApiKey } from "./muzoKeyStore";
+import { deleteOpenRouterApiKey } from "./openRouterKeyStore";
 import { disconnectSpotify } from "./spotifyAccount";
 import { clearCrashLog } from "./crashLog";
 import { clearLyricsCache } from "./lyrics";
@@ -52,6 +53,7 @@ export async function clearAllLocalData(): Promise<ClearLocalDataReport> {
   await flushPersistedStores();
   // The Muzo key lives in the platform keystore, outside AsyncStorage.
   await deleteMuzoApiKey();
+  await deleteOpenRouterApiKey();
   // Spotify OAuth tokens also live in the keystore.
   await disconnectSpotify();
   // Crash log (may hold error text), persisted Android Auto catalog

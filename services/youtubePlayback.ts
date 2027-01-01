@@ -48,7 +48,7 @@ const MAX_PLAYER_BYTES = 5 * 1024 * 1024;
 // Cache resolved stream URLs in memory so replaying or seeking doesn't re-fetch before expiration
 const streamCache = new Map<string, ResolvedYouTubeAudio>();
 // Stream URLs are large signed strings. Keep only a short LRU window for the current listening session.
-const MAX_STREAM_CACHE_ENTRIES = 24;
+const MAX_STREAM_CACHE_ENTRIES = 64;
 // Coalesce playlist prefetch and foreground playback requests for the same video.
 const inFlightResolutions = new Map<string, Promise<ResolvedYouTubeAudio>>();
 
@@ -67,10 +67,11 @@ const resolutionVersions = new Map<string, number>();
 const INNERTUBE_PROFILE_TIMEOUT_MS = 5_000;
 // When InnerTube lands first we used to wait a further 800ms for NewPipe's
 // signed URL on *every* tap. A direct InnerTube stream is already playable;
-// 300ms keeps most of the signed-URL benefit without a fixed 0.8s tax.
-const NEWPIPE_GRACE_MS = 300;
+// 120ms keeps most of the signed-URL benefit without a fixed tax on the
+// <1s tap-to-sound budget (prefetched/cached taps skip extraction entirely).
+const NEWPIPE_GRACE_MS = 120;
 // Same for a manifest-only InnerTube result waiting on a direct stream.
-const MANIFEST_GRACE_MS = 300;
+const MANIFEST_GRACE_MS = 120;
 const NEWPIPE_WAIT_AFTER_INNERTUBE_FAILURE_MS = 5_000;
 
 /** Dev-only extraction timing, so tap-to-play latency can be measured on
