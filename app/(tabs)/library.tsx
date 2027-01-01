@@ -1,4 +1,5 @@
 import { Ionicons } from "@react-native-vector-icons/ionicons/static";
+import { getDataGeneration, isCurrentDataGeneration } from "../../services/dataGeneration";
 import { Alert, Animated, FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View, RefreshControl, ScrollView } from "react-native";
 import { useCallback, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -42,6 +43,7 @@ export default function LibraryScreen() {
     // and copied the same files twice.
     if (importingRef.current) return;
     importingRef.current = true;
+    const generation = getDataGeneration();
     const copiedDestinations: string[] = [];
     try {
       const result = await DocumentPicker.getDocumentAsync({
@@ -103,6 +105,14 @@ export default function LibraryScreen() {
           localUri: "music/" + stableName,
           isStreamable: true
         });
+      }
+      // Cleared while files were copying: do not resurrect the import
+      // (or its copies) into the just-cleared library.
+      if (!isCurrentDataGeneration(generation)) {
+        await Promise.all(copiedDestinations.map((uri) =>
+          FileSystem.deleteAsync(uri, { idempotent: true }).catch(() => undefined)
+        ));
+        return;
       }
       const inserted = addLocalTracks(tracks);
       if (inserted < tracks.length) {

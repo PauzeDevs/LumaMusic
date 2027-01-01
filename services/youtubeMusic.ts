@@ -1,6 +1,7 @@
 import { Linking } from "react-native";
 import type { MusicArtist, MusicPlaylist, MusicTrack } from "../types/music";
 import { readBoundedText } from "./boundedResponse";
+import { getDataGeneration, isCurrentDataGeneration } from "./dataGeneration";
 import { bestArtworkUrl, isAllowedArtworkUrl } from "./artworkUrl";
 import { rankTracksForQuery } from "./searchRanking";
 import { dropPlaceholderArtistTracks, isPlaceholderArtistName } from "./artistBackfill";
@@ -52,7 +53,23 @@ async function coalesce<T>(map: Map<string, Promise<unknown>>, key: string, load
 // UC page; coalesce in-flight requests and cache the payload briefly so
 // discography streams in from one fetch instead of two sequential ones.
 const browseCache = new TtlCache<Obj>(5 * 60_000);
+let visitorDataCache: { value: string; at: number } | null = null;
 const browseInFlight = new Map<string, Promise<Obj>>();
+
+/**
+ * Drop every search/artist/browse cache (clear-local-data). In-flight
+ * requests that started before the clear are generation-gated at their
+ * cache-write sites, so they cannot repopulate what was just cleared.
+ */
+export function clearYouTubeMusicCaches(): void {
+  searchCache.clear();
+  searchInFlight.clear();
+  artistResultCache.clear();
+  artistInFlight.clear();
+  browseCache.clear();
+  browseInFlight.clear();
+  visitorDataCache = null;
+}
 async function browsePayload(browseId: string): Promise<Obj> {
   const cached = browseCache.get(browseId);
   if (cached) return cached;
@@ -70,18 +87,18 @@ async function browsePayload(browseId: string): Promise<Obj> {
     }
   })();
   browseInFlight.set(browseId, request);
+  const generation = getDataGeneration();
   try {
     const payload = await request;
-    browseCache.set(browseId, payload);
+    if (isCurrentDataGeneration(generation)) browseCache.set(browseId, payload);
     return payload;
   } finally {
     browseInFlight.delete(browseId);
   }
 }
-let visitorDataCache: { value: string; at: number } | null = null;
-
 async function freshVisitorData(): Promise<string | undefined> {
   if (visitorDataCache && Date.now() - visitorDataCache.at < 30 * 60_000) return visitorDataCache.value;
+  const generation = getDataGeneration();
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 3_000);
   try {
@@ -92,7 +109,7 @@ async function freshVisitorData(): Promise<string | undefined> {
     if (!response.ok) return undefined;
     const html = await readBoundedText(response, 2 * 1024 * 1024, "YouTube Music").catch(() => "");
     const value = extractVisitorData(html);
-    if (value) visitorDataCache = { value, at: Date.now() };
+    if (value && isCurrentDataGeneration(generation)) visitorDataCache = { value, at: Date.now() };
     return value;
   } catch { return undefined; } finally { clearTimeout(timeout); }
 }
@@ -559,9 +576,10 @@ async function searchPaged<T extends { id: string }>(
 async function cachedCategory<T>(key: string, load: () => Promise<T[]>): Promise<T[]> {
   const hit = searchCache.get(key) as T[] | undefined;
   if (hit) return hit;
+  const generation = getDataGeneration();
   return coalesce(searchInFlight, key, async () => {
     const value = await load();
-    if (value.length) searchCache.set(key, value);
+    if (value.length && isCurrentDataGeneration(generation)) searchCache.set(key, value);
     return value;
   });
 }
@@ -597,10 +615,11 @@ export async function searchYouTubeMusicAll(query: string, signal?: AbortSignal)
   const key = `all:${normalized.toLowerCase()}`;
   const hit = searchCache.get(key) as YouTubeMusicSearchAll | undefined;
   if (hit) return hit;
+  const generation = getDataGeneration();
   return coalesce(searchInFlight, key, async () => {
     const payload = await searchRequest(normalized, undefined, signal);
     const result = parseSearchAll(payload, normalized);
-    if (result.songs.length || result.artists.length || result.albums.length) searchCache.set(key, result);
+    if ((result.songs.length || result.artists.length || result.albums.length) && isCurrentDataGeneration(generation)) searchCache.set(key, result);
     return result;
   });
 }
@@ -614,6 +633,7 @@ export async function searchYouTubeMusicTracks(query: string, limit = 25, signal
       .map(mapTrack)
       .filter((item): item is MusicTrack => Boolean(item));
 
+  const generation = getDataGeneration();
   const cacheKey = `tracks:${normalized.toLowerCase()}:${safe}`;
   const cached = searchCache.get(cacheKey) as MusicTrack[] | undefined;
   if (cached) return cached;
@@ -628,7 +648,7 @@ export async function searchYouTubeMusicTracks(query: string, limit = 25, signal
     tracks = await fallbackWebTrackSearch(normalized, safe).catch(() => { throw error; });
   }
   const ranked = refine(tracks).slice(0, safe);
-  if (ranked.length) searchCache.set(cacheKey, ranked);
+  if (ranked.length && isCurrentDataGeneration(generation)) searchCache.set(cacheKey, ranked);
   return ranked;
 }
 
@@ -721,13 +741,14 @@ export async function getYouTubeMusicArtistTracks(artistId: string, limit = 30):
   const key = `artistTracks:${browseId}:${safe}`;
   const hit = artistResultCache.get(key) as MusicTrack[] | undefined;
   if (hit) return hit;
+  const generation = getDataGeneration();
   return coalesce(artistInFlight, key, async () => {
     const payload = await browsePayload(browseId);
     const tracks = dedupeSameSongs(await browseTracksWithContinuation(payload, safe, {
       headerArtistFallback: true,
       countCollected: (items) => dropPlaceholderArtistTracks(dedupeSameSongs(items)).length
     }));
-    if (tracks.length) artistResultCache.set(key, tracks);
+    if (tracks.length && isCurrentDataGeneration(generation)) artistResultCache.set(key, tracks);
     return tracks;
   });
 }
@@ -802,6 +823,7 @@ export async function getYouTubeMusicArtistReleases(artistId: string, limit = 30
 }
 
 async function loadArtistReleases(browseId: string, safe: number, cacheKey: string): Promise<MusicRelease[]> {
+  const generation = getDataGeneration();
   const collected: MusicRelease[] = [];
   const seenTokens = new Set<string>();
   let payload = await browsePayload(browseId);
@@ -829,7 +851,7 @@ async function loadArtistReleases(browseId: string, safe: number, cacheKey: stri
   }
 
   const releases = uniqueById(collected).slice(0, safe);
-  if (releases.length) artistResultCache.set(cacheKey, releases);
+  if (releases.length && isCurrentDataGeneration(generation)) artistResultCache.set(cacheKey, releases);
   return releases;
 }
 

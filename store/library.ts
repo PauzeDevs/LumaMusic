@@ -1,7 +1,8 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import { FAVOURITE_ARTISTS_KEY, persistedJSONStorage, STORE_MAX_BYTES } from "./persistedStorage";
+import { FAVOURITE_ARTISTS_KEY, LIBRARY_SHARD_BYTES, persistedJSONStorage, STORE_MAX_BYTES } from "./persistedStorage";
+import { getDataGeneration, isCurrentDataGeneration } from "../services/dataGeneration";
 import {
   boundedString,
   LIMITS,
@@ -276,7 +277,7 @@ export const useLibraryStore = create<LibraryState>()(
     })
   }), {
     name: "lumamusic-library",
-    storage: persistedJSONStorage("lumamusic-library", STORE_MAX_BYTES.library),
+    storage: persistedJSONStorage("lumamusic-library", STORE_MAX_BYTES.library, undefined, LIBRARY_SHARD_BYTES),
     version: 1,
     migrate: (persisted) => sanitizeLibrary(persisted),
     merge: (persisted, current) => ({ ...current, ...sanitizeLibrary(persisted) }),
@@ -290,9 +291,13 @@ export const useLibraryStore = create<LibraryState>()(
       // persisted library, then remove it. Union (never overwrite) so a
       // favourite added in the meantime survives; the star stays disabled
       // until this settles either way.
+      const generation = getDataGeneration();
       void (async () => {
         try {
           const raw = await AsyncStorage.getItem(LEGACY_FAVOURITE_ARTISTS_KEY);
+          // Cleared while the legacy key was being read: merging now
+          // would resurrect favourites the user just deleted.
+          if (!isCurrentDataGeneration(generation)) return;
           if (raw) {
             const legacy = sanitizeFavouriteArtists(JSON.parse(raw) as unknown);
             if (legacy.length > 0) {
