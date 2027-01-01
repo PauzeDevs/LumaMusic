@@ -30,5 +30,23 @@ export function safeArtworkParam(value: unknown): string {
   const raw = Array.isArray(value) ? value[0] : value;
   if (typeof raw !== "string" || !raw) return "";
   if (/^playlist-covers\/[A-Za-z0-9._-]+$/.test(raw)) return raw;
-  return isAllowedArtworkUrl(raw) ? raw : "";
+  return isAllowedArtworkUrl(raw) ? upgradeArtworkUrl(raw) : "";
+}
+
+/**
+ * Highest-resolution artwork regardless of connection: Google image CDN
+ * URLs carry a size suffix (=w60-h60, =s88…); rewrite to 1200px so stored
+ * low-res URLs from older fetches also render sharp. ytimg thumbnails go
+ * to maxresdefault. Non-CDN/local URIs pass through untouched; a failed
+ * high-res load falls back in the Artwork component, never pre-emptively.
+ */
+export function upgradeArtworkUrl(value: unknown): string {
+  if (typeof value !== "string" || !value) return "";
+  if (!isAllowedArtworkUrl(value)) return value;
+  if (/i\.ytimg\.com\/vi\//.test(value)) {
+    return value.replace(/\/(?:default|mqdefault|hqdefault|sddefault)\.jpg/, "/maxresdefault.jpg");
+  }
+  if (/=w\d+-h\d+/.test(value)) return value.replace(/=w\d+-h\d+(?:-[a-z0-9]+)*/g, "=w1200-h1200");
+  if (/=s\d+/.test(value)) return value.replace(/=s\d+(?:-[a-z0-9]+)*/g, "=s1200");
+  return value.replace(/=w\d+(?:-[a-z0-9]+)*/g, "=w1200");
 }

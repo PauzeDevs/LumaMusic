@@ -1,7 +1,7 @@
 import { Linking } from "react-native";
 import type { MusicArtist, MusicPlaylist, MusicTrack } from "../types/music";
 import { readBoundedText } from "./boundedResponse";
-import { isAllowedArtworkUrl } from "./artworkUrl";
+import { isAllowedArtworkUrl, upgradeArtworkUrl } from "./artworkUrl";
 import { rankTracksForQuery } from "./searchRanking";
 import { SEARCH_PROFILES, TtlCache, extractVisitorData, shouldRetryInnerTube, type InnerTubeProfile } from "./searchFallback";
 import { appendPageWithBoundaryDedupe, collectSearchPages } from "./searchPagination";
@@ -124,10 +124,7 @@ function upgradeThumbnail(rawUrl: string, videoId?: string): string {
       ? `https://i.ytimg.com/vi/${videoId}/maxresdefault.jpg`
       : "";
   }
-  return rawUrl
-    .replace(/=w\d+-h\d+/g, "=w1000-h1000")
-    .replace(/=s\d+/g, "=s1000")
-    .replace(/=w\d+/g, "=w1000");
+  return upgradeArtworkUrl(rawUrl);
 }
 
 function thumbnailUrl(value: any): string {
@@ -454,8 +451,15 @@ async function searchPaged<T extends { id: string }>(
   mapItem: (payload: Obj) => T[]
 ): Promise<T[]> {
   const payload = await searchRequest(query, params);
+  const firstPage = mapItem(payload);
+  // First results fast: a first page already holding most of the limit
+  // returns immediately instead of serially chasing continuations for a
+  // few more rows (the main search latency on device).
+  if (uniqueById(firstPage).length >= Math.ceil(limit * 0.6)) {
+    return uniqueById(firstPage).slice(0, limit);
+  }
   return collectSearchPages(
-    { items: mapItem(payload), continuationTokens: continuationTokens(payload) },
+    { items: firstPage, continuationTokens: continuationTokens(payload) },
     limit,
     async (continuation) => {
       const next = await innerTubePost(SEARCH_URL, { continuation }, { timeoutMs: SEARCH_TIMEOUT_MS });

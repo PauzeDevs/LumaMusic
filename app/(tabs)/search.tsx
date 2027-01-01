@@ -46,7 +46,7 @@ export default function SearchScreen() {
   const [activeFilter, setActiveFilter] = useState<SearchFilter>("All");
 
   useEffect(() => {
-    const timer = setTimeout(() => setDebouncedQuery(query.trim()), 180);
+    const timer = setTimeout(() => setDebouncedQuery(query.trim()), 120);
     return () => clearTimeout(timer);
   }, [query]);
 
@@ -54,7 +54,7 @@ export default function SearchScreen() {
     queries: moods.map((mood) => ({
       queryKey: ["youtubeMusic", "mood-art", mood.query],
       queryFn: () => searchYouTubeMusicTracks(mood.query, 3),
-      enabled: !debouncedQuery,
+      enabled: !query.trim(),
       staleTime: 1000 * 60 * 30,
       retry: false
     }))
@@ -65,27 +65,35 @@ export default function SearchScreen() {
     queryFn: () => searchYouTubeMusicTracks(debouncedQuery, 20),
     enabled: Boolean(debouncedQuery) && (activeFilter === "All" || activeFilter === "Songs"),
     staleTime: 5 * 60_000,
+    gcTime: 15 * 60_000,
+    placeholderData: (previous) => previous,
     retry: false
   });
   const artistsQuery = useQuery({
     queryKey: ["youtubeMusic", "search", "artists", debouncedQuery],
-    queryFn: () => searchYouTubeMusicArtists(debouncedQuery, 20),
+    queryFn: () => searchYouTubeMusicArtists(debouncedQuery, activeFilter === "All" ? 8 : 20),
     enabled: Boolean(debouncedQuery) && (activeFilter === "All" || activeFilter === "Artists"),
     staleTime: 5 * 60_000,
+    gcTime: 15 * 60_000,
+    placeholderData: (previous) => previous,
     retry: false
   });
   const albumsQuery = useQuery({
     queryKey: ["youtubeMusic", "search", "albums", debouncedQuery],
-    queryFn: () => searchYouTubeMusicAlbums(debouncedQuery, 20),
+    queryFn: () => searchYouTubeMusicAlbums(debouncedQuery, activeFilter === "All" ? 10 : 20),
     enabled: Boolean(debouncedQuery) && (activeFilter === "All" || activeFilter === "Albums"),
     staleTime: 5 * 60_000,
+    gcTime: 15 * 60_000,
+    placeholderData: (previous) => previous,
     retry: false
   });
   const playlistsQuery = useQuery({
     queryKey: ["youtubeMusic", "search", "playlists", debouncedQuery],
-    queryFn: () => searchYouTubeMusicPlaylists(debouncedQuery, 20),
+    queryFn: () => searchYouTubeMusicPlaylists(debouncedQuery, activeFilter === "All" ? 8 : 20),
     enabled: Boolean(debouncedQuery) && (activeFilter === "All" || activeFilter === "Playlists"),
     staleTime: 5 * 60_000,
+    gcTime: 15 * 60_000,
+    placeholderData: (previous) => previous,
     retry: false
   });
 
