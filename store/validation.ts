@@ -257,17 +257,6 @@ export function sanitizePreferences(value: unknown) {
   };
 }
 
-export function sanitizeNotificationPreferences(value: unknown) {
-  const state = isRecord(value) ? value : {};
-  // Only an explicit stored `true` opts in. A corrupt/missing field must never
-  // silently re-enable a category the user may have turned off.
-  return {
-    newMusic: state.newMusic === true,
-    // No followed-artist feature yet: never resurrect a stored opt-in.
-    artistReleases: false,
-    appAnnouncements: state.appAnnouncements === true
-  };
-}
 
 export type SanitizedCustomLook = {
   id: string;

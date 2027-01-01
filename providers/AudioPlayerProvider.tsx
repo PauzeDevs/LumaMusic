@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { AppState, PermissionsAndroid, Platform, View } from "react-native";
 import { isStreamSourceFailed, markStreamSourceFailed, resolveYouTubeMusicAudio, type ResolvedYouTubeAudio } from "../services/youtubePlayback";
 import { extractYouTubeVideoId } from "../services/youtubeMusicParsing";
+import { localFileMimeType } from "../services/audioQualityBadge";
 import {
   addNativeAudioStateListener,
   addNativeAudioCrossfadeCompleteListener,
@@ -131,7 +132,9 @@ function streamQualityFor(stream: ResolvedYouTubeAudio) {
       : bitrateKbps !== null && bitrateKbps >= 256 ? "HD" as const
       : bitrateKbps !== null ? "Standard" as const : "Unknown" as const,
     bitrateKbps: stream.isLossless ? null : bitrateKbps,
-    codec: stream.mimeType.split(";")[0]?.trim() || null,
+    // Keep the full MIME type incl. codecs="..." so the badge can tell
+    // AAC (mp4a) from Opus/Vorbis instead of guessing from container.
+    codec: stream.mimeType?.trim() || null,
     note: stream.fallbackNote,
     bitDepth: stream.bitDepth,
     sampleRateHz: stream.sampleRateHz
@@ -964,6 +967,14 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
     }
 
     if (isLocalTrack(track)) {
+      // Format badge from the file extension only; no bitrate/sample-rate
+      // is known for local files, so none is shown.
+      usePlayerStore.getState().setStreamQuality({
+        label: "Unknown",
+        bitrateKbps: null,
+        codec: localFileMimeType(track.localUri),
+        note: "Local file"
+      });
       if (useNativeExternalPlayback && androidAutoSessionActive.current) {
         setLocalSource(null);
         usePlayerStore.getState().setPlaybackStatus({ isPlaying: false, isBuffering: true, playbackPosition: 0, playbackDuration: Math.max(0, track.durationMs / 1000), playbackError: null });

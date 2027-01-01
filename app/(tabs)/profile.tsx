@@ -16,7 +16,6 @@ import { useMemo, useState } from "react";
 
 const settings = [
   { icon: "stats-chart-outline", title: "Listening Stats", subtitle: "Your Replay, listening time and top tracks", keywords: "recap replay minutes plays top songs artists" },
-  { icon: "notifications-outline", title: "Notifications", subtitle: "New music and updates", keywords: "alerts push updates" },
   { icon: "extension-puzzle-outline", title: "Modules", subtitle: "Add features and build your own look", keywords: "lossless muzo flac crossfade data saver sleep timer lyrics video theme" },
   { icon: "color-palette-outline", title: "Appearance", subtitle: "Colours, motion and listening layout", keywords: "theme accent surface glass dark light motion" },
   { icon: "musical-notes-outline", title: "Playback", subtitle: "Playback, progress and sound controls", keywords: "audio lab equalizer eq bass reverb balance spatial quality bitrate crossfade data saver" },
@@ -49,7 +48,6 @@ export default function ProfileScreen() {
       case "Listening Stats": router.navigate("/stats"); break;
       case "Playback": router.navigate("/audio-settings"); break;
       case "Privacy": router.navigate("/privacy"); break;
-      case "Notifications": router.navigate("/notifications"); break;
       case "Modules": router.navigate("/modules"); break;
       case "Appearance": router.navigate("/appearance"); break;
       case "Liked Songs": router.navigate("/liked"); break;
@@ -66,7 +64,6 @@ export default function ProfileScreen() {
           <GlassActionPill icon="stats-chart-outline" label="Your stats" onPress={() => router.navigate("/stats")} active />
           <GlassActionPill icon="color-palette-outline" label="Appearance" onPress={() => router.navigate("/appearance")} />
           <GlassActionPill icon="options-outline" label="Playback" onPress={() => router.navigate("/audio-settings")} />
-          <GlassActionPill icon="notifications-outline" label="Alerts" onPress={() => router.navigate("/notifications")} />
         </ScrollView>
         <GlassSurface style={styles.profileCard} contentStyle={styles.profileCardContent}>
           <View style={[styles.avatar, { backgroundColor: colors.accent }]}><Text style={[styles.avatarText, { color: colors.onAccent }]}>{displayName.charAt(0).toUpperCase()}</Text></View>

@@ -440,7 +440,9 @@ async function resolveYouTubeMusicAudioUncached(track: MusicTrack, videoId: stri
         url: bestFormat ? validateStreamUrl(bestFormat.url, profile.name) : manifestUrl!,
         mimeType: bestFormat ? String(bestFormat.mimeType) : hlsManifestUrl ? "application/x-mpegURL" : "application/dash+xml",
         durationSeconds: durationFromPlayer || durationFromFormat || fallbackDuration,
-        bitrate: bestFormat ? safeBitrate(bestFormat.bitrate) ?? 128_000 : undefined,
+        // No invented bitrate: unknown stays unknown so the quality
+        // badge never shows a number the stream did not report.
+        bitrate: bestFormat ? safeBitrate(bestFormat.bitrate) : undefined,
         userAgent: profile.userAgent,
         expiresAt: boundedExpiry(Date.now() + (Number.isFinite(expiresInSeconds) ? expiresInSeconds : 21_500) * 1000)
       };

@@ -12,6 +12,7 @@ import * as Clipboard from "expo-clipboard";
 import { buildLyricShareText, contiguousSelection } from "../services/lyricSelection";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Artwork } from "../components/Artwork";
+import { AudioQualityBadge } from "../components/AudioQualityBadge";
 import { PageEntrance } from "../components/PageEntrance";
 import { getLyrics, getLyricSeekPosition, type LyricsState } from "../services/lyrics";
 import { translateLyricLines } from "../services/lyricsTranslation";
@@ -253,7 +254,7 @@ export default function LyricsScreen() {
 
       {track ? <View style={styles.trackCard}>
         <Artwork uri={track.artwork} size={48} radius={6} />
-        <View style={styles.trackCopy}><Text numberOfLines={1} style={styles.trackTitle}>{track.title}</Text><Text numberOfLines={1} style={styles.artist}>{track.artist}</Text></View>
+        <View style={styles.trackCopy}><Text numberOfLines={1} style={styles.trackTitle}>{track.title}</Text><Text numberOfLines={1} style={styles.artist}>{track.artist}</Text><AudioQualityBadge compact /></View>
         <View style={styles.livePill}><View style={[styles.liveDot, { opacity: isPlaying ? 1 : 0.45 }]} /><Text style={styles.liveText}>{isSynced ? (isPlaying ? "Synced" : "Paused") : "Not synced"}</Text></View>
       </View> : null}
 

@@ -7,7 +7,6 @@ import {
   appendPageWithBoundaryDedupe,
   collectSearchPagesDetailed
 } from "../services/searchPagination";
-import { removeServerRegistrationBeforeForgettingToken } from "../services/notificationHelpers";
 import type { MusicTrack } from "../types/music";
 
 const track = (id: string, overrides: Partial<MusicTrack> = {}): MusicTrack => ({
@@ -250,34 +249,3 @@ test("removing a playlist track removes only the tapped copy", () => {
   assert.deepEqual(stored?.tracks.map((item) => item.id), ["a", "b"]);
 });
 
-// --- #35: unregister before forgetting the token ----------------------------
-
-test("server unregister runs before the local token is forgotten", async () => {
-  const order: string[] = [];
-  const removed = await removeServerRegistrationBeforeForgettingToken(
-    "ExponentPushToken[abc]",
-    async () => {
-      order.push("unregister");
-    },
-    async () => {
-      order.push("forget");
-    }
-  );
-  assert.equal(removed, true);
-  assert.deepEqual(order, ["unregister", "forget"]);
-});
-
-test("a failed server unregister keeps the token for a later retry", async () => {
-  let forgotten = false;
-  const removed = await removeServerRegistrationBeforeForgettingToken(
-    "ExponentPushToken[abc]",
-    async () => {
-      throw new Error("offline");
-    },
-    async () => {
-      forgotten = true;
-    }
-  );
-  assert.equal(removed, false);
-  assert.equal(forgotten, false);
-});

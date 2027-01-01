@@ -1,7 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { usePlayerStore } from "../store/player";
-import { sanitizeNotificationPreferences as sanitizeForSync } from "../services/notificationHelpers";
 import type { MusicTrack } from "../types/music";
 
 const track = (id: string): MusicTrack => ({
@@ -20,9 +19,3 @@ test("clear queue removes only what is after the current track, keeping history"
   assert.equal(state.currentTrack?.id, "b");
 });
 
-test("artistReleases is never synced as opted-in while the feature does not exist", () => {
-  assert.deepEqual(
-    sanitizeForSync({ newMusic: true, artistReleases: true, appAnnouncements: true }),
-    { newMusic: true, artistReleases: false, appAnnouncements: true }
-  );
-});

@@ -11,7 +11,6 @@ import {
   LIMITS,
   sanitizeCustomization,
   sanitizeLibrary,
-  sanitizeNotificationPreferences,
   sanitizePreferences,
   sanitizeStatsDays,
   sanitizeTrack
@@ -92,20 +91,6 @@ test("corrupt persisted preferences degrade to clamped defaults", () => {
   assert.equal(clean.lyricsSyncOffsetMs, 10_000);
   assert.equal(clean.compactRows, false);
   assert.deepEqual(sanitizePreferences("garbage"), sanitizePreferences(null));
-});
-
-test("notification preferences never re-opt-in from corrupt data", () => {
-  assert.deepEqual(sanitizeNotificationPreferences(null), {
-    newMusic: false,
-    artistReleases: false,
-    appAnnouncements: false
-  });
-  // Followed-artist alerts do not exist yet, so even a stored opt-in is
-  // forced off rather than synced to the server as a live category.
-  assert.deepEqual(
-    sanitizeNotificationPreferences({ newMusic: false, artistReleases: true }),
-    { newMusic: false, artistReleases: false, appAnnouncements: false }
-  );
 });
 
 test("library sanitization drops junk, dedupes sets and caps", () => {

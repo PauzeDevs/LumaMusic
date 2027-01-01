@@ -8,6 +8,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useListeningStatsStore, type ListeningTrackStat } from "../store/listeningStats";
 import { buildListeningRecap } from "../services/listeningRecap";
 import { buildRecapCards, longestStreak } from "../services/recapCards";
+import { aggregateArtistSeconds, splitArtistCredits } from "../services/artistCredits";
 import { createArtistImageResolver } from "../services/recapArtistImage";
 import { RecapStory } from "../components/RecapStory";
 import { getYouTubeMusicArtistHeroImage, searchYouTubeMusicArtists } from "../services/youtubeMusic";
@@ -72,9 +73,7 @@ export default function ListeningStatsScreen() {
       return date.year === year && (mode === "year" || date.month === month);
     });
     const tracks = new Map<string, ListeningTrackStat>();
-    const artists = new Set<string>();
     const albums = new Set<string>();
-    const artistSeconds = new Map<string, number>();
     const albumSeconds = new Map<string, number>();
     const genres = new Map<string, number>();
     let seconds = 0, plays = 0;
@@ -83,12 +82,14 @@ export default function ListeningStatsScreen() {
       for (const track of Object.values(day.tracks)) {
         const previous = tracks.get(track.id);
         tracks.set(track.id, previous ? { ...previous, seconds: previous.seconds + track.seconds, plays: previous.plays + track.plays, artistId: previous.artistId || track.artistId, artistArtwork: previous.artistArtwork || track.artistArtwork } : { ...track });
-        artists.add(track.artist);
-        artistSeconds.set(track.artist, (artistSeconds.get(track.artist) ?? 0) + track.seconds);
         if (track.album) { albums.add(track.album); albumSeconds.set(track.album, (albumSeconds.get(track.album) ?? 0) + track.seconds); }
         if (track.genre) genres.set(track.genre, (genres.get(track.genre) ?? 0) + track.seconds);
       }
     }
+    // Split combined credits ("Cheema Y, Gur Sidhu") so each artist is
+    // credited individually; stored combined rows self-correct on read.
+    const artistSeconds = aggregateArtistSeconds([...tracks.values()]);
+    const artists = new Set(artistSeconds.keys());
     const topTracks = [...tracks.values()].sort((a, b) => b.seconds - a.seconds);
     const topGenres = [...genres.entries()].sort((a, b) => b[1] - a[1]);
     const timeline = mode === "year"
@@ -105,18 +106,21 @@ export default function ListeningStatsScreen() {
       // their channel id for render-time resolution. A song cover is only
       // the last-resort fallback — never presented as the artist photo.
       topArtist: topArtistEntry ? (() => {
-        const byArtist = topTracks.filter((track) => track.artist === topArtistEntry[0]);
+        const byArtist = topTracks.filter((track) => splitArtistCredits(track.artist).includes(topArtistEntry[0]));
+        // Channel id / stored artist photo belong to the primary credit
+        // only; a featured artist must not inherit another artist's photo.
+        const primary = byArtist.filter((track) => splitArtistCredits(track.artist)[0] === topArtistEntry[0]);
         return {
           name: topArtistEntry[0], seconds: topArtistEntry[1],
-          artistId: byArtist.find((track) => track.artistId)?.artistId || undefined,
-          storedArtistArtwork: byArtist.find((track) => track.artistArtwork)?.artistArtwork || undefined,
+          artistId: primary.find((track) => track.artistId)?.artistId || undefined,
+          storedArtistArtwork: primary.find((track) => track.artistArtwork)?.artistArtwork || undefined,
           fallbackArtwork: byArtist.find((track) => track.artwork)?.artwork || undefined
         };
       })() : undefined,
       topAlbum: topAlbumEntry ? { name: topAlbumEntry[0], seconds: topAlbumEntry[1], artwork: topTracks.find((track) => track.album === topAlbumEntry[0] && track.artwork)?.artwork } : undefined,
       topArtists: [...artistSeconds.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([name, artistTotal]) => ({
         name, seconds: artistTotal,
-        artwork: topTracks.find((track) => track.artist === name && track.artistArtwork)?.artistArtwork || undefined
+        artwork: topTracks.find((track) => splitArtistCredits(track.artist)[0] === name && track.artistArtwork)?.artistArtwork || undefined
       })),
       peakDay: (() => { const peak = selectedDays.filter(([, day]) => day.seconds > 0).sort((a, b) => b[1].seconds - a[1].seconds)[0];
         if (!peak) return undefined; const d = dateParts(peak[0]);

@@ -2,17 +2,13 @@ import { useEffect, useState } from "react";
 import { useCustomizationStore } from "./customization";
 import { useLibraryStore } from "./library";
 import { useListeningStatsStore } from "./listeningStats";
-import { useNotificationPreferences } from "./notificationPreferences";
 import { usePreferencesStore } from "./preferences";
 
 /**
- * Hydration gate for the five persisted stores.
+ * Hydration gate for the persisted stores.
  *
  * Before this, screens rendered with default state and then flipped when
- * AsyncStorage resolved (light/dark theme flash, empty library flash), and
- * the root layout read notification preferences before hydration — getting
- * the all-`true` defaults and re-registering the device with categories the
- * user had turned off, reversing their opt-out on the server.
+ * AsyncStorage resolved (light/dark theme flash, empty library flash).
  */
 
 type PersistApi = {
@@ -24,8 +20,7 @@ const persistApis: PersistApi[] = [
   useLibraryStore.persist,
   usePreferencesStore.persist,
   useCustomizationStore.persist,
-  useListeningStatsStore.persist,
-  useNotificationPreferences.persist
+  useListeningStatsStore.persist
 ];
 
 // If storage somehow never answers, don't brick the app on a blank screen.

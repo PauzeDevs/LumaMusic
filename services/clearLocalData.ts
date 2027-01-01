@@ -3,14 +3,12 @@ import * as FileSystem from "expo-file-system/legacy";
 import { useCustomizationStore } from "../store/customization";
 import { useLibraryStore } from "../store/library";
 import { useListeningStatsStore } from "../store/listeningStats";
-import { useNotificationPreferences } from "../store/notificationPreferences";
 import {
   CORRUPT_BACKUP_SUFFIX,
   flushPersistedStores,
   PERSISTED_STORE_KEYS
 } from "../store/persistedStorage";
 import { usePreferencesStore } from "../store/preferences";
-import { unregisterPushNotifications } from "./notifications";
 import { deleteMuzoApiKey } from "./muzoKeyStore";
 import { clearCrashLog } from "./crashLog";
 import { clearLyricsCache } from "./lyrics";
@@ -25,8 +23,6 @@ import {
 } from "../modules/luma-audio-engine/src";
 
 export type ClearLocalDataReport = {
-  /** True when the server registration was removed (or none existed). */
-  serverRegistrationRemoved: boolean;
   filesDeleted: number;
   /** Human-readable leftovers the user should know about. */
   warnings: string[];
@@ -35,36 +31,23 @@ export type ClearLocalDataReport = {
 /**
  * "Clear local data" actually clears local data:
  * library, history, stats, preferences, customization/extensions,
- * notification preferences (turned off, never reset to opted-in), the push
- * token + its server registration, corrupt-data backups, favourite
- * artists, the crash log, the persisted Android Auto catalog, WebView
- * cookies/DOM storage, in-memory caches (signed stream URLs, lyrics,
- * translations, video matches), and every file in the managed music/ and
- * playlist-covers/ folders.
+ * corrupt-data backups, favourite artists, the crash log, the persisted
+ * Android Auto catalog, WebView cookies/DOM storage, in-memory caches
+ * (signed stream URLs, lyrics, translations, video matches), legacy
+ * push-notification keys from older installs, and every file in the
+ * managed music/ and playlist-covers/ folders.
  *
  * What it cannot remove is reported, not hidden: original audio files
- * outside LumaMusic's folders, the server row if the device is offline, and
- * third-party service logs.
+ * outside LumaMusic's folders and third-party service logs.
  */
 export async function clearAllLocalData(): Promise<ClearLocalDataReport> {
   const warnings: string[] = [];
-
-  let serverRegistrationRemoved = true;
-  try {
-    await unregisterPushNotifications();
-  } catch {
-    serverRegistrationRemoved = false;
-    warnings.push(
-      "Your push registration could not be removed from the notification service (you may be offline). It will expire on the server, and no new alerts can be targeted from this device once the local token is gone."
-    );
-  }
 
   // Reset in-memory stores first so nothing re-persists cleared data.
   useLibraryStore.getState().clearLibrary();
   useListeningStatsStore.getState().clearStats();
   usePreferencesStore.getState().resetPreferences();
   useCustomizationStore.getState().resetCustomization();
-  useNotificationPreferences.getState().disableAll();
   await flushPersistedStores();
   // The Muzo key lives in the platform keystore, outside AsyncStorage.
   await deleteMuzoApiKey();
@@ -101,11 +84,6 @@ export async function clearAllLocalData(): Promise<ClearLocalDataReport> {
   // state; flush, then remove again so a relaunch starts truly clean.
   await flushPersistedStores();
   await AsyncStorage.multiRemove(keys).catch(() => undefined);
-  // Notification preferences are the one deliberate exception: persist the
-  // all-off state so clearing data never silently re-opts the user in on
-  // the next launch (fresh-install defaults are on).
-  useNotificationPreferences.getState().disableAll();
-  await flushPersistedStores();
 
   let filesDeleted = 0;
   const documentDirectory = FileSystem.documentDirectory;
@@ -129,5 +107,5 @@ export async function clearAllLocalData(): Promise<ClearLocalDataReport> {
     }
   }
 
-  return { serverRegistrationRemoved, filesDeleted, warnings };
+  return { filesDeleted, warnings };
 }

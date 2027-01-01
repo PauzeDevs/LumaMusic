@@ -8,8 +8,6 @@ import { StatusBar } from "expo-status-bar";
 import { AudioPlayerProvider } from "../providers/AudioPlayerProvider";
 import { GlassBlurTarget } from "../modules/liquid-glass/src/GlassBlurTarget";
 import { useTheme } from "../theme/useTheme";
-import { registerIfAlreadyAllowed } from "../services/notifications";
-import { useNotificationPreferences } from "../store/notificationPreferences";
 import { usePreferencesStore } from "../store/preferences";
 import { usePersistedStoresHydrated, whenPersistedStoresHydrated } from "../store/hydration";
 import { flushPersistedStores } from "../store/persistedStorage";
@@ -32,7 +30,6 @@ function ThemedNavigator() {
     <StatusBar style={isDark ? "light" : "dark"} />
     <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background, flex: 1 }, animation: screenAnimation("fade_from_bottom"), animationDuration: transitionDuration }}>
       <Stack.Screen name="(tabs)" options={{ animation: screenAnimation("fade"), animationDuration: transitionDuration }} />
-      <Stack.Screen name="notifications" options={{ presentation: "card", animation: screenAnimation("slide_from_right"), animationDuration: transitionDuration }} />
       <Stack.Screen name="privacy" options={{ presentation: "card", animation: screenAnimation("slide_from_right"), animationDuration: transitionDuration }} />
       <Stack.Screen name="appearance" options={{ presentation: "card", animation: screenAnimation("slide_from_right"), animationDuration: transitionDuration }} />
       <Stack.Screen name="modules" options={{ presentation: "card", animation: screenAnimation("slide_from_right"), animationDuration: transitionDuration }} />
@@ -57,13 +54,8 @@ export default function RootLayout() {
   const systemScheme = useColorScheme();
   useEffect(() => {
     let cancelled = false;
-    // Read preferences only AFTER hydration. Reading them on mount returned
-    // the all-true defaults and re-registered the device server-side,
-    // reversing categories the user had opted out of.
     void whenPersistedStoresHydrated().then(() => {
       if (cancelled) return;
-      const preferences = useNotificationPreferences.getState();
-      void registerIfAlreadyAllowed({ newMusic: preferences.newMusic, artistReleases: preferences.artistReleases, appAnnouncements: preferences.appAnnouncements }).catch(() => undefined);
       void promptToSharePendingCrashLog();
     });
     // Debounced store writes must land before the OS can kill the app.

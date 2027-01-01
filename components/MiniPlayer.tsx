@@ -11,7 +11,7 @@ import { usePreferencesStore } from "../store/preferences";
 import { useTheme } from "../theme/useTheme";
 import { createCoalescedCall } from "../services/coalescedCall";
 import { Artwork } from "./Artwork";
-import { LosslessBadge } from "./LosslessBadge";
+import { AudioQualityBadge } from "./AudioQualityBadge";
 
 const TAB_PATHS = new Set(["/", "/search", "/library", "/profile"]);
 
@@ -154,7 +154,7 @@ export function MiniPlayer() {
         <Artwork uri={track.artwork} size={44} radius={Math.max(6, radius.artwork - 4)} />
         <View style={styles.miniCopy}>
           <Text numberOfLines={1} style={[styles.miniTitle, { color: colors.text }]}>{track.title}</Text>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}><Text numberOfLines={1} style={[styles.miniArtist, { color: colors.muted, flexShrink: 1 }]}>{track.artist}</Text><LosslessBadge compact /></View>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}><Text numberOfLines={1} style={[styles.miniArtist, { color: colors.muted, flexShrink: 1 }]}>{track.artist}</Text><AudioQualityBadge compact /></View>
         </View>
       </Pressable>
       <Pressable onPress={() => void playPrevious()} hitSlop={8} style={styles.transportButton} accessibilityRole="button" accessibilityLabel="Previous track">

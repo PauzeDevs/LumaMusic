@@ -39,13 +39,6 @@
           "enableFFmpeg": false
         }
       ],
-      [
-        "expo-notifications",
-        {
-          "defaultChannel": "lumamusic-updates",
-          "color": "#F04455"
-        }
-      ],
       "./plugins/withLumaNewPipeDesugaring",
       "./plugins/withAndroidBackupExclusion",
       "./plugins/withLumaReleaseSigning",
@@ -71,9 +64,7 @@
     "extra": {
       "eas": {
         "projectId": "9830af86-e68c-471d-976f-ab6f04b9c421"
-      },
-      "supabaseUrl": "https://vzvxcxmoxhyycwzddzbm.supabase.co",
-      "supabasePublishableKey": "sb_publishable_tmnCkDBmig-sKW3x79mLww_G6E-l61c"
+      }
     }
   }
 }

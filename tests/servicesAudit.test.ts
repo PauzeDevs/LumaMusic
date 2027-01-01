@@ -13,11 +13,6 @@ import {
 import { splitLineByBytes, translateLyricLines } from "../services/lyricsTranslation";
 import { validateModuleManifest } from "../services/moduleManifest";
 import { resolveModuleRuntime } from "../services/moduleRuntime";
-import {
-  createSerialQueue,
-  isExpoPushToken,
-  sanitizeNotificationPreferences
-} from "../services/notificationHelpers";
 import { parsePlaylistExport, parsePlaylistExportDetailed } from "../services/playlistImport";
 import { rankTracksForQuery } from "../services/searchRanking";
 import { collectSearchPages } from "../services/searchPagination";
@@ -516,35 +511,6 @@ test("built-in registration is wired through the validator", () => {
   }), /Invalid extension manifest/);
 });
 
-// --- notifications helpers ---
-
-test("serial queue runs tasks in order even when one fails", async () => {
-  const enqueue = createSerialQueue();
-  const order: string[] = [];
-  const slow = enqueue(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    order.push("slow");
-  });
-  const failing = enqueue(async () => {
-    order.push("failing");
-    throw new Error("boom");
-  });
-  const last = enqueue(async () => { order.push("last"); });
-  await slow;
-  await assert.rejects(failing);
-  await last;
-  assert.deepEqual(order, ["slow", "failing", "last"]);
-});
-
-test("push token validation and preference sanitising", () => {
-  assert.equal(isExpoPushToken("ExponentPushToken[abc123_-]"), true);
-  assert.equal(isExpoPushToken("not-a-token"), false);
-  assert.equal(isExpoPushToken(null), false);
-  assert.deepEqual(
-    sanitizeNotificationPreferences({ newMusic: true } as never),
-    { newMusic: true, artistReleases: false, appAnnouncements: false }
-  );
-});
 
 // --- recap / stream race ---
 
