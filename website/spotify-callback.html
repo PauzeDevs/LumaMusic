@@ -3,71 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#fbfbfd">
 <meta name="robots" content="noindex">
-<title>Connecting Spotify — LumaMusic</title>
+<meta http-equiv="refresh" content="0;url=./import.html">
+<title>Import — LumaMusic</title>
 <link rel="icon" href="./assets/lumamusic-icon.png" type="image/png">
 <link rel="stylesheet" href="./styles.css?v=22">
 </head>
 <body>
 <main class="section">
   <div class="container narrow center">
-    <p class="eyebrow">Spotify</p>
-    <h2 id="title">Connecting Spotify…</h2>
-    <p class="lede" id="copy">Handing you back to the LumaMusic app to finish connecting. This page stores nothing and logs nothing — the sign-in code goes straight to the app.</p>
-    <div class="cta">
-      <a class="btn btn-dark" id="open-app" href="lumamusic://spotify-callback">Open LumaMusic</a>
-      <a class="link-arrow" href="./import.html">Back to Import</a>
-    </div>
-    <p class="fine" id="timeline" aria-live="polite"></p>
+    <p class="eyebrow">Import</p>
+    <h2>Spotify login import has retired.</h2>
+    <p class="lede">Paste a public Spotify playlist link instead — no login needed. Taking you to the import page…</p>
+    <div class="cta"><a class="btn btn-dark" href="./import.html">Go to Import</a></div>
   </div>
 </main>
-<script>
-(function () {
-  // Client-side timelapse only: timestamps + step labels in session
-  // storage. The code/state are never stored or logged.
-  var steps = [];
-  try { steps = JSON.parse(sessionStorage.getItem("luma-import-timeline") || "[]"); } catch (e) { steps = []; }
-  function mark(label) {
-    steps.push({ label: label, at: Date.now() });
-    try { sessionStorage.setItem("luma-import-timeline", JSON.stringify(steps.slice(-12))); } catch (e) {}
-    var el = document.getElementById("timeline");
-    if (el && steps.length) {
-      var first = steps[0].at;
-      el.textContent = steps.map(function (s) {
-        return "+" + ((s.at - first) / 1000).toFixed(1) + "s " + s.label;
-      }).join("  ·  ");
-    }
-  }
-  var params = new URLSearchParams(window.location.search);
-  var code = params.get("code");
-  var state = params.get("state");
-  var error = params.get("error");
-  mark("Callback received");
-  if (error) {
-    document.getElementById("title").textContent = "Spotify login didn't finish";
-    document.getElementById("copy").textContent = error === "access_denied"
-      ? "You cancelled the Spotify login. Nothing was connected."
-      : "Spotify returned an error (" + error + "). Nothing was connected — try again from the app.";
-    document.getElementById("open-app").href = "lumamusic://spotify-callback?error=" + encodeURIComponent(error);
-    mark("Login cancelled or failed");
-    return;
-  }
-  if (!code) {
-    document.getElementById("title").textContent = "Nothing to connect here";
-    document.getElementById("copy").textContent = "This page is where Spotify sends you after login in the LumaMusic app. Start from Import, or tap Connect Spotify in the app.";
-    document.getElementById("open-app").href = "lumamusic://import-playlist";
-    document.getElementById("open-app").textContent = "Open Import in LumaMusic";
-    return;
-  }
-  var target = "lumamusic://spotify-callback?code=" + encodeURIComponent(code) +
-    (state ? "&state=" + encodeURIComponent(state) : "");
-  document.getElementById("open-app").href = target;
-  mark("App handoff");
-  // Immediate handoff into the app; the button above is the fallback
-  // if the browser blocks the automatic deep link.
-  window.location.href = target;
-})();
-</script>
 </body>
 </html>
