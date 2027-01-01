@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#fbfbfd">
+<meta name="description" content="LumaSonicX documentation — powered by LumaSonicX Technology. LumaMusic's on-device DSP engine: EQ, 3D Spatial, Automix, Autoplay, honest quality badges and fast starts.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="LumaSonicX — powered by LumaSonicX Technology">
+<meta property="og:description" content="How LumaMusic's own DSP engine works: chain, EQ, 3D Spatial, Automix planner + engine, Autoplay, quality badges, latency, honest limits.">
+<link rel="canonical" href="https://lumamusic.devs.surf/lumasonicx.html">
+<title>LumaSonicX Documentation — LumaMusic</title>
+<link rel="icon" href="./assets/lumamusic-icon.png" type="image/png">
+<link rel="stylesheet" href="./styles.css?v=22">
+</head>
+<body>
+<header class="nav">
+  <div class="nav-inner">
+    <a class="brand" href="./index.html"><img class="brand-logo" src="./assets/lumamusic-logo-transparent.svg" alt="" width="34" height="26">LumaMusic</a>
+    <nav aria-label="Primary">
+      <a href="./index.html#overview">Overview</a>
+      <a href="./index.html#features">Features</a>
+      <a href="./import.html">Import</a>
+      <a href="./lumasonicx.html" aria-current="page">LumaSonicX</a>
+      <a href="./index.html#faq">FAQ</a>
+    </nav>
+    <a class="btn btn-dark btn-small" href="https://github.com/PauzeDevs/LumaMusic/releases" target="_blank" rel="noopener">Download</a>
+  </div>
+</header>
+<main>
+  <section class="hero">
+    <div class="container center">
+      <p class="eyebrow">Documentation</p>
+      <h1>powered by<br>LumaSonicX Technology.</h1>
+      <p class="subhead">LumaMusic's own DSP engine, running on-device in the native player. This page explains exactly what it does — and what it doesn't claim to do.</p>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="container narrow">
+      <p class="eyebrow">The DSP chain</p>
+      <h2>Decoded PCM, processed in real time.</h2>
+      <p class="lede">Audio is decoded by the native player, then passes through LumaSonicX before it reaches your ears: preamp → 5-band EQ → 3D Spatial widening → reverb → stereo balance → limiter. Every stage can be switched off, and with everything off the chain is bit-transparent bypass — the decoded audio passes through untouched. No cloud processing, no uploads, no tracking: analysis and effects happen on your phone.</p>
+    </div>
+  </section>
+
+  <section class="section tinted">
+    <div class="container">
+      <div class="section-head"><p class="eyebrow">Audio Lab</p><h2>Your sound, your controls.</h2></div>
+      <div class="card-grid">
+        <article class="card"><h3>5-band EQ + preamp</h3><p>60 Hz to 12 kHz tone control with presets, preamp gain, and a limiter that keeps peaks clean instead of clipping.</p></article>
+        <article class="card"><h3>3D Spatial</h3><p>Stereo widening with crossfeed, tuned for headphones. Honestly labelled: it widens the stereo image — it is not Dolby Atmos and doesn't pretend to be.</p></article>
+        <article class="card"><h3>Reverb &amp; balance</h3><p>Room, studio and hall spaces plus stereo balance, saved per device and applied live while music plays.</p></article>
+        <article class="card"><h3>Live tempo analysis</h3><p>On-device BPM estimation from the decoded audio itself. It feeds Automix and your stats — nothing leaves the device.</p></article>
+        <article class="card"><h3>Honest quality badges</h3><p>The Lossless badge appears only when real FLAC is playing. Every other stream is labelled by its actual codec and bitrate — never a made-up number.</p></article>
+        <article class="card"><h3>Fast starts</h3><p>Prefetching, cached stream URLs and an instant-start player buffer target under half a second of buffering and under a second tap-to-sound on cached or prefetched songs. A cold song on a slow network can take longer — that's the network, and we say so.</p></article>
+      </div>
+    </div>
+  </section>
+
+  <section class="section dark">
+    <div class="container narrow">
+      <p class="eyebrow">Automix</p>
+      <h2>Automix, powered by LumaSonicX.</h2>
+      <p class="lede">DJ-style transitions between songs: the next track preloads, then blends in over an adjustable 6–12 seconds with an equal-power crossfade, beat alignment, a bass EQ swap so two basslines never fight, and a gentle tempo stretch (capped at ±8%, pitch-corrected) when the songs are close in BPM.</p>
+      <p class="lede"><strong>Planner + engine.</strong> A planner looks at both songs — BPM, key and energy when available — and writes a transition plan: start offset, duration, tempo stretch, curve and EQ swap. The LumaSonicX engine then executes that plan deterministically in the native player. By default the planner is a built-in rule engine that works fully offline. Optionally, you can add your own OpenRouter API key in the app and let an AI model propose the plan instead; its output is validated and clamped to safe ranges, it times out quickly, and any failure falls back to the rule planner. Your key stays in your device keystore and is never sent anywhere except OpenRouter.</p>
+      <p class="lede">Pause, next and seek stay safe mid-transition, and there's always a single media session — one lock-screen card, no doubles.</p>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="container narrow">
+      <p class="eyebrow">Autoplay</p>
+      <h2>The music doesn't stop.</h2>
+      <p class="lede">When your queue ends, Autoplay continues with similar songs — matched by artist, genre, language, energy, BPM and key, informed by your listening history, mixing familiar favourites with new artists to discover. Recent songs aren't repeated, the queue refills endlessly, and Automix blends every transition. Both Automix and Autoplay toggles live right above the queue in Now Playing, and in Settings. Turn Autoplay off and playback simply stops at the end of the queue.</p>
+    </div>
+  </section>
+
+  <section class="section tinted">
+    <div class="container narrow">
+      <p class="eyebrow">Honest limits</p>
+      <h2>What LumaSonicX doesn't do.</h2>
+      <p class="lede">No Dolby Atmos, no Apple-style stem separation, no cloud key/energy analysis. Key and energy are used only when metadata provides them; the incoming song's BPM is often unknown until it plays, so some transitions are a clean timed blend instead of a beatmatch — still smooth, just honest about it. Tempo stretch is capped at ±8% to avoid artifacts. The AI planner only decides transition parameters from metadata; it never hears or generates audio.</p>
+      <p class="lede"><a href="./index.html">← Back to LumaMusic</a> · <a href="./import.html">Import your playlists</a></p>
+    </div>
+  </section>
+</main>
+<footer>
+  <div class="container">
+    <div class="footer-grid">
+      <nav aria-label="Product"><h3>Product</h3>
+        <a href="./index.html#overview">Overview</a><a href="./index.html#features">Features</a><a href="./import.html">Import</a><a href="./lumasonicx.html">LumaSonicX docs</a></nav>
+      <nav aria-label="Download"><h3>Download</h3>
+        <a href="https://github.com/PauzeDevs/LumaMusic/releases" target="_blank" rel="noopener">GitHub Releases</a>
+        <a href="https://github.com/PauzeDevs/LumaMusic/issues" target="_blank" rel="noopener">Report an issue</a></nav>
+      <nav aria-label="Legal"><h3>Legal</h3>
+        <a href="./privacy.html">Privacy</a><a href="./terms.html">Terms</a><a href="./attribution.html">Attribution</a></nav>
+      <nav aria-label="Project"><h3>Project</h3>
+        <a href="https://github.com/PauzeDevs/LumaMusic" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/PauzeDevs" target="_blank" rel="noopener">PauzeDevs</a></nav>
+    </div>
+    <div class="footer-bottom"><p>Copyright © <span id="year"></span> PauzeDevs. All rights reserved.</p></div>
+  </div>
+</footer>
+<script src="./script.js?v=22" defer></script>
+</body>
+</html>
