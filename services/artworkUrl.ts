@@ -23,6 +23,34 @@ export function isAllowedArtworkUrl(value: unknown): value is string {
 }
 
 /**
+ * Best-quality artwork, always — regardless of connection. Google image
+ * CDNs encode the served size in the URL (=w120-h120, =s88, /s120/…), so
+ * stored/imported/route-param URLs that bypassed InnerTube parsing were
+ * stuck at thumbnail size. Rewrite every known size token to 1200px and
+ * ytimg video thumbs to maxresdefault. Non-CDN URLs pass through
+ * unchanged (callers validate hosts where the source is untrusted).
+ */
+export function bestArtworkUrl(value: string): string {
+  if (!value || !isAllowedArtworkUrl(value)) return value;
+  let url = value;
+  // ytimg: /vi/<id>/hqdefault.jpg (also mq/sd/default, webp variants)
+  url = url.replace(
+    /(\/vi\/[A-Za-z0-9_-]+\/)(?:default|mqdefault|hqdefault|sddefault|hq720)(\.(?:jpg|webp))/,
+    "$1maxresdefault$2"
+  );
+  // googleusercontent/ggpht sizing suffixes, preserving trailing flags
+  // like -l90-rj / -c / -k-no: =w120-h120-l90-rj -> =w1200-h1200-l90-rj
+  url = url
+    .replace(/=w\d+-h\d+/g, "=w1200-h1200")
+    .replace(/=s\d+(?=[-/?#]|$)/g, "=s1200")
+    .replace(/=w\d+(?=[-/?#]|$)/g, "=w1200")
+    .replace(/=h\d+(?=[-/?#]|$)/g, "=h1200")
+    .replace(/\/s\d+\//g, "/s1200/")
+    .replace(/-w\d+-h\d+/g, "-w1200-h1200");
+  return url;
+}
+
+/**
  * Sanitise a deep-link artwork param: allowed CDN URL, a relative managed
  * cover path (playlist-covers/…), or "" (no artwork fetched).
  */
@@ -30,23 +58,11 @@ export function safeArtworkParam(value: unknown): string {
   const raw = Array.isArray(value) ? value[0] : value;
   if (typeof raw !== "string" || !raw) return "";
   if (/^playlist-covers\/[A-Za-z0-9._-]+$/.test(raw)) return raw;
-  return isAllowedArtworkUrl(raw) ? upgradeArtworkUrl(raw) : "";
+  return isAllowedArtworkUrl(raw) ? bestArtworkUrl(raw) : "";
 }
 
-/**
- * Highest-resolution artwork regardless of connection: Google image CDN
- * URLs carry a size suffix (=w60-h60, =s88…); rewrite to 1200px so stored
- * low-res URLs from older fetches also render sharp. ytimg thumbnails go
- * to maxresdefault. Non-CDN/local URIs pass through untouched; a failed
- * high-res load falls back in the Artwork component, never pre-emptively.
- */
+/** Compatibility alias (PR #169 name); strips CDN flags after the size. */
 export function upgradeArtworkUrl(value: unknown): string {
   if (typeof value !== "string" || !value) return "";
-  if (!isAllowedArtworkUrl(value)) return value;
-  if (/i\.ytimg\.com\/vi\//.test(value)) {
-    return value.replace(/\/(?:default|mqdefault|hqdefault|sddefault)\.jpg/, "/maxresdefault.jpg");
-  }
-  if (/=w\d+-h\d+/.test(value)) return value.replace(/=w\d+-h\d+(?:-[a-z0-9]+)*/g, "=w1200-h1200");
-  if (/=s\d+/.test(value)) return value.replace(/=s\d+(?:-[a-z0-9]+)*/g, "=s1200");
-  return value.replace(/=w\d+(?:-[a-z0-9]+)*/g, "=w1200");
+  return bestArtworkUrl(value).replace(/(=w1200-h1200|=s1200|=w1200)(?:-[a-z0-9]+)+/g, "$1");
 }

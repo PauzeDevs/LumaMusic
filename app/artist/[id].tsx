@@ -81,7 +81,7 @@ export default function ArtistScreen() {
 
   const tracksQuery = useQuery({
     queryKey: ["youtubeMusic", "artist", artistId],
-    queryFn: () => getYouTubeMusicArtistTracks(artistId ?? "", 120),
+    queryFn: () => getYouTubeMusicArtistTracks(artistId ?? "", 50),
     enabled: Boolean(artistId?.startsWith("UC")),
     staleTime: 5 * 60_000,
     gcTime: 15 * 60_000
@@ -96,7 +96,7 @@ export default function ArtistScreen() {
   }));
   const releasesQuery = useQuery({
     queryKey: ["youtubeMusic", "artistReleases", artistId],
-    queryFn: () => getYouTubeMusicArtistReleases(artistId ?? "", 120),
+    queryFn: () => getYouTubeMusicArtistReleases(artistId ?? "", 60),
     enabled: Boolean(artistId?.startsWith("UC")),
     staleTime: 10 * 60_000,
     gcTime: 30 * 60_000
