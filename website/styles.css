@@ -36,7 +36,8 @@ h3{font-size:21px;line-height:1.2;font-weight:600;letter-spacing:-.01em}
 .nav-inner{max-width:1024px;margin:0 auto;padding:0 22px;height:52px;display:flex;align-items:center;gap:28px}
 .brand{display:flex;align-items:center;gap:8px;color:var(--ink);font-weight:600;font-size:17px;letter-spacing:-.01em}
 .brand:hover{text-decoration:none}
-.brand img{border-radius:5px}
+.brand img{border-radius:0}
+.brand-logo{background:transparent;object-fit:contain}
 .nav nav{display:flex;gap:26px;margin-left:auto}
 .nav nav a{color:var(--ink);font-size:14px;opacity:.88}
 .nav nav a:hover{opacity:1;text-decoration:none}
