@@ -12,6 +12,7 @@ import { dailySeededShuffle, editorialDayKey, editorialTracklist } from "../serv
 import { searchYouTubeMusicTracks } from "../services/youtubeMusic";
 import { usePlayerStore } from "../store/player";
 import { useTheme } from "../theme/useTheme";
+import { useBottomContentPadding } from "../components/bottomChrome";
 
 /**
  * Editorial/chart playlist (Top 50 Global, Punjabi Hits, Essentials...).
@@ -21,6 +22,7 @@ import { useTheme } from "../theme/useTheme";
  */
 export default function ChartScreen() {
   const { colors } = useTheme();
+  const bottomPadding = useBottomContentPadding();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const { playTrack, toggleShuffle } = useAudioEngine();
   const isShuffled = usePlayerStore((state) => state.isShuffled);
@@ -50,7 +52,7 @@ export default function ChartScreen() {
         <FlatList
           data={tracks}
           keyExtractor={(track) => track.id}
-          contentContainerStyle={styles.content}
+          contentContainerStyle={[styles.content, { paddingBottom: bottomPadding }]}
           showsVerticalScrollIndicator={false}
           initialNumToRender={12}
           renderItem={({ item, index }) => <TrackRow track={item} index={index} showIndex queue={tracks} />}

@@ -11,9 +11,11 @@ import { getPersistErrors, subscribePersistErrors } from "../store/persistedStor
 import { clearAllLocalData } from "../services/clearLocalData";
 import { useTheme } from "../theme/useTheme";
 import { useMemo } from "react";
+import { useBottomContentPadding } from "../components/bottomChrome";
 
 export default function PrivacyScreen() {
   const { colors } = useTheme();
+  const bottomPadding = useBottomContentPadding();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const likedCount = useLibraryStore((state) => state.likedTracks.length);
   const historyCount = useLibraryStore((state) => state.recentTracks.length);
@@ -57,7 +59,7 @@ export default function PrivacyScreen() {
         <BackButton label="Back" fallback="/(tabs)/profile" />
         <Text style={styles.title}>Privacy</Text>
       </View>
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: bottomPadding }]} showsVerticalScrollIndicator={false}>
         <View style={styles.heroIcon}><Ionicons name="shield-checkmark-outline" size={30} color={colors.accent} /></View>
         <Text style={styles.heroTitle}>What LumaMusic keeps, and where.</Text>
         <Text style={styles.copy}>Your library, history and statistics are stored on this device. Streaming, search and lyrics contact third-party providers. LumaMusic has no account and sends no push notifications.</Text>

@@ -4,6 +4,7 @@ import { AppState, useColorScheme, View } from "react-native";
 import { useEffect } from "react";
 import { DotPattern } from "../components/DotPattern";
 import { MiniPlayer } from "../components/MiniPlayer";
+import { PlaylistPickerProvider } from "../components/PlaylistPicker";
 import { StatusBar } from "expo-status-bar";
 import { AudioPlayerProvider } from "../providers/AudioPlayerProvider";
 import { GlassBlurTarget } from "../modules/liquid-glass/src/GlassBlurTarget";
@@ -25,7 +26,7 @@ function ThemedNavigator() {
   const motionStyle = usePreferencesStore((state) => state.motionStyle);
   const transitionDuration = motionStyle === "off" ? 0 : motionStyle === "subtle" ? 180 : 320;
   const screenAnimation = (animation: "fade" | "slide_from_right" | "slide_from_bottom" | "fade_from_bottom") => motionStyle === "off" ? "none" : animation;
-  return <GlassBlurTarget><View style={{ flex: 1, backgroundColor: colors.background }}>
+  return <GlassBlurTarget><PlaylistPickerProvider><View style={{ flex: 1, backgroundColor: colors.background }}>
     <DotPattern />
     <StatusBar style={isDark ? "light" : "dark"} />
     <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background, flex: 1 }, animation: screenAnimation("fade_from_bottom"), animationDuration: transitionDuration }}>
@@ -49,7 +50,7 @@ function ThemedNavigator() {
       <Stack.Screen name="audio-settings" options={{ presentation: "card", animation: screenAnimation("slide_from_right"), animationDuration: transitionDuration }} />
     </Stack>
     <MiniPlayer />
-  </View></GlassBlurTarget>;
+  </View></PlaylistPickerProvider></GlassBlurTarget>;
 }
 export default function RootLayout() {
   const hydrated = usePersistedStoresHydrated();

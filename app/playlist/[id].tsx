@@ -22,6 +22,8 @@ import { usePlayerStore } from "../../store/player";
 import { useTheme } from "../../theme/useTheme";
 import type { MusicTrack } from "../../types/music";
 import { resolveManagedUri, safeFileExtension, toRelativeManagedPath } from "../../services/localStorage";
+import { useBottomContentPadding } from "../../components/bottomChrome";
+import { artworkUrlForSize } from "../../services/artworkUrl";
 
 /** "#RGB"/"#RRGGBB" + alpha -> rgba() string, for multi-stop gradient fades. */
 function hexToRgba(hex: string, alpha: number): string {
@@ -34,6 +36,7 @@ function hexToRgba(hex: string, alpha: number): string {
 
 export default function PlaylistScreen() {
   const { colors, isDark, blurTint } = useTheme();
+  const bottomPadding = useBottomContentPadding();
   const insets = useSafeAreaInsets();
   const styles = useMemo(() => makeStyles(colors, isDark), [colors, isDark]);
   const params = useLocalSearchParams<{ id: string; title?: string; artwork?: string }>();
@@ -290,12 +293,12 @@ export default function PlaylistScreen() {
             <TrackRow track={item} index={tracks.indexOf(item)} showIndex queue={tracks} playlistId={localPlaylist?.id} />
           </View>
         )}
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[styles.content, { paddingBottom: bottomPadding }]}
         ListHeaderComponent={
           <View>
             <View style={styles.hero}>
               {backdropUri ? (
-                <Image source={{ uri: backdropUri }} resizeMode="cover" blurRadius={60} style={styles.heroBackdrop} accessibilityIgnoresInvertColors />
+                <Image source={{ uri: artworkUrlForSize(backdropUri, 384) }} resizeMode="cover" blurRadius={60} style={styles.heroBackdrop} accessibilityIgnoresInvertColors />
               ) : null}
               {/* Continuous eased fade from the tinted wash into the page
                   background — many stops so there is no visible band/edge. */}

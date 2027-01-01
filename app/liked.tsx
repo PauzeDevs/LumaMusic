@@ -9,9 +9,11 @@ import { TrackRow } from "../components/TrackRow";
 import { useLibraryStore } from "../store/library";
 import { useTheme } from "../theme/useTheme";
 import { useAudioEngine } from "../providers/AudioPlayerProvider";
+import { useBottomContentPadding } from "../components/bottomChrome";
 
 export default function LikedSongsScreen() {
   const { colors } = useTheme();
+  const bottomPadding = useBottomContentPadding();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const likedTracks = useLibraryStore((s) => s.likedTracks);
   const { playTrack, toggleShuffle } = useAudioEngine();
@@ -48,7 +50,7 @@ export default function LikedSongsScreen() {
           removeClippedSubviews
           showsVerticalScrollIndicator={false}
           keyExtractor={(item) => item.id}
-          contentContainerStyle={styles.list}
+          contentContainerStyle={[styles.list, { paddingBottom: bottomPadding }]}
           renderItem={({ item, index }) => (
             <TrackRow track={item} index={index} showIndex queue={likedTracks} />
           )}

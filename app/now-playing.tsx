@@ -22,6 +22,9 @@ import { LyricsQuoteIcon } from "../components/LyricsQuoteIcon";
 import { YouTubeMusicVideoPlayer, type YouTubeMusicVideoPlayerHandle } from "../components/YouTubeMusicVideoPlayer";
 import { findMatchingYouTubeMusicVideo, hasMusicVideo, isValidYouTubeVideoId } from "../services/youtubeMusicVideoMatch";
 import { getLyrics, type LyricsState } from "../services/lyrics";
+import { artworkUrlForSize, bestArtworkUrl } from "../services/artworkUrl";
+import { isLikedId } from "../services/likedSet";
+import { Artwork } from "../components/Artwork";
 
 function playerStyleForLayout(style: PlayerStyle, width: number, height: number) {
   // Keep the artwork proportional to the available viewport so the transport
@@ -253,7 +256,6 @@ const LyricsOverlay = memo(function LyricsOverlay({
   lyricsProvider,
   onToggleLike,
   onMenu,
-  onArtworkError,
   onSeek
 }: {
   styles: NowPlayingStyles;
@@ -264,7 +266,6 @@ const LyricsOverlay = memo(function LyricsOverlay({
   lyricsProvider: LyricsProviderPreference;
   onToggleLike: () => void;
   onMenu: () => void;
-  onArtworkError: () => void;
   onSeek: (seconds: number) => unknown;
 }) {
   const playbackPosition = useLyricsPosition();
@@ -348,7 +349,7 @@ const LyricsOverlay = memo(function LyricsOverlay({
   return (
     <View style={styles.lyricsOverlay}>
       <View style={styles.lyricsHeader}>
-        {track.artwork && !artworkFailed ? <Image source={{ uri: track.artwork }} style={styles.lyricsThumb} onError={onArtworkError} /> : <View style={[styles.lyricsThumb, styles.artworkFallback]}><Ionicons name="musical-notes" size={22} color={colors.accent} /></View>}
+        <Artwork uri={track.artwork} size={58} radius={8} />
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text numberOfLines={1} style={styles.lyricsHeaderTitle}>{track.title}</Text>
           <Text numberOfLines={1} style={styles.lyricsHeaderArtist}>{track.artist}</Text>
@@ -426,7 +427,7 @@ const LyricPreview = memo(function LyricPreview({ styles, colors, track, lyricsP
         <Text numberOfLines={1} style={styles.lyricPreviewCurrent}>{current.text}</Text>
         {next?.text ? <Text numberOfLines={1} style={styles.lyricPreviewNext}>{next.text}</Text> : null}
       </View>
-      <Ionicons name="chevron-forward" size={16} color="rgba(255,255,255,0.55)" />
+      <Ionicons name="chevron-forward" size={16} color="rgba(255,255,255,0.75)" />
     </Pressable>
   );
 });
@@ -469,12 +470,13 @@ export default function NowPlayingScreen() {
   // Short screens: the hero must shrink instead of pushing transport and
   // volume off the bottom (fixed 320pt minimum + fixed stack clipped).
   const shortScreen = windowHeight < 700;
-  const heroMinHeight = shortScreen ? Math.max(150, Math.round(windowHeight * 0.30)) : Math.min(heroHeight, 320);
+  const heroMinHeight = shortScreen ? Math.max(110, Math.round(windowHeight * 0.20)) : Math.min(heroHeight, 320);
+  const narrowScreen = windowWidth < 360;
   const setPlayerStyle = usePreferencesStore((s) => s.setPlayerStyle);
   const styles = useMemo(() => createStyles(colors, isDark, surfaceStyle, artworkSize), [colors, isDark, surfaceStyle, artworkSize]);
   const motionStyle = usePreferencesStore((s) => s.motionStyle);
   const animationIntensity = usePreferencesStore((s) => s.animationIntensity);
-  const likedTracks = useLibraryStore((s) => s.likedTracks);
+  const liked = useLibraryStore((s) => (track ? isLikedId(s.likedTracks, track.id) : false));
   const toggleLike = useLibraryStore((s) => s.toggleLike);
   const handleToggleLike = () => {
     if (track && toggleLike(track) === "full") {
@@ -486,6 +488,9 @@ export default function NowPlayingScreen() {
   // Keyed by URI: a failed artwork must not hide the next track's artwork
   // for the frame(s) before an effect could reset a bare boolean.
   const [failedArtworkUri, setFailedArtworkUri] = useState<string | null>(null);
+  // Hero fallback: if the 1200px upgrade 404s (e.g. no maxresdefault),
+  // retry the stored URL before showing the placeholder.
+  const [heroFallbackUri, setHeroFallbackUri] = useState<string | null>(null);
   const [stylePickerVisible, setStylePickerVisible] = useState(false);
   const [menuVisible, setMenuVisible] = useState(false);
   const [sleepTimerVisible, setSleepTimerVisible] = useState(false);
@@ -769,8 +774,15 @@ export default function NowPlayingScreen() {
     return <SafeAreaView style={styles.safe}><View style={{ paddingHorizontal: 20 }}><BackButton label="Back" fallback="/(tabs)" /></View><Text style={styles.empty}>Choose a track to start listening.</Text></SafeAreaView>;
   }
 
-  const liked = likedTracks.some((item) => item.id === track.id);
   const artworkFailed = Boolean(track.artwork && failedArtworkUri === track.artwork);
+  const heroArtworkUri = track.artwork
+    ? (heroFallbackUri === track.artwork ? track.artwork : bestArtworkUrl(track.artwork))
+    : track.artwork;
+  const onHeroArtworkError = () => {
+    if (track.artwork && heroFallbackUri !== track.artwork && bestArtworkUrl(track.artwork) !== track.artwork) {
+      setHeroFallbackUri(track.artwork);
+    } else setFailedArtworkUri(track.artwork ?? null);
+  };
   const cycleSpeed = () => {
     const speeds = [0.75, 1, 1.25, 1.5, 2];
     const index = speeds.indexOf(playbackRate);
@@ -787,11 +799,11 @@ export default function NowPlayingScreen() {
           sharp hero artwork still crossfades above it, and a full-screen
           80-radius blur is one of the most expensive things on this screen.
           No opacity animation here, so the wash never dips to black. */}
-      {!videoMode && track.artwork && !artworkFailed ? <Image source={{ uri: track.artwork }} resizeMode="cover" blurRadius={20} style={styles.ambientArtwork} /> : null}
+      {!videoMode && track.artwork && !artworkFailed ? <Image source={{ uri: artworkUrlForSize(track.artwork, 384) }} resizeMode="cover" blurRadius={20} style={styles.ambientArtwork} /> : null}
       {/* One continuous gradient over the blurred artwork. The old stacked
           opacity bands showed visible horizontal seams (banding). */}
       <LinearGradient pointerEvents="none" colors={["rgba(0,0,0,0.10)", "rgba(0,0,0,0.32)", "rgba(0,0,0,0.62)", "rgba(0,0,0,0.86)"]} locations={[0, 0.42, 0.72, 1]} style={styles.ambientScrim} />
-      <View style={[styles.content, { paddingTop: insets.top }]}>
+      <View style={[styles.content, { paddingTop: insets.top, paddingHorizontal: narrowScreen ? 20 : 28 }]}>
       <View style={styles.header}>
         <Pressable onPress={() => router.canGoBack() ? router.back() : router.replace("/(tabs)")} style={styles.headerButton} accessibilityRole="button" accessibilityLabel="Close player">
           <Ionicons name="chevron-down" size={26} color="rgba(255,255,255,0.75)" />
@@ -812,7 +824,6 @@ export default function NowPlayingScreen() {
             lyricsProvider={lyricsProvider}
             onToggleLike={handleToggleLike}
             onMenu={() => setMenuVisible(true)}
-            onArtworkError={() => setFailedArtworkUri(track.artwork ?? null)}
             onSeek={seekTo}
           />
         ) : (<>
@@ -823,7 +834,7 @@ export default function NowPlayingScreen() {
           ) : playerStyle === "vinyl" ? (
             <Pressable onLongPress={() => setStylePickerVisible(true)} delayLongPress={420} style={[styles.vinylWrap, { width: artworkSize, height: artworkSize, marginTop: insets.top + 70 }]}>
               <Animated.View style={[styles.artFrame, { borderRadius: 999, transform: [{ rotate: vinylRotate }] }]}>
-                {track.artwork && !artworkFailed ? <Animated.Image source={{ uri: track.artwork }} resizeMethod="resize" resizeMode="cover" style={[styles.artwork, { opacity: artworkCrossfade }]} onError={() => setFailedArtworkUri(track.artwork ?? null)} /> : <View style={styles.artworkFallback}><Ionicons name="musical-notes" size={56} color={colors.accent} /></View>}
+                {track.artwork && !artworkFailed ? <Animated.Image source={{ uri: heroArtworkUri }} resizeMethod="resize" resizeMode="cover" style={[styles.artwork, { opacity: artworkCrossfade }]} onError={onHeroArtworkError} /> : <View style={styles.artworkFallback}><Ionicons name="musical-notes" size={56} color={colors.accent} /></View>}
                 <View pointerEvents="none" style={styles.vinylGrooves}><View style={styles.vinylGrooveOuter} /><View style={styles.vinylGrooveInner} /><View style={styles.vinylSpindle} /></View>
               </Animated.View>
             </Pressable>
@@ -835,8 +846,8 @@ export default function NowPlayingScreen() {
                   ? { position: "absolute", alignSelf: "center", width: artworkSize, height: artworkSize, top: insets.top + 70, borderRadius: 16, overflow: "hidden" }
                   : StyleSheet.absoluteFill
             }>
-              {previousArtwork ? <Image source={{ uri: previousArtwork }} resizeMethod="resize" resizeMode="cover" style={[styles.artwork, StyleSheet.absoluteFill]} /> : null}
-              {track.artwork && !artworkFailed ? <Animated.Image source={{ uri: track.artwork }} resizeMethod="resize" resizeMode="cover" style={[styles.artwork, StyleSheet.absoluteFill, { opacity: artworkCrossfade }]} onError={() => setFailedArtworkUri(track.artwork ?? null)} /> : <View style={styles.artworkFallback}><Ionicons name="musical-notes" size={56} color={colors.accent} /></View>}
+              {previousArtwork ? <Image source={{ uri: bestArtworkUrl(previousArtwork) }} resizeMethod="resize" resizeMode="cover" style={[styles.artwork, StyleSheet.absoluteFill]} /> : null}
+              {track.artwork && !artworkFailed ? <Animated.Image source={{ uri: heroArtworkUri }} resizeMethod="resize" resizeMode="cover" style={[styles.artwork, StyleSheet.absoluteFill, { opacity: artworkCrossfade }]} onError={onHeroArtworkError} /> : <View style={styles.artworkFallback}><Ionicons name="musical-notes" size={56} color={colors.accent} /></View>}
             </Pressable>
           )}
           </Animated.View>
@@ -863,7 +874,7 @@ export default function NowPlayingScreen() {
         />
         <View style={[styles.trackInfo, videoMode && { marginTop: 14 }]}>
           <View style={{ flex: 1 }}>
-            <Text numberOfLines={1} style={styles.trackTitle}>{track.title}</Text>
+            <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={styles.trackTitle}>{track.title}</Text>
             <Text numberOfLines={1} style={styles.artist}>{track.artist}</Text>
             <AudioQualityBadge />
           </View>
@@ -890,17 +901,17 @@ export default function NowPlayingScreen() {
         />
         {displayIsBuffering ? <Text style={styles.status}>{videoMode ? "Buffering…" : "Buffering audio…"}</Text> : videoMode && videoAutoplayBlocked ? <Text style={styles.status}>Tap play to start the video</Text> : null}
         {playbackError ? <Text style={styles.error}>{playbackError}</Text> : null}
-        <View style={[styles.controls, shortScreen && { marginTop: 4, minHeight: 56 }]}>
+        <View style={[styles.controls, shortScreen && { marginTop: 4, minHeight: 56 }, narrowScreen && { gap: 28 }]}>
           <Pressable style={styles.skipButton} onPress={handlePreviousTrack} accessibilityRole="button" accessibilityLabel="Previous track"><Ionicons name="play-back" size={38} color={colors.text} /></Pressable>
           <Pressable style={styles.play} onPress={handlePlaybackToggle} accessibilityRole="button" accessibilityLabel={displayIsPlaying ? "Pause playback" : "Start playback"}><Ionicons name={displayIsPlaying ? "pause" : "play"} size={52} color={colors.text} /></Pressable>
           <Pressable style={styles.skipButton} onPress={handleNextTrack} accessibilityRole="button" accessibilityLabel="Next track"><Ionicons name="play-forward" size={38} color={colors.text} /></Pressable>
         </View>
         <View style={[styles.volumeRow, shortScreen && { marginTop: 6 }]}>
-          <Ionicons name="volume-low" size={16} color="rgba(255,255,255,0.55)" />
+          <Ionicons name="volume-low" size={16} color="rgba(255,255,255,0.75)" />
           <View style={styles.volumeHit} onLayout={(event) => { volumeWidth.current = Math.max(1, event.nativeEvent.layout.width); }} {...volumeResponder.panHandlers} accessibilityRole="adjustable" accessibilityLabel="Volume" accessibilityValue={{ min: 0, max: 100, now: Math.round(volume * 100) }} accessibilityActions={[{ name: "increment", label: "Volume up" }, { name: "decrement", label: "Volume down" }]} onAccessibilityAction={(event) => { const delta = event.nativeEvent.actionName === "increment" ? 0.1 : event.nativeEvent.actionName === "decrement" ? -0.1 : 0; if (delta !== 0) { const v = Math.max(0, Math.min(1, Math.round((volume + delta) * 100) / 100)); setVolume(v); } }}>
             <View style={styles.volumeTrack}><View style={[styles.volumeFill, { width: `${volume * 100}%` }]} /></View>
           </View>
-          <Ionicons name="volume-high" size={18} color="rgba(255,255,255,0.55)" />
+          <Ionicons name="volume-high" size={18} color="rgba(255,255,255,0.75)" />
         </View>
       </View>
       <View style={[styles.bottomGlass, shortScreen && { height: 48, marginTop: 4 }]}>
@@ -995,7 +1006,7 @@ function createStyles(colors: ThemePalette, isDark: boolean, surfaceStyle: Surfa
   ambientScrim: { ...StyleSheet.absoluteFill },
   header: { height: 54, flexDirection: "row", alignItems: "center", justifyContent: "space-between", position: "relative", zIndex: 3, elevation: 3, marginHorizontal: -14 },
   headerLeading: { flexDirection: "row", alignItems: "center", gap: 10 },
-  headerButton: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+  headerButton: { width: 48, height: 48, alignItems: "center", justifyContent: "center" },
   brand: { flexDirection: "row", alignItems: "center", gap: 9 },
   brandLogo: { width: 30, height: 30, borderRadius: 9 },
   brandName: { color: colors.text, fontSize: 15, fontWeight: "800", letterSpacing: -0.3 },
@@ -1026,13 +1037,13 @@ function createStyles(colors: ThemePalette, isDark: boolean, surfaceStyle: Surfa
   artworkFallback: { flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: colors.surfaceElevated },
   trackInfo: { flexDirection: "row", alignItems: "center", gap: 6, marginTop: -58, zIndex: 2 },
   trackTitle: { color: "#FFFFFF", fontSize: 22, lineHeight: 27, fontWeight: "600", letterSpacing: -0.3 },
-  artist: { color: "rgba(255,255,255,0.62)", fontSize: 18, lineHeight: 23, marginTop: 1 },
+  artist: { color: "rgba(255,255,255,0.78)", fontSize: 18, lineHeight: 23, marginTop: 1 },
   qualityBadge: { alignSelf: "flex-start", marginTop: 7, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 7, backgroundColor: colors.surfaceSoft, borderWidth: 1, borderColor: colors.border },
   qualityText: { color: colors.muted, fontSize: 10, fontWeight: "700", letterSpacing: 0.35 },
-  like: { width: 40, height: 44, alignItems: "center", justifyContent: "center" },
+  like: { width: 48, height: 48, alignItems: "center", justifyContent: "center" },
   lyricPreview: { flexDirection: "row", alignItems: "center", gap: 10, marginTop: 14, paddingHorizontal: 14, paddingVertical: 10, borderRadius: 18, backgroundColor: "rgba(255,255,255,0.08)", borderWidth: StyleSheet.hairlineWidth, borderColor: "rgba(255,255,255,0.18)" },
   lyricPreviewCurrent: { color: "#FFFFFF", fontSize: 16, lineHeight: 21, fontWeight: "600" },
-  lyricPreviewNext: { color: "rgba(255,255,255,0.55)", fontSize: 14, lineHeight: 19 },
+  lyricPreviewNext: { color: "rgba(255,255,255,0.72)", fontSize: 14, lineHeight: 19 },
   progressArea: { marginTop: 14, zIndex: 2 },
   externalPlayback: { marginTop: 24, minHeight: 92, alignItems: "center", justifyContent: "center", gap: 10 },
   externalPlaybackHeader: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7 },
@@ -1057,7 +1068,7 @@ function createStyles(colors: ThemePalette, isDark: boolean, surfaceStyle: Surfa
   progressThumb: { position: "absolute", width: 12, height: 12, borderRadius: 6, backgroundColor: colors.text, top: -4, marginLeft: -6, borderWidth: 2, borderColor: colors.accent },
   progressThumbClassic: { width: 14, height: 14, borderRadius: 7, top: -3, marginLeft: -7 },
   timeRow: { flexDirection: "row", justifyContent: "space-between", marginTop: 8 },
-  time: { color: "rgba(255,255,255,0.55)", fontSize: 12, lineHeight: 16, minWidth: 44, flexShrink: 0, fontVariant: ["tabular-nums"] },
+  time: { color: "rgba(255,255,255,0.72)", fontSize: 12, lineHeight: 16, minWidth: 44, flexShrink: 0, fontVariant: ["tabular-nums"] },
   timeRight: { textAlign: "right", alignSelf: "flex-end" },
   status: { color: colors.muted, fontSize: 10, textAlign: "center", marginTop: 12, zIndex: 2 },
   error: { color: colors.danger, fontSize: 10, textAlign: "center", marginTop: 12, zIndex: 2 },
@@ -1068,7 +1079,7 @@ function createStyles(colors: ThemePalette, isDark: boolean, surfaceStyle: Surfa
   extraControls: { flexDirection: "row", justifyContent: "center", gap: 18, marginTop: 6, flexShrink: 0 },
   extraButton: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 12, paddingVertical: 10 },
   extraText: { color: colors.muted, fontSize: 13, fontWeight: "500" },
-  videoSwitchButton: { alignSelf: "flex-start", marginTop: 12, zIndex: 2, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, minHeight: 32, paddingHorizontal: 13, borderRadius: 16, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceSoft },
+  videoSwitchButton: { alignSelf: "flex-start", marginTop: 12, zIndex: 2, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, minHeight: 48, paddingHorizontal: 13, borderRadius: 16, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceSoft },
   videoSwitchText: { color: colors.text, fontSize: 11, fontWeight: "700" },
   lyricsOverlay: { flex: 1, minHeight: 0 },
   lyricsHeader: { flexDirection: "row", alignItems: "center", gap: 14, marginTop: 18, marginBottom: 22 },
@@ -1080,13 +1091,13 @@ function createStyles(colors: ThemePalette, isDark: boolean, surfaceStyle: Surfa
   lyricLine: { color: "#FFFFFF", fontSize: 31, lineHeight: 42, minHeight: 42, fontWeight: "800", letterSpacing: -0.4, paddingLeft: 4 },
   lyricLineActive: { color: "#FFFFFF" },
   lyricsState: { flex: 1, alignItems: "flex-start", gap: 14, paddingTop: 30 },
-  lyricsPlainLabel: { color: "rgba(255,255,255,0.62)", fontSize: 13, fontWeight: "600", marginBottom: 14 },
+  lyricsPlainLabel: { color: "rgba(255,255,255,0.78)", fontSize: 13, fontWeight: "600", marginBottom: 14 },
   lyricsReturnPill: { position: "absolute", alignSelf: "center", bottom: 18, flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: "rgba(28,28,30,0.92)", borderWidth: StyleSheet.hairlineWidth, borderColor: "rgba(255,255,255,0.28)", borderRadius: 999, paddingHorizontal: 14, minHeight: 38, zIndex: 3 },
   lyricsReturnText: { color: "#FFFFFF", fontSize: 13, fontWeight: "700" },
   lyricsStateText: { color: "rgba(255,255,255,0.75)", fontSize: 20, fontWeight: "700" },
   quoteIconActive: { color: "#FFFFFF", backgroundColor: "rgba(255,255,255,0.22)", borderRadius: 8, overflow: "hidden", paddingHorizontal: 5 },
-  volumeRow: { flexDirection: "row", alignItems: "center", gap: 12, marginTop: 18, paddingHorizontal: 4, zIndex: 2 },
-  volumeHit: { flex: 1, height: 28, justifyContent: "center" },
+  volumeRow: { flexDirection: "row", alignItems: "center", gap: 12, marginTop: 8, paddingHorizontal: 4, zIndex: 2 },
+  volumeHit: { flex: 1, height: 48, justifyContent: "center" },
   volumeTrack: { height: 4, borderRadius: 2, backgroundColor: "rgba(255,255,255,0.28)", overflow: "hidden" },
   volumeFill: { height: 4, borderRadius: 2, backgroundColor: "rgba(255,255,255,0.85)" },
   repeatBadge: { position: "absolute", top: -7, right: -10, width: 17, height: 17, borderRadius: 9, backgroundColor: "rgba(255,255,255,0.28)", alignItems: "center", justifyContent: "center" },

@@ -20,9 +20,11 @@ import { SiriRefreshOverlay, useSiriRefresh } from "../../components/SiriRefresh
 import { useLibraryStore } from "../../store/library";
 import { LIMITS } from "../../store/validation";
 import { safeFileExtension } from "../../services/localStorage";
+import { useBottomContentPadding } from "../../components/bottomChrome";
 
 export default function LibraryScreen() {
   const { colors } = useTheme();
+  const bottomPadding = useBottomContentPadding(true);
   const styles = useMemo(() => createStyles(colors), [colors]);
   const scrollY = useRef(new Animated.Value(0)).current;
   const likedTracks = useLibraryStore((s) => s.likedTracks);
@@ -185,7 +187,7 @@ export default function LibraryScreen() {
         keyExtractor={(item) => item.id}
         onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: true })}
         scrollEventThrottle={16}
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[styles.content, { paddingBottom: bottomPadding }]}
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.accent} colors={[colors.accent, colors.mint]} progressBackgroundColor={colors.surface} />}
         initialNumToRender={8} maxToRenderPerBatch={8} updateCellsBatchingPeriod={50} windowSize={7} removeClippedSubviews

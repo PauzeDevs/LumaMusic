@@ -1,11 +1,11 @@
 import { Ionicons } from "@react-native-vector-icons/ionicons/static";
 import { memo, useEffect, useRef, useState } from "react";
-import { Animated, Easing, StyleSheet, View } from "react-native";
+import { Animated, Easing, PixelRatio, StyleSheet, View } from "react-native";
 import { usePreferencesStore } from "../store/preferences";
 import { useTheme } from "../theme/useTheme";
 import * as FileSystem from "expo-file-system/legacy";
 import { resolveManagedUri, toRelativeManagedPath } from "../services/localStorage";
-import { bestArtworkUrl } from "../services/artworkUrl";
+import { artworkUrlForSize, bestArtworkUrl } from "../services/artworkUrl";
 
 type ArtworkProps = { uri: string; size: number; radius?: number };
 
@@ -15,12 +15,17 @@ export const Artwork = memo(function Artwork({ uri: rawUri, size, radius = 16 }:
   const resolved = rawUri && toRelativeManagedPath(rawUri)
     ? resolveManagedUri(rawUri, FileSystem.documentDirectory) ?? ""
     : rawUri;
-  // Best quality always, whatever the connection or where the URL came
-  // from (stored/imported artwork bypassed InnerTube's upgrade). If the
-  // upgraded URL 404s (e.g. no maxresdefault), fall back to the original.
+  // Best quality for the surface, whatever the connection or where the URL
+  // came from: stored artwork is upgraded to 1200px, but a 44dp thumb only
+  // downloads/decodes its size bucket (display dp x pixel ratio, capped so
+  // 3x phones still get a crisp image) instead of the full hero file.
+  // Fallback chain on error: bucket -> best (1200px) -> original URL, so a
+  // missing named size (e.g. no maxresdefault) never blanks the artwork.
   const best = resolved ? bestArtworkUrl(resolved) : resolved;
-  const [fallbackUri, setFallbackUri] = useState("");
-  const uri = fallbackUri === resolved && best !== resolved ? resolved : best;
+  const sized = resolved ? artworkUrlForSize(resolved, size * Math.min(PixelRatio.get(), 3)) : resolved;
+  const [fallbackStep, setFallbackStep] = useState<{ forUri: string; step: number }>({ forUri: "", step: 0 });
+  const step = fallbackStep.forUri === resolved ? fallbackStep.step : 0;
+  const uri = step === 0 ? sized : step === 1 && best !== sized ? best : resolved;
   // State is keyed by uri so a late onLoad/onError from a previous image
   // cannot reveal or fail the image that replaced it (list recycling).
   const [state, setState] = useState<{ uri: string; failed: boolean; loaded: boolean }>({ uri, failed: false, loaded: false });
@@ -57,7 +62,11 @@ export const Artwork = memo(function Artwork({ uri: rawUri, size, radius = 16 }:
           resizeMethod="resize"
           resizeMode="cover"
           onLoad={() => reveal(uri)}
-          onError={() => { if (uri === best && best !== resolved) setFallbackUri(resolved); else setState({ uri, failed: true, loaded: false }); }}
+          onError={() => {
+            if (step === 0 && best !== sized) setFallbackStep({ forUri: resolved, step: 1 });
+            else if (step <= 1 && resolved !== uri) setFallbackStep({ forUri: resolved, step: 2 });
+            else setState({ uri, failed: true, loaded: false });
+          }}
           style={{ width: size, height: size, borderRadius: radius, opacity: fade }}
         />
       )}

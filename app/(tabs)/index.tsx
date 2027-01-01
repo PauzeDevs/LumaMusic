@@ -19,6 +19,9 @@ import { getFeaturedPlaylists, getDiscoveryTracks, searchYouTubeMusicTracks } fr
 import type { ThemePalette } from "../../theme/colors";
 import type { ThemeRadius } from "../../theme/themeModules";
 import type { MusicTrack } from "../../types/music";
+import { useBottomContentPadding } from "../../components/bottomChrome";
+import { Artwork } from "../../components/Artwork";
+import { artworkUrlForSize } from "../../services/artworkUrl";
 
 /**
  * Apple Music "Listen Now" style Home: large title, then clean shelves —
@@ -27,6 +30,7 @@ import type { MusicTrack } from "../../types/music";
  */
 export default function ListenScreen() {
   const { colors, radius, themeModule } = useTheme();
+  const bottomPadding = useBottomContentPadding(true);
   const styles = useMemo(() => createStyles(colors, radius), [colors, radius]);
   const { playTrack } = useAudioEngine();
   const recentTracks = useLibraryStore((state) => state.recentTracks);
@@ -46,7 +50,7 @@ export default function ListenScreen() {
 
   const trackCard = (track: MusicTrack, queue: MusicTrack[], size = 156) => (
     <Pressable key={track.id} onPress={() => play(track, queue)} accessibilityRole="button" accessibilityLabel={`Play ${track.title} by ${track.artist}`} style={({ pressed }) => [styles.card, { width: size, opacity: pressed ? 0.82 : 1 }]}>
-      {track.artwork ? <Image source={{ uri: track.artwork }} style={[styles.cardArt, { width: size, height: size }]} /> : <View style={[styles.cardFallback, { width: size, height: size }]}><Ionicons name="musical-notes" size={30} color={colors.accent} /></View>}
+      <Artwork uri={track.artwork} size={size} radius={Math.max(8, radius.artwork - 2)} />
       <Text numberOfLines={1} style={styles.cardTitle}>{track.title}</Text>
       <Text numberOfLines={1} style={styles.cardSubtitle}>{track.artist}</Text>
     </Pressable>
@@ -105,7 +109,7 @@ export default function ListenScreen() {
   const topCharts = tracks.slice(0, 10);
 
   return <SafeAreaView style={styles.safe} edges={["top"]}>
-    <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}
+    <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={[styles.content, { paddingBottom: bottomPadding }]}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.accent} colors={[colors.accent]} progressBackgroundColor={colors.surface} />}>
       <ScreenHeader title="Home" trailing={
         <Pressable onPress={() => router.navigate("/(tabs)/profile")} accessibilityRole="button" accessibilityLabel="Your profile" hitSlop={8}>
@@ -119,12 +123,12 @@ export default function ListenScreen() {
               artwork spills past the card edges and melts into the page
               background below, so the hero has no hard cut against Home.
               The fade ends at the theme background, light or dark. */}
-          {heroArtist.artwork ? <Image source={{ uri: heroArtist.artwork }} resizeMode="cover" blurRadius={24} style={styles.heroBleed} /> : null}
+          {heroArtist.artwork ? <Image source={{ uri: artworkUrlForSize(heroArtist.artwork, 384) }} resizeMode="cover" blurRadius={24} style={styles.heroBleed} /> : null}
           <LinearGradient pointerEvents="none" colors={[`${colors.background}00`, `${colors.background}00`, colors.background]} locations={[0, 0.52, 1]} style={styles.heroBleedFade} />
           <View style={styles.heroShadow}>
         <View style={styles.hero}>
-          {heroArtist.artwork ? <Image source={{ uri: heroArtist.artwork }} style={StyleSheet.absoluteFill} /> : <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.surfaceElevated }]} />}
-          <LinearGradient pointerEvents="none" colors={["rgba(0,0,0,0.04)", "rgba(0,0,0,0.28)", "rgba(0,0,0,0.82)"]} locations={[0, 0.52, 1]} style={StyleSheet.absoluteFill} />
+          {heroArtist.artwork ? <Image source={{ uri: artworkUrlForSize(heroArtist.artwork, 1200) }} resizeMode="cover" style={StyleSheet.absoluteFill} /> : <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.surfaceElevated }]} />}
+          <LinearGradient pointerEvents="none" colors={["rgba(0,0,0,0.18)", "rgba(0,0,0,0.42)", "rgba(0,0,0,0.88)"]} locations={[0, 0.52, 1]} style={StyleSheet.absoluteFill} />
           <View style={styles.heroCopy}>
             <Text numberOfLines={1} style={styles.heroEyebrow}>Because you listen to <Text style={styles.heroEyebrowArtist}>{heroArtist.artist}</Text></Text>
             <Text numberOfLines={2} style={styles.heroTitle}>{heroArtist.topTrackTitle ? `${heroArtist.artist} — ${heroArtist.topTrackTitle}` : `${heroArtist.artist} Essentials`}</Text>
@@ -144,7 +148,7 @@ export default function ListenScreen() {
           <View style={styles.hopGrid}>
             {recentShelf.slice(0, 4).map((track) => (
               <Pressable key={track.id} onPress={() => play(track, recentShelf)} accessibilityRole="button" accessibilityLabel={`Play ${track.title} by ${track.artist}`} style={({ pressed }) => [styles.hopCard, { opacity: pressed ? 0.82 : 1 }]}>
-                {track.artwork ? <Image source={{ uri: track.artwork }} style={styles.hopArt} /> : <View style={[styles.hopArt, styles.hopArtFallback]}><Ionicons name="musical-notes" size={20} color={colors.accent} /></View>}
+                <Artwork uri={track.artwork} size={52} radius={Math.max(8, radius.artwork - 4)} />
                 <View style={styles.hopCopy}>
                   <Text numberOfLines={1} style={styles.hopTitle}>{track.title}</Text>
                   <Text numberOfLines={1} style={styles.cardSubtitle}>{track.artist}</Text>
@@ -171,7 +175,7 @@ export default function ListenScreen() {
             {shelf.items.map((item, index) => (
               <Pressable key={item.id} onPress={() => void playEditorial(item.query, item.title)} accessibilityRole="button" accessibilityLabel={`Play ${item.title}, LumaMusic`} style={({ pressed }) => [styles.editorialCard, { opacity: pressed ? 0.85 : 1 }]}>
                 <View style={[styles.editorialCover, { backgroundColor: item.palette[0] }]}>
-                  {item.photo && tracks[index]?.artwork ? <Image source={{ uri: tracks[index].artwork }} style={StyleSheet.absoluteFill} /> : null}
+                  {item.photo && tracks[index]?.artwork ? <Image source={{ uri: artworkUrlForSize(tracks[index].artwork, 468) }} resizeMode="cover" style={StyleSheet.absoluteFill} /> : null}
                   {item.photo && tracks[index]?.artwork ? <View style={styles.editorialScrim} /> : (
                     <View style={styles.editorialPattern}>
                       {[0, 1, 2, 3, 4, 5].map((n) => <View key={n} style={[styles.editorialDiamond, { backgroundColor: item.palette[1] }]} />)}
@@ -198,7 +202,7 @@ export default function ListenScreen() {
                 accessibilityState={{ disabled: !playlist.sourcePlaylistId }}
                 onPress={() => { if (playlist.sourcePlaylistId) pushOnce({ pathname: "/playlist/[id]", params: { id: playlist.sourcePlaylistId, title: playlist.title, artwork: playlist.artwork } }); }}
                 style={({ pressed }) => [styles.card, { opacity: !playlist.sourcePlaylistId ? 0.55 : pressed ? 0.82 : 1 }]}>
-                {playlist.artwork ? <Image source={{ uri: playlist.artwork }} style={styles.cardArt} /> : <View style={styles.cardFallback}><Ionicons name="albums" size={30} color={colors.accent} /></View>}
+                <Artwork uri={playlist.artwork ?? ""} size={156} radius={Math.max(8, radius.artwork - 2)} />
                 <Text numberOfLines={1} style={styles.cardTitle}>{playlist.title}</Text>
                 <Text numberOfLines={1} style={styles.cardSubtitle}>{playlist.subtitle ?? "Playlist"}</Text>
               </Pressable>
@@ -223,7 +227,7 @@ export default function ListenScreen() {
           : topCharts.map((track, index) => (
             <Pressable key={track.id} onPress={() => play(track, tracks)} style={({ pressed }) => [styles.chartRow, { opacity: pressed ? 0.7 : 1 }]} accessibilityRole="button" accessibilityLabel={`Number ${index + 1}: play ${track.title} by ${track.artist}`}>
               <Text style={styles.chartRank}>{index + 1}</Text>
-              {track.artwork ? <Image source={{ uri: track.artwork }} style={styles.chartArt} /> : <View style={styles.chartArtFallback}><Ionicons name="musical-notes" color={colors.accent} size={18} /></View>}
+              <Artwork uri={track.artwork} size={48} radius={Math.max(6, radius.artwork - 6)} />
               <View style={styles.chartCopy}>
                 <Text numberOfLines={1} style={styles.chartTitle}>{track.title}</Text>
                 <Text numberOfLines={1} style={styles.cardSubtitle}>{track.artist}</Text>
@@ -255,7 +259,7 @@ function createStyles(colors: ThemePalette, radius: ThemeRadius) { return StyleS
   heroEyebrow: { color: "rgba(255,255,255,0.82)", fontSize: 15, lineHeight: 20 },
   heroEyebrowArtist: { color: "#FFFFFF", fontWeight: "700" },
   heroTitle: { color: "#FFFFFF", fontSize: 26, lineHeight: 31, fontWeight: "800", letterSpacing: -0.4 },
-  heroView: { marginTop: 8, alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: "rgba(255,255,255,0.92)", borderRadius: 999, paddingHorizontal: 18, minHeight: 38 },
+  heroView: { marginTop: 8, alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: "rgba(255,255,255,0.92)", borderRadius: 999, paddingHorizontal: 18, minHeight: 48 },
   heroViewText: { color: "#1C1C1E", fontSize: 15, fontWeight: "700" },
   section: { marginTop: 28 },
   sectionHeading: { paddingHorizontal: 20, flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", marginBottom: 12 },
