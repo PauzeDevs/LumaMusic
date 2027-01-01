@@ -28,6 +28,39 @@ const persistApis: PersistApi[] = [
 const HYDRATION_TIMEOUT_MS = 4_000;
 
 let hydrationPromise: Promise<void> | null = null;
+let artistMigrationDone = false;
+
+/**
+ * One-time cross-store migration: placeholder-credit tracks ("Unknown
+ * Artist") in the library and listening stats heal each other from
+ * credited copies of the same song. Runs after every persisted store has
+ * hydrated; rows with no credited copy stay placeholder and are excluded
+ * from hero/Essentials surfaces.
+ */
+export function migrateStoredTrackArtists(): void {
+  if (artistMigrationDone) return;
+  if (!persistApis.every((api) => api.hasHydrated())) {
+    // Hydration timed out before storage answered: retry when it does,
+    // instead of migrating empty defaults and marking it done.
+    const unsubscribes = persistApis.map((api) => api.onFinishHydration(() => {
+      if (persistApis.every((item) => item.hasHydrated())) {
+        unsubscribes.forEach((unsubscribe) => unsubscribe());
+        migrateStoredTrackArtists();
+      }
+    }));
+    return;
+  }
+  artistMigrationDone = true;
+  const library = useLibraryStore.getState();
+  const stats = useListeningStatsStore.getState();
+  const known = [
+    ...library.likedTracks, ...library.recentTracks, ...library.localTracks,
+    ...library.playlists.flatMap((playlist) => playlist.tracks),
+    ...Object.values(stats.days).flatMap((day) => Object.values(day.tracks))
+  ];
+  library.backfillArtists(known);
+  stats.backfillArtists(known);
+}
 
 export function whenPersistedStoresHydrated(): Promise<void> {
   if (!hydrationPromise) {
@@ -36,6 +69,7 @@ export function whenPersistedStoresHydrated(): Promise<void> {
       const finish = () => {
         if (settled) return;
         settled = true;
+        migrateStoredTrackArtists();
         clearTimeout(timer);
         unsubscribes.forEach((unsubscribe) => unsubscribe());
         resolve();

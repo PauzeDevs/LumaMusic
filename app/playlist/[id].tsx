@@ -22,6 +22,7 @@ import { usePlayerStore } from "../../store/player";
 import { useTheme } from "../../theme/useTheme";
 import type { MusicTrack } from "../../types/music";
 import { resolveManagedUri, safeFileExtension, toRelativeManagedPath } from "../../services/localStorage";
+import { isSurfaceVisibleTrack } from "../../services/artistBackfill";
 
 /** "#RGB"/"#RRGGBB" + alpha -> rgba() string, for multi-stop gradient fades. */
 function hexToRgba(hex: string, alpha: number): string {
@@ -39,6 +40,8 @@ export default function PlaylistScreen() {
   const params = useLocalSearchParams<{ id: string; title?: string; artwork?: string }>();
   const id = String(params.id ?? "");
   const localPlaylist = useLibraryStore((state) => state.playlists.find((playlist) => playlist.id === id));
+  // Quarantined placeholder-credit rows stay stored, hidden here.
+  const localTracks = localPlaylist?.tracks.filter(isSurfaceVisibleTrack);
   const deletePlaylist = useLibraryStore((state) => state.deletePlaylist);
   const renamePlaylist = useLibraryStore((state) => state.renamePlaylist);
   const updatePlaylistDetails = useLibraryStore((state) => state.updatePlaylistDetails);
@@ -74,13 +77,13 @@ export default function PlaylistScreen() {
   };
 
   const playAll = () => {
-    const tracks = localPlaylist?.tracks ?? remoteTracks;
+    const tracks = localTracks ?? remoteTracks;
     if (tracks.length === 0) return;
     startPlayback(tracks, tracks[0]);
   };
 
   const shufflePlay = () => {
-    const tracks = localPlaylist?.tracks ?? remoteTracks;
+    const tracks = localTracks ?? remoteTracks;
     if (tracks.length === 0) return;
     if (!isShuffled) toggleShuffle();
     startPlayback(tracks, tracks[Math.floor(Math.random() * tracks.length)]);
@@ -194,7 +197,7 @@ export default function PlaylistScreen() {
   const playlistTitle = localPlaylist?.name ?? remoteTitle;
   // Same cover the hero shows; local covers may be relative managed paths,
   // which the blurred backdrop Image (unlike <Artwork>) cannot resolve itself.
-  const artworkUri = localPlaylist ? (localPlaylist.coverUri || localPlaylist.tracks[0]?.artwork || "") : remoteArtwork;
+  const artworkUri = localPlaylist ? (localPlaylist.coverUri || localTracks?.[0]?.artwork || "") : remoteArtwork;
   const backdropUri = artworkUri && toRelativeManagedPath(artworkUri)
     ? resolveManagedUri(artworkUri, FileSystem.documentDirectory) ?? ""
     : artworkUri;
@@ -203,7 +206,7 @@ export default function PlaylistScreen() {
     : "";
 
   const sharePlaylist = () => {
-    const count = (localPlaylist?.tracks ?? remoteTracks).length;
+    const count = (localTracks ?? remoteTracks).length;
     void Share.share({
       title: playlistTitle,
       message: `${playlistTitle} — ${localPlaylist ? "Your Playlist" : "Playlist"} on LumaMusic${count > 0 ? ` · ${count} ${count === 1 ? "song" : "songs"}` : ""}`
@@ -238,7 +241,7 @@ export default function PlaylistScreen() {
     }
   };
 
-  const tracks: MusicTrack[] = localPlaylist?.tracks ?? remoteTracks;
+  const tracks: MusicTrack[] = localTracks ?? remoteTracks;
   const visibleTracks = filter.trim()
     ? tracks.filter((track) => `${track.title} ${track.artist}`.toLowerCase().includes(filter.trim().toLowerCase()))
     : tracks;
