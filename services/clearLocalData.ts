@@ -11,7 +11,7 @@ import {
 import { usePreferencesStore } from "../store/preferences";
 import { deleteMuzoApiKey } from "./muzoKeyStore";
 import { deleteOpenRouterApiKey } from "./openRouterKeyStore";
-import { disconnectSpotify } from "./spotifyAccount";
+import * as SecureStore from "expo-secure-store";
 import { clearCrashLog } from "./crashLog";
 import { clearLyricsCache } from "./lyrics";
 import { clearLyricsTranslationCache } from "./lyricsTranslation";
@@ -54,8 +54,10 @@ export async function clearAllLocalData(): Promise<ClearLocalDataReport> {
   // The Muzo key lives in the platform keystore, outside AsyncStorage.
   await deleteMuzoApiKey();
   await deleteOpenRouterApiKey();
-  // Spotify OAuth tokens also live in the keystore.
-  await disconnectSpotify();
+  // Legacy Spotify OAuth tokens from older builds (account import was
+  // removed; public-link import needs no login).
+  await SecureStore.deleteItemAsync("lumamusic-spotify-tokens").catch(() => undefined);
+  await SecureStore.deleteItemAsync("lumamusic-spotify-pending-auth").catch(() => undefined);
   // Crash log (may hold error text), persisted Android Auto catalog
   // (synchronous native clear so liked/recent cannot resurrect), and
   // music-video WebView cookies/DOM storage/cache.

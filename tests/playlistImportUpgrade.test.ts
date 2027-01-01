@@ -7,14 +7,6 @@ import {
   parsePlaylistLink
 } from "../services/playlistLink";
 import { durationSimilarity, isConfidentMatch, matchQuery, rankCandidates } from "../services/playlistMatch";
-import { pkceCodeChallenge, sha256Bytes } from "../services/sha256";
-import {
-  buildSpotifyAuthorizeUrl,
-  parseSpotifyCallback,
-  parseSpotifyPlaylistsPage,
-  parseSpotifyTrackItems,
-  SPOTIFY_REDIRECT_URI
-} from "../services/spotifyImport";
 import { appendTimelineStep, sanitizeTimeline, timelineOffsetLabel, timelineStep } from "../services/importTimeline";
 import { sanitizeImportHistory } from "../services/importHistory";
 import type { MusicTrack } from "../types/music";
@@ -105,59 +97,6 @@ test("matching scores duration and prefers the right version", () => {
   assert.equal(matchQuery(entry), "Pull Up Cheema Y");
 });
 
-test("sha256 and PKCE challenge match known vectors", () => {
-  const hex = (bytes: Uint8Array) => [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
-  assert.equal(hex(sha256Bytes(new TextEncoder().encode("abc"))),
-    "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
-  assert.equal(hex(sha256Bytes(new Uint8Array())),
-    "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
-  // RFC 7636 appendix B vector.
-  assert.equal(
-    pkceCodeChallenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"),
-    "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
-  );
-});
-
-test("spotify authorize URL uses PKCE and the website callback", () => {
-  const url = new URL(buildSpotifyAuthorizeUrl("verifier-123", "state-456"));
-  assert.equal(url.origin + url.pathname, "https://accounts.spotify.com/authorize");
-  assert.equal(url.searchParams.get("redirect_uri"), "https://lumamusic.devs.surf/spotify-callback.html");
-  assert.equal(SPOTIFY_REDIRECT_URI, "https://lumamusic.devs.surf/spotify-callback.html");
-  assert.equal(url.searchParams.get("code_challenge_method"), "S256");
-  assert.equal(url.searchParams.get("code_challenge"), pkceCodeChallenge("verifier-123"));
-  assert.match(url.searchParams.get("scope") ?? "", /playlist-read-private/);
-  assert.match(url.searchParams.get("scope") ?? "", /user-library-read/);
-  assert.equal(url.searchParams.get("client_secret"), null);
-});
-
-test("spotify callback parsing only accepts the app deep link", () => {
-  assert.deepEqual(parseSpotifyCallback("lumamusic://spotify-callback?code=abc&state=xyz"), { code: "abc", state: "xyz" });
-  assert.deepEqual(parseSpotifyCallback("lumamusic://spotify-callback?error=access_denied"), { error: "access_denied" });
-  assert.equal(parseSpotifyCallback("https://lumamusic.devs.surf/spotify-callback.html?code=abc"), null);
-  assert.equal(parseSpotifyCallback("lumamusic://import?url=x"), null);
-});
-
-test("spotify pages parse playlists and track entries, skipping locals/episodes", () => {
-  assert.deepEqual(parseSpotifyPlaylistsPage({
-    items: [{ id: "abc123", name: "Mix", tracks: { total: 42 } }, { name: "no id" }],
-    next: "https://api.spotify.com/v1/me/playlists?offset=50"
-  }), {
-    playlists: [{ id: "abc123", name: "Mix", trackCount: 42 }],
-    next: "https://api.spotify.com/v1/me/playlists?offset=50"
-  });
-  assert.deepEqual(parseSpotifyTrackItems({
-    items: [
-      { track: { name: "Pull Up", type: "track", duration_ms: 180000, artists: [{ name: "Cheema Y" }, { name: "Gur Sidhu" }], external_ids: { isrc: "INXYZ1234567" } } },
-      { track: { name: "Local file", is_local: true, artists: [] } },
-      { track: { name: "Podcast ep", type: "episode", artists: [] } },
-      { track: null }
-    ],
-    next: null
-  }), {
-    entries: [{ title: "Pull Up", artist: "Cheema Y, Gur Sidhu", durationMs: 180_000, isrc: "INXYZ1234567" }],
-    next: null
-  });
-});
 
 test("timeline appends, replaces by id, offsets and sanitizes", () => {
   let steps = [timelineStep("started", "Started", 1000)];

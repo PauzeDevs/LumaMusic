@@ -46,7 +46,7 @@ export default function SearchScreen() {
   const [activeFilter, setActiveFilter] = useState<SearchFilter>("All");
 
   useEffect(() => {
-    const timer = setTimeout(() => setDebouncedQuery(query.trim()), 320);
+    const timer = setTimeout(() => setDebouncedQuery(query.trim()), 180);
     return () => clearTimeout(timer);
   }, [query]);
 
@@ -56,33 +56,37 @@ export default function SearchScreen() {
       queryFn: () => searchYouTubeMusicTracks(mood.query, 3),
       enabled: !debouncedQuery,
       staleTime: 1000 * 60 * 30,
-      retry: 1
+      retry: false
     }))
   });
 
   const songsQuery = useQuery({
     queryKey: ["youtubeMusic", "search", "songs", debouncedQuery],
-    queryFn: () => searchYouTubeMusicTracks(debouncedQuery, 30),
+    queryFn: () => searchYouTubeMusicTracks(debouncedQuery, 20),
     enabled: Boolean(debouncedQuery) && (activeFilter === "All" || activeFilter === "Songs"),
-    staleTime: 30_000
+    staleTime: 5 * 60_000,
+    retry: false
   });
   const artistsQuery = useQuery({
     queryKey: ["youtubeMusic", "search", "artists", debouncedQuery],
     queryFn: () => searchYouTubeMusicArtists(debouncedQuery, 20),
     enabled: Boolean(debouncedQuery) && (activeFilter === "All" || activeFilter === "Artists"),
-    staleTime: 30_000
+    staleTime: 5 * 60_000,
+    retry: false
   });
   const albumsQuery = useQuery({
     queryKey: ["youtubeMusic", "search", "albums", debouncedQuery],
     queryFn: () => searchYouTubeMusicAlbums(debouncedQuery, 20),
     enabled: Boolean(debouncedQuery) && (activeFilter === "All" || activeFilter === "Albums"),
-    staleTime: 30_000
+    staleTime: 5 * 60_000,
+    retry: false
   });
   const playlistsQuery = useQuery({
     queryKey: ["youtubeMusic", "search", "playlists", debouncedQuery],
     queryFn: () => searchYouTubeMusicPlaylists(debouncedQuery, 20),
     enabled: Boolean(debouncedQuery) && (activeFilter === "All" || activeFilter === "Playlists"),
-    staleTime: 30_000
+    staleTime: 5 * 60_000,
+    retry: false
   });
 
   const songs = songsQuery.data ?? [];
@@ -254,7 +258,7 @@ export default function SearchScreen() {
               </View>
               {count > 0 || (!loading && !error) ? <Text style={styles.resultCount}>{count} found</Text> : null}
             </View>
-            {loading ? <View style={styles.stateCard}><Ionicons name="search" size={24} color={colors.muted} /><Text style={styles.stateTitle}>Searching everything</Text><Text style={styles.stateText}>Finding tracks, artists, albums and playlists…</Text></View> : null}
+            {loading && count === 0 ? <View style={styles.stateCard}><Ionicons name="search" size={24} color={colors.muted} /><Text style={styles.stateTitle}>Searching everything</Text><Text style={styles.stateText}>Finding tracks, artists, albums and playlists</Text></View> : null}
             {error ? <View style={styles.stateCard}><Ionicons name="cloud-offline-outline" size={24} color={colors.danger} /><Text style={styles.stateTitle}>Search couldn't load</Text><Text style={styles.stateText}>{error instanceof Error ? error.message : "Check your connection and try again."}</Text></View> : null}
             {categoryErrors.map(({ label, query: failedQuery }) => (
               <View key={label} style={styles.categoryError}>
@@ -323,9 +327,9 @@ function createStyles(colors: ThemePalette) { return StyleSheet.create({
   moodLabel: { color: "#FFFFFF", fontSize: 17, fontWeight: "600", textShadowColor: "rgba(0,0,0,0.5)", textShadowRadius: 5 },
   resultsHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 27, marginBottom: 17 },
   resultCount: { color: colors.muted, fontSize: 13, fontWeight: "400" },
-  stateCard: { minHeight: 160, borderRadius: 18, backgroundColor: colors.surface, alignItems: "center", justifyContent: "center", padding: 22, gap: 9 },
+  stateCard: { width: '100%', alignSelf: 'stretch', minHeight: 160, borderRadius: 18, backgroundColor: colors.surface, alignItems: "center", justifyContent: "center", padding: 22, gap: 9 },
   stateTitle: { color: colors.text, fontSize: 17, fontWeight: "600" },
-  stateText: { color: colors.muted, fontSize: 15, textAlign: "center", lineHeight: 20 },
+  stateText: { color: colors.muted, fontSize: 15, textAlign: "center", lineHeight: 20, flexShrink: 1, paddingHorizontal: 8 },
   categoryError: { minHeight: 76, borderRadius: 14, backgroundColor: colors.surface, padding: 13, marginBottom: 10, flexDirection: "row", alignItems: "center", gap: 12 },
   categoryErrorTitle: { color: colors.text, fontSize: 12, fontWeight: "800" },
   categoryErrorText: { color: colors.muted, fontSize: 10, marginTop: 4, flexShrink: 1 },
