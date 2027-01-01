@@ -4,7 +4,7 @@ import { AudioQualityBadge } from "../components/AudioQualityBadge";
 import { BackButton } from "../components/BackButton";
 import { router } from "expo-router";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Animated, Easing, Image, Modal, PanResponder, Pressable, ScrollView, Share, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { Alert, Animated, AppState, Easing, Image, Modal, PanResponder, Pressable, ScrollView, Share, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { LinearGradient } from "expo-linear-gradient";
 import type { ThemePalette } from "../theme/colors";
@@ -698,7 +698,26 @@ export default function NowPlayingScreen() {
     setVideoBuffering(state === 3);
     // Video ended (shorter than the song): back to artwork, audio continues.
     if (state === 0) exitVideoMode();
+    // Leaving/returning to the app pauses the WebView iframe while song
+    // audio keeps playing; auto-resume synced to the audio position
+    // instead of stranding a paused video needing a manual replay tap.
+    if (state === 2 && isPlayingRef.current) {
+      const audioPosition = usePlayerStore.getState().playbackPosition;
+      videoPlayerRef.current?.seekTo(Math.max(0, audioPosition));
+      videoPlayerRef.current?.play();
+    }
   }, [exitVideoMode]);
+  useEffect(() => {
+    if (!videoMode) return;
+    const subscription = AppState.addEventListener("change", (nextState) => {
+      if (nextState !== "active" || !isPlayingRef.current) return;
+      const audioPosition = usePlayerStore.getState().playbackPosition;
+      videoPlayerRef.current?.seekTo(Math.max(0, audioPosition));
+      videoPlayerRef.current?.play();
+      setVideoAutoplayBlocked(false);
+    });
+    return () => subscription.remove();
+  }, [videoMode]);
   const handleNextTrack = useCallback(() => {
     exitVideoMode();
     void playNext();
@@ -792,7 +811,7 @@ export default function NowPlayingScreen() {
             onSeek={seekTo}
           />
         ) : (<>
-        <View style={[styles.hero, { minHeight: heroMinHeight, marginHorizontal: -28, marginTop: -(insets.top + 54) }]}>
+        <View style={[styles.hero, { minHeight: heroMinHeight, marginHorizontal: -28, marginTop: videoMode ? 8 : -(insets.top + 54) }]}>
           <Animated.View {...(!videoMode ? artworkGesture.panHandlers : {})} accessibilityRole={videoMode ? undefined : "image"} accessibilityLabel={videoMode ? `${track.title} music video` : `${track.title} artwork. Swipe left or right to change tracks, swipe down to close, or hold to change player style.`} style={StyleSheet.absoluteFill}>
           {musicVideoEnabled && videoMode && hasMusicVideo(videoId, videoMatchTrackId, track) && videoId ? (
             <YouTubeMusicVideoPlayer ref={videoPlayerRef} videoId={videoId} startAt={videoStartPositionRef.current} autoPlay={videoInitialAutoPlayRef.current} onReady={handleVideoReady} onProgress={handleVideoProgress} onStateChange={handleVideoStateChange} onError={handleVideoError} onAutoplayBlocked={handleVideoAutoplayBlocked} />
@@ -837,7 +856,7 @@ export default function NowPlayingScreen() {
           locations={[0, 0.20, 0.337, 0.444, 0.70, 0.88, 1]}
           style={styles.bleedShadow}
         />
-        <View style={styles.trackInfo}>
+        <View style={[styles.trackInfo, videoMode && { marginTop: 14 }]}>
           <View style={{ flex: 1 }}>
             <Text numberOfLines={1} style={styles.trackTitle}>{track.title}</Text>
             <Text numberOfLines={1} style={styles.artist}>{track.artist}</Text>

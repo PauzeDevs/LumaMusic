@@ -273,7 +273,7 @@ const KNOWN_LABEL_CHANNELS = new Set([
   "venus", "whitehillmusic", "geetmp3", "sagamusic", "desimusicfactory",
   "warnerrecords", "universalmusicindia", "universalmusicgroup",
   "warnermusicindia", "punjabimusic", "humblemusic",
-  "timesmusic", "planetrecordz", "brownstudios", "collabcreations",
+  "timesmusic", "planetrecordz", "brownstudios", "browntownmusic", "collabcreations",
   "jassrecords", "ghaintrecords", "thuglife", "rhythmboyz",
   "freshmediarecords", "outlawrecords", "nupurmusic", "haryanvimusic",
   "vevo", "atlanticrecords", "interscoperecords", "republicrecords",

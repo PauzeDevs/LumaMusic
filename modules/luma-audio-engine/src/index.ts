@@ -21,7 +21,7 @@ export type NativeTransportControlEvent =
 
 type NativeAudioEventMap = {
   onStateChange: AudioEngineState;
-  onCrossfadeComplete: { trackId: string };
+  onCrossfadeComplete: { trackId: string; positionSeconds?: number };
   onCrossfadeCancelled: { trackId: string };
   onSleepTimerFired: Record<string, never>;
   onMediaItemRequested: { trackId: string };
@@ -180,7 +180,7 @@ export function addNativeAudioStateListener(listener: (state: AudioEngineState) 
   return nativeModule.addListener("onStateChange", listener);
 }
 
-export function addNativeAudioCrossfadeCompleteListener(listener: (event: { trackId: string }) => void): EventSubscription | null {
+export function addNativeAudioCrossfadeCompleteListener(listener: (event: { trackId: string; positionSeconds?: number }) => void): EventSubscription | null {
   if (!nativeModule) return null;
   return nativeModule.addListener("onCrossfadeComplete", listener);
 }

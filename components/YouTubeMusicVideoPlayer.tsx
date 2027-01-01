@@ -146,6 +146,14 @@ function buildPlayerHtml(videoId: string, startAt: number, autoPlay: boolean): s
             mute: 1,
             playsinline: 1,
             rel: 0,
+            // Minimise branding/chrome within embed terms (the YouTube
+            // logo itself cannot be removed): no annotations, no
+            // fullscreen/keyboard chrome, modest branding requested.
+            modestbranding: 1,
+            iv_load_policy: 3,
+            disablekb: 1,
+            fs: 0,
+            cc_load_policy: 0,
             enablejsapi: 1,
             origin: window.location.origin
           },

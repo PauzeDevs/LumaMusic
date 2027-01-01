@@ -5,6 +5,9 @@ import {
   type GestureResponderEvent,
   type LayoutChangeEvent
 } from "react-native";
+import { seekPositionFromScreenX } from "../services/seekPosition";
+
+export { seekPositionFromScreenX };
 
 // A drag fires move events at touch-sample rate. Forwarding each one to the
 // audio engine (and, in video mode, the muted video) is a seek storm: every
@@ -20,6 +23,7 @@ const SEEK_EPSILON_SECONDS = 0.25;
 // Cap scrub-preview re-renders; the pending seek target still tracks every
 // move event, only the visual state update is throttled.
 const SCRUB_UI_INTERVAL_MS = 33;
+
 
 export function useNowPlayingSeeking(
   duration: number,
@@ -92,12 +96,12 @@ export function useNowPlayingSeeking(
       // Screen coordinates minus the measured left edge are the proven
       // geometry here (and stay correct on release, where locationX is
       // least reliable); locationX is only a pre-measure fallback.
+      if (progressLeftMeasuredRef.current) {
+        return seekPositionFromScreenX(screenX, progressLeftRef.current, width, currentDuration);
+      }
       const locationX = event.nativeEvent.locationX;
-      const offset = progressLeftMeasuredRef.current
-        ? screenX - progressLeftRef.current
-        : locationX;
-      if (!Number.isFinite(offset)) return null;
-      const fraction = Math.max(0, Math.min(1, offset / width));
+      if (!Number.isFinite(locationX)) return null;
+      const fraction = Math.max(0, Math.min(1, locationX / width));
       return currentDuration * fraction;
     },
     []
@@ -160,11 +164,11 @@ export function useNowPlayingSeeking(
       lastSeekAtRef.current = 0;
       lastSeekPositionRef.current = null;
       // Touch-down seeks immediately (tap-to-seek); moves are throttled.
-      updateScrub(event, gesture.x0, true);
+      updateScrub(event, event.nativeEvent.pageX, true);
     },
-    onPanResponderMove: (event, gesture) => updateScrub(event, gesture.moveX, false),
-    onPanResponderRelease: (event, gesture) => finishScrub(event, gesture.moveX),
-    onPanResponderTerminate: (event, gesture) => finishScrub(event, gesture.moveX)
+    onPanResponderMove: (event) => updateScrub(event, event.nativeEvent.pageX, false),
+    onPanResponderRelease: (event) => finishScrub(event, event.nativeEvent.pageX),
+    onPanResponderTerminate: (event) => finishScrub(event, event.nativeEvent.pageX)
   }), [updateScrub, finishScrub, refreshGeometry]);
 
   const onProgressLayout = useCallback((event: LayoutChangeEvent) => {
