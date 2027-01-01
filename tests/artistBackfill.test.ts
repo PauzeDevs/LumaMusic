@@ -58,8 +58,8 @@ test("stats migration heals placeholder rows across days", () => {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   };
   const days = sanitizeStatsDays({
-    [key(0)]: { tracks: { a: { id: "a", title: "Luxury", artist: "Unknown Artist", artwork: "https://img/luxury.jpg", seconds: 600, plays: 3 } } },
-    [key(1)]: { tracks: { b: { id: "b", title: "Luxury", artist: "Cheema Y, Gur Sidhu", artwork: "https://img/luxury.jpg", seconds: 60, plays: 1 } } }
+    [key(0)]: { tracks: { a: { id: "a", title: "Luxury", artist: "Unknown Artist", artwork: "https://img/luxury.jpg", album: "Area 51", seconds: 600, plays: 3 } } },
+    [key(1)]: { tracks: { b: { id: "b", title: "Luxury", artist: "Cheema Y, Gur Sidhu", artwork: "https://img/luxury.jpg", album: "Area 51", seconds: 60, plays: 1 } } }
   });
   assert.equal(days[key(0)].tracks.a.artist, "Cheema Y, Gur Sidhu");
 });

@@ -3,6 +3,8 @@
  * imports so they can be unit-tested directly.
  */
 
+import { isPlaceholderArtistPart, splitArtistCredits } from "./artistCredits";
+
 export type Obj = Record<string, any>;
 
 export const VIDEO_ID_PATTERN = /^[A-Za-z0-9_-]{11}$/;
@@ -282,7 +284,7 @@ const HEADER_RENDERERS = [
  * ("Cheema Y & Gur Sidhu"). Navigation params only ever name the single
  * entry-point artist, which is how the other artists went missing.
  */
-export function releaseHeaderArtists(root: any): string[] {
+export function findBrowseHeader(root: any): Obj | null {
   const stack: unknown[] = [root];
   let visited = 0;
   while (stack.length > 0 && visited < 50_000) {
@@ -296,46 +298,127 @@ export function releaseHeaderArtists(root: any): string[] {
     const record = current as Obj;
     for (const rendererName of HEADER_RENDERERS) {
       const header = record[rendererName];
-      if (!header || typeof header !== "object") continue;
-      for (const field of ["straplineTextOne", "subtitle", "secondSubtitle"]) {
-        const names = linkedArtistNames(header[field]);
-        if (names.length > 0) return names;
-      }
-      // Unlinked strapline (plain text credit): keep it whole rather than
-      // dropping to the single navigation artist.
-      const strapline = readText(header.straplineTextOne).trim();
-      if (strapline) return [strapline];
+      if (header && typeof header === "object") return header;
     }
     const values = Object.values(record);
     for (let index = values.length - 1; index >= 0; index -= 1) {
       if (values[index] && typeof values[index] === "object") stack.push(values[index]);
     }
   }
-  return [];
+  return null;
 }
 
-const NON_ARTIST_CREDITS = new Set(["unknown artist", "various artists", "various artist"]);
+export function releaseHeaderArtists(root: any): string[] {
+  const header = findBrowseHeader(root);
+  if (!header) return [];
+  for (const field of ["straplineTextOne", "subtitle", "secondSubtitle"]) {
+    const names = linkedArtistNames(header[field]);
+    if (names.length > 0) return names;
+  }
+  // Unlinked strapline (plain text credit): keep it whole rather than
+  // dropping to the single navigation artist.
+  const strapline = readText(header.straplineTextOne).trim();
+  return strapline ? [strapline] : [];
+}
+
+/** Header title (album/playlist/artist name) for metadata backfill. */
+export function browseHeaderTitle(root: any): string {
+  const header = findBrowseHeader(root);
+  return header ? readText(header.title).trim() : "";
+}
+
+const GENRE_SEGMENTS = new Set([
+  "pop", "rock", "hip-hop", "hip hop", "rap", "r&b", "jazz", "classical",
+  "electronic", "dance", "country", "metal", "punk", "blues", "reggae",
+  "soul", "funk", "disco", "folk", "indie", "latin", "k-pop", "devotional",
+  "ghazal", "sufi", "bhangra", "phonk", "drill", "trap", "lo-fi", "lofi",
+  "house", "techno", "trance", "dubstep", "gospel", "ambient"
+]);
+
+const BYLINE_TYPE_LABELS = new Set([
+  "song", "video", "album", "single", "ep", "playlist", "music video",
+  "episode", "episodes", "podcast", "podcasts", "official audio",
+  "official video", "artist", "profile"
+]);
+
+function isBylineMetaSegment(segment: string): boolean {
+  const lower = segment.toLowerCase();
+  return BYLINE_TYPE_LABELS.has(lower) ||
+    /^\d+:\d{2}(:\d{2})?$/.test(segment) ||
+    /^\d{4}$/.test(segment) ||
+    /\bviews?\b/i.test(segment) ||
+    /\bago\b/i.test(segment) ||
+    /^\d[\d,.]*\s*[kmb]?\s*(subscribers?|followers?|monthly listeners?|songs?|tracks?)$/i.test(segment) ||
+    /^\d+\s*(songs?|tracks?)$/i.test(segment);
+}
+
+export type TrackByline = { artist: string; album: string; genre: string };
+
+/**
+ * Parse a track byline ("Song • Artist • Album • 3:13") into artist,
+ * album and (only when a segment is unambiguously a genre) genre.
+ * Album/genre used to be dropped on the floor, so stats/Re'cap album
+ * and genre shelves were permanently empty. Linked artist runs are
+ * authoritative for the artist (a linked "Simon & Garfunkel" run is
+ * one artist); the text segments then only supply album/genre.
+ */
+export function parseTrackByline(byline: any, linkedArtists: readonly string[] = []): TrackByline {
+  const segments = readText(byline).split("\u2022").map((part) => part.trim()).filter(Boolean);
+  const candidates = segments.filter((segment) => !isBylineMetaSegment(segment));
+  let artist = linkedArtists.filter(Boolean).join(", ");
+  let rest = candidates;
+  if (!artist) {
+    artist = candidates[0] ?? "";
+    rest = candidates.slice(1);
+  } else {
+    // Drop the segment(s) that merely repeat the linked credit.
+    const linked = new Set(linkedArtists.map((name) => name.toLowerCase()));
+    rest = candidates.filter((segment) =>
+      !linked.has(segment.toLowerCase()) &&
+      segment.toLowerCase() !== artist.toLowerCase());
+  }
+  let album = "";
+  let genre = "";
+  for (const segment of rest) {
+    if (!genre && GENRE_SEGMENTS.has(segment.toLowerCase())) { genre = segment; continue; }
+    if (!album) album = segment;
+  }
+  // A lone genre-word segment is more likely an album titled "Pop"
+  // than genre metadata with no album; keep it as the album.
+  if (!album && genre && rest.length === 1) { album = genre; genre = ""; }
+  return { artist, album, genre };
+}
+
+/** Genre from a browse header subtitle, when a segment names one. */
+export function browseHeaderGenre(root: any): string {
+  const header = findBrowseHeader(root);
+  if (!header) return "";
+  for (const field of ["secondSubtitle", "subtitle", "straplineTextTwo"]) {
+    const segments = readText(header[field]).split("\u2022").map((part) => part.trim()).filter(Boolean);
+    const genre = segments.find((segment) => GENRE_SEGMENTS.has(segment.toLowerCase()));
+    if (genre) return genre;
+  }
+  return "";
+}
 
 /**
  * Union of a track's own credit with the album credit, so every artist
  * shows on every song: blank/unknown track bylines inherit the full album
  * list, and a track crediting only one collaborator gains the rest.
  * Order: album artists first (stable across the tracklist), then any
- * track-only names (features).
+ * track-only names (features). Splitting goes through
+ * splitArtistCredits so protected band names ("Simon & Garfunkel")
+ * survive as one artist instead of being torn into two people.
  */
 export function mergeArtistCredits(trackArtist: unknown, albumArtists: readonly string[]): string {
   const names: string[] = [];
   const push = (name: string) => {
     const clean = name.trim().replace(/\s+/g, " ");
-    if (!clean || NON_ARTIST_CREDITS.has(clean.toLowerCase())) return;
+    if (!clean || isPlaceholderArtistPart(clean)) return;
     if (!names.some((existing) => existing.toLowerCase() === clean.toLowerCase())) names.push(clean);
   };
-  for (const name of albumArtists) push(name);
-  if (typeof trackArtist === "string") {
-    for (const part of trackArtist.replace(/\s+(?:feat\.?|ft\.?|featuring)\s+/gi, ",").split(/\s*(?:,|&)\s*/)) {
-      push(part);
-    }
-  }
+  for (const credit of albumArtists) for (const name of splitArtistCredits(credit)) push(name);
+  for (const name of splitArtistCredits(trackArtist)) push(name);
   return names.join(", ");
 }
 
@@ -381,21 +464,35 @@ export function normalizeSongTitle(title: unknown): string {
     .toLowerCase()
     .normalize("NFKD")
     .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[\u200c\u200d]/g, "")
     .replace(/\((?:feat\.?|ft\.?|featuring)[^)]*\)/g, " ")
     .replace(/\[(?:feat\.?|ft\.?|featuring)[^\]]*\]/g, " ")
     .replace(/\s+(?:feat\.?|ft\.?|featuring)\s+.*$/g, " ")
     .replace(/\((?:official\s+)?(?:audio|video|music video|lyric video|visualizer|remaster(?:ed)?(?:\s+\d{4})?)\)/g, " ")
-    .replace(/[^a-z0-9]+/g, " ")
+    // Unicode letters/marks, not [a-z0-9]: non-Latin titles used to
+    // normalise to "" and dedupe silently never applied to them.
+    .replace(/[^\p{L}\p{N}\p{M}]+/gu, " ")
+    .trim()
+    .replace(/\s+/g, " ");
+}
+
+function normalizeArtistName(name: string): string {
+  return name
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[\u200c\u200d]/g, "")
+    .replace(/[^\p{L}\p{N}\p{M}]+/gu, " ")
     .trim()
     .replace(/\s+/g, " ");
 }
 
 function artistNameSet(artist: unknown): Set<string> {
   const names = new Set<string>();
-  if (typeof artist !== "string") return names;
-  for (const part of artist.replace(/\s+(?:feat\.?|ft\.?|featuring)\s+/gi, ",").split(/\s*(?:,|&)\s*/)) {
-    const clean = part.trim().toLowerCase();
-    if (clean && !NON_ARTIST_CREDITS.has(clean)) names.add(clean);
+  for (const part of splitArtistCredits(artist)) {
+    if (isPlaceholderArtistPart(part)) continue;
+    const clean = normalizeArtistName(part);
+    if (clean) names.add(clean);
   }
   return names;
 }
@@ -406,6 +503,8 @@ type DedupeTrackLike = {
   artistId?: string;
   artwork?: string;
   durationMs?: number;
+  album?: string;
+  genre?: string;
 };
 
 /**
@@ -413,13 +512,36 @@ type DedupeTrackLike = {
  * YouTube Music returns the song, its music video and sometimes a
  * byline-less copy as separate rows (different videoIds, so id dedupe
  * missed them): "G-Star" twice, "Luxury" + "Luxury / Unknown Artist".
- * Rows merge only when titles match after normalisation AND (artists
- * overlap, one side is unknown, or durations agree within 3s), so
- * same-title songs by different artists stay separate. The kept row
- * inherits the richest metadata (full artist credit, duration, artwork).
- * Playlists/albums must NOT use this: intentional repeats stay.
+ * Rows merge only when titles match after normalisation AND artists
+ * overlap (or one side is unknown and the title has exactly one
+ * credited artist in the list). Duration agreement must NEVER override
+ * an artist conflict: same-title songs by different artists routinely
+ * land within 3s of each other and used to merge into one row.
+ * A large duration gap (>30s) keeps versions (radio edit vs extended)
+ * separate even for the same artist. The kept row inherits the richest
+ * metadata. Playlists/albums must NOT use this: repeats stay.
  */
 export function dedupeSameSongs<T extends DedupeTrackLike>(tracks: readonly T[]): T[] {
+  // Distinct credited artists per title, so an unknown-artist copy is
+  // only absorbed when there is exactly one artist it could belong to.
+  const creditedByTitle = new Map<string, Set<string>[]>();
+  for (const track of tracks) {
+    const titleKey = normalizeSongTitle(track.title);
+    if (!titleKey) continue;
+    const artists = artistNameSet(track.artist);
+    if (artists.size === 0) continue;
+    const sets = creditedByTitle.get(titleKey) ?? [];
+    sets.push(artists);
+    creditedByTitle.set(titleKey, sets);
+  }
+  // Ambiguous when two credited copies share no artist at all (two
+  // different songs with one title); overlapping credits ("Cheema Y"
+  // vs "Cheema Y, Gur Sidhu") are the same song family.
+  const ambiguousTitle = (titleKey: string): boolean => {
+    const sets = creditedByTitle.get(titleKey) ?? [];
+    return sets.some((a, i) => sets.some((b, j) =>
+      j > i && ![...a].some((name) => b.has(name))));
+  };
   const kept: T[] = [];
   for (const track of tracks) {
     const titleKey = normalizeSongTitle(track.title);
@@ -427,26 +549,29 @@ export function dedupeSameSongs<T extends DedupeTrackLike>(tracks: readonly T[])
     const artists = artistNameSet(track.artist);
     const existingIndex = kept.findIndex((candidate) => {
       if (normalizeSongTitle(candidate.title) !== titleKey) return false;
-      const candidateArtists = artistNameSet(candidate.artist);
-      if (artists.size === 0 || candidateArtists.size === 0) return true;
-      for (const name of artists) if (candidateArtists.has(name)) return true;
       const a = candidate.durationMs ?? 0;
       const b = track.durationMs ?? 0;
-      return a > 0 && b > 0 && Math.abs(a - b) <= 3000;
+      if (a > 0 && b > 0 && Math.abs(a - b) > 30_000) return false;
+      const candidateArtists = artistNameSet(candidate.artist);
+      if (artists.size > 0 && candidateArtists.size > 0) {
+        for (const name of artists) if (candidateArtists.has(name)) return true;
+        return false; // artist conflict: duration cannot override it
+      }
+      // One side unknown: absorb only when unambiguous for this title.
+      return !ambiguousTitle(titleKey);
     });
     if (existingIndex === -1) { kept.push(track); continue; }
     const existing = kept[existingIndex];
     // mergeArtistCredits puts its second argument first: existing credit
     // first, then any names only the duplicate row carried.
-    const mergedArtist = mergeArtistCredits(
-      track.artist,
-      existing.artist.split(/\s*(?:,|&)\s*/).map((part) => part.trim()).filter(Boolean)
-    );
+    const mergedArtist = mergeArtistCredits(track.artist, splitArtistCredits(existing.artist));
     kept[existingIndex] = {
       ...existing,
       artist: mergedArtist || existing.artist,
       artistId: existing.artistId ?? track.artistId,
       artwork: existing.artwork || track.artwork,
+      album: existing.album || track.album,
+      genre: existing.genre || track.genre,
       durationMs: (existing.durationMs ?? 0) > 0 ? existing.durationMs : track.durationMs
     };
   }
