@@ -198,16 +198,42 @@ export function validateTransitionPlan(
   const curve = plan.curve === "smooth" || plan.curve === "linear" || plan.curve === "equalPower"
     ? plan.curve
     : fallback.curve;
+  // Tempo math is deterministic, not a planner opinion: when both BPMs are
+  // measured, the stretch is exactly the ratio that beatmatches them
+  // (within ±8%, else 1) and the fade aligns to the outgoing beat. An AI
+  // plan may choose duration/curve/bass/offset, never a wrong stretch.
+  const outBpm = sanitizeBpm(context.outgoing.bpm);
+  const incBpm = sanitizeBpm(context.incoming.bpm);
+  const knownTempos = outBpm !== null && incBpm !== null;
   return {
     incomingStartOffsetSeconds: clamp(num(plan.incomingStartOffsetSeconds), 0, offsetCap, fallback.incomingStartOffsetSeconds),
     durationSeconds: clamp(num(plan.durationSeconds), AUTOMIX_LIMITS.minDurationSeconds, AUTOMIX_LIMITS.maxDurationSeconds, fallback.durationSeconds),
-    tempoStretchRatio: clamp(num(plan.tempoStretchRatio), AUTOMIX_LIMITS.minTempoStretchRatio, AUTOMIX_LIMITS.maxTempoStretchRatio, 1),
+    tempoStretchRatio: knownTempos
+      ? tempoStretchFor(outBpm, incBpm)
+      : clamp(num(plan.tempoStretchRatio), AUTOMIX_LIMITS.minTempoStretchRatio, AUTOMIX_LIMITS.maxTempoStretchRatio, 1),
     curve,
     bassSwapDb: clamp(num(plan.bassSwapDb), 0, AUTOMIX_LIMITS.maxBassSwapDb, fallback.bassSwapDb),
-    beatAlign: typeof plan.beatAlign === "boolean" ? plan.beatAlign : fallback.beatAlign,
+    // No outgoing tempo = nothing to align to, whatever the plan claims.
+    beatAlign: outBpm !== null,
     source: plan.source === "ai" ? "ai" : "rules",
     rationale: typeof plan.rationale === "string" ? plan.rationale.slice(0, 120) : ""
   };
+}
+
+/**
+ * How much outgoing track must remain when the transition is triggered:
+ * the plan's own duration (which may differ from the user's preferred
+ * blend length — triggering on the preference truncated or padded the
+ * fade) plus up to one beat of alignment wait, during which the incoming
+ * deck stays paused at its start offset so its intro is not consumed.
+ */
+export function automixTriggerDurationSeconds(
+  plan: Pick<TransitionPlan, "durationSeconds" | "beatAlign">,
+  outgoingBpm: number | null | undefined
+): number {
+  const bpm = sanitizeBpm(outgoingBpm);
+  const beatAllowance = plan.beatAlign && bpm ? Math.min(1, 60 / bpm) : 0;
+  return plan.durationSeconds + beatAllowance;
 }
 
 /** Volume levels for a curve at progress 0..1. Equal-power keeps perceived loudness constant. */

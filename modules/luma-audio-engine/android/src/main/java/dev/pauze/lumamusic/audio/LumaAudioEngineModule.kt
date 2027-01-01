@@ -54,6 +54,18 @@ class LumaAudioEngineModule : Module() {
   private var planBassSwapDb = 0.0
   private var planBeatAlign = true
   private var planIncomingOffsetMs = 0L
+  // Muted incoming analysis (Automix): the prepared deck plays at volume 0
+  // so its PCM processor can measure BPM/energy before the transition.
+  // Without this the incoming detector never saw a sample and every plan
+  // was made with a null incoming tempo. Analysis pauses after a bounded
+  // window; startCrossfade seeks back to the plan offset, so the analysed
+  // intro is replayed audibly, not consumed.
+  private var incomingAnalysing = false
+  private var analysisStopRunnable: Runnable? = null
+  // True while the fade waits for the next outgoing beat. The incoming
+  // deck stays paused at its start offset during the wait instead of
+  // playing silently through its intro.
+  private var crossfadeWaitingForBeat = false
   private var audioLabEnabled = false
   private var audioLabBands = FloatArray(5)
   private var audioLabPreamp = 0f
@@ -134,6 +146,37 @@ class LumaAudioEngineModule : Module() {
       val outgoing = player ?: return
       val incoming = incomingPlayer ?: return
       val nowMs = SystemClock.elapsedRealtime()
+      if (crossfadeWaitingForBeat) {
+        // Beat alignment: incoming is paused at its start offset. Only the
+        // outgoing deck's clock runs; when the beat arrives the incoming
+        // deck starts and the full fade duration still lies ahead.
+        if (outgoing.playbackState == Player.STATE_ENDED) {
+          crossfadeWaitingForBeat = false
+          promoteIncomingPlayer()
+          return
+        }
+        if (!outgoing.playWhenReady) return // paused; play() restarts this emitter
+        val remainingMs = if (outgoing.duration == C.TIME_UNSET || outgoing.duration <= 0L) {
+          Long.MAX_VALUE
+        } else {
+          (outgoing.duration - outgoing.currentPosition).coerceAtLeast(0L)
+        }
+        if (LumaCrossfadeGuard.shouldWaitForBeat(
+            positionMs = outgoing.currentPosition.coerceAtLeast(0L),
+            beatStartPositionMs = crossfadeStartPositionMs,
+            remainingMs = remainingMs,
+            beatDurationMs = crossfadeBeatDurationMs,
+            deadlineExpired = crossfadeBeatDeadlineMs in 1..nowMs,
+          )
+        ) {
+          handler.postDelayed(this, 50L)
+          return
+        }
+        crossfadeWaitingForBeat = false
+        incoming.play()
+        handler.postDelayed(this, 50L)
+        return
+      }
       val decision = LumaCrossfadeGuard.decide(
         outgoingEnded = outgoing.playbackState == Player.STATE_ENDED,
         incomingEnded = incoming.playbackState == Player.STATE_ENDED,
@@ -167,23 +210,9 @@ class LumaAudioEngineModule : Module() {
         }
         LumaCrossfadeGuard.Decision.ADVANCE -> {
           crossfadeStallDeadlineMs = 0L
-          val currentPositionMs = outgoing.currentPosition.coerceAtLeast(0L)
-          val remainingMs = if (outgoing.duration == C.TIME_UNSET || outgoing.duration <= 0L) {
-            Long.MAX_VALUE
-          } else {
-            (outgoing.duration - currentPositionMs).coerceAtLeast(0L)
-          }
-          if (LumaCrossfadeGuard.shouldWaitForBeat(
-              positionMs = currentPositionMs,
-              beatStartPositionMs = crossfadeStartPositionMs,
-              remainingMs = remainingMs,
-              beatDurationMs = crossfadeBeatDurationMs,
-              deadlineExpired = crossfadeBeatDeadlineMs in 1..nowMs,
-            )
-          ) {
-            handler.postDelayed(this, 50L)
-            return
-          }
+          // Beat alignment already happened before the incoming deck
+          // started (crossfadeWaitingForBeat), so progress advances for
+          // exactly the plan duration from here.
           crossfadeProgressMs = (crossfadeProgressMs + 50L).coerceAtMost(crossfadeDurationMs)
           val progress = if (crossfadeDurationMs <= 0L) 1f
             else crossfadeProgressMs.toFloat() / crossfadeDurationMs.toFloat()
@@ -406,6 +435,15 @@ class LumaAudioEngineModule : Module() {
         incomingTrackId = id
         incomingDurationSeconds = (track["durationSeconds"] as? Number)?.toDouble()
           ?.takeIf { it.isFinite() && it > 0.0 } ?: 0.0
+        if ((track["analyseMuted"] as? Boolean) == true && next != null) {
+          // Automix muted analysis: play at volume 0 so the PCM detector
+          // measures BPM/energy. No audio focus is held (handleAudioFocus
+          // = false above), so this cannot duck or interrupt anything.
+          incomingAnalysing = true
+          next.volume = 0f
+          next.play()
+          scheduleAnalysisStop(next)
+        }
         null
       }
     }
@@ -449,11 +487,17 @@ class LumaAudioEngineModule : Module() {
         } else 0L
         crossfadeStallDeadlineMs = 0L
         crossfadeActive = true
-        if (planIncomingOffsetMs > 0L) {
-          val incomingDuration = incoming.duration
-          if (incomingDuration == C.TIME_UNSET || planIncomingOffsetMs < incomingDuration - 15_000L) {
-            incoming.seekTo(planIncomingOffsetMs)
-          }
+        stopAnalysis()
+        // Always land on the plan offset: muted analysis may have played
+        // ~16s into the intro, and that intro must be heard, not eaten.
+        // (The seek flushes the incoming detector, but JS has already
+        // latched/persisted its BPM/energy and planned with them.)
+        val incomingDuration = incoming.duration
+        val targetOffsetMs = if (incomingDuration == C.TIME_UNSET ||
+          planIncomingOffsetMs < incomingDuration - 15_000L
+        ) planIncomingOffsetMs else 0L
+        if (kotlin.math.abs(incoming.currentPosition - targetOffsetMs) > 250L) {
+          incoming.seekTo(targetOffsetMs)
         }
         // Tempo stretch: incoming starts at outgoing rate x stretch and
         // ramps back to the user's rate across the fade (Media3 pitch
@@ -461,7 +505,12 @@ class LumaAudioEngineModule : Module() {
         incoming.setPlaybackSpeed((outgoing.playbackParameters.speed * planTempoStretch).toFloat())
         incoming.volume = 0f
         applyAutomixPlanAt(0f, outgoing, incoming)
-        incoming.play()
+        // Beat alignment waits with the incoming deck paused at its offset;
+        // the emitter starts it on the beat. Playing it through the wait
+        // silently consumed the intro the fade was meant to reveal.
+        crossfadeWaitingForBeat = beatMs > 0L && remainingMs > beatMs &&
+          outgoing.currentPosition < crossfadeStartPositionMs
+        if (crossfadeWaitingForBeat) incoming.pause() else incoming.play()
         handler.removeCallbacks(crossfadeEmitter)
         handler.post(crossfadeEmitter)
         null
@@ -489,7 +538,9 @@ class LumaAudioEngineModule : Module() {
         // Resume the incoming deck whenever a crossfade is active, including
         // at progress 0 during beat alignment (the old progress > 0 check
         // stranded it paused while the outgoing deck played on alone).
+        // Muted analysis likewise resumes with the outgoing deck.
         if (crossfadeActive) resumeCrossfade()
+        else if (incomingAnalysing) incomingPlayer?.play()
         // A play that reaches a live player clears a stale error; an IDLE
         // player is still in its error state and keeps reporting it.
         if (current.playbackState != Player.STATE_IDLE) lastError = null
@@ -733,8 +784,42 @@ class LumaAudioEngineModule : Module() {
       }
   }
 
+  /**
+   * Bound muted analysis: the BPM detector needs ~8s of audio and keeps a
+   * 12s window, so 16s wall-clock (buffering included) is enough. Pausing
+   * (not seeking) keeps the measured BPM/energy readable in state until
+   * startCrossfade seeks back to the plan offset.
+   */
+  private fun scheduleAnalysisStop(deck: ExoPlayer) {
+    analysisStopRunnable?.let { handler.removeCallbacks(it) }
+    val runnable = object : Runnable {
+      override fun run() {
+        if (!incomingAnalysing || incomingPlayer !== deck || crossfadeActive) return
+        if (player?.playWhenReady != true) {
+          // Outgoing paused: analysis is paused too; check again later
+          // instead of ending the window before enough audio was heard.
+          handler.postDelayed(this, 5_000L)
+          return
+        }
+        incomingAnalysing = false
+        deck.pause()
+        player?.let { emitState(it) }
+      }
+    }
+    analysisStopRunnable = runnable
+    handler.postDelayed(runnable, ANALYSIS_WINDOW_MS)
+  }
+
+  private fun stopAnalysis() {
+    incomingAnalysing = false
+    analysisStopRunnable?.let { handler.removeCallbacks(it) }
+    analysisStopRunnable = null
+  }
+
   private fun discardIncomingPlayer() {
     handler.removeCallbacks(crossfadeEmitter)
+    stopAnalysis()
+    crossfadeWaitingForBeat = false
     incomingPlayer?.let { it.pause(); it.release() }
     incomingPlayer = null
     incomingPcmProcessor = null
@@ -805,7 +890,9 @@ class LumaAudioEngineModule : Module() {
   /** Resume a paused crossfade: both decks playing, waits re-armed, emitter running. */
   private fun resumeCrossfade() {
     if (!crossfadeActive || released.get()) return
-    incomingPlayer?.play()
+    // During beat alignment the incoming deck must stay paused at its
+    // offset; the emitter starts it when the beat arrives.
+    if (!crossfadeWaitingForBeat) incomingPlayer?.play()
     crossfadeStallDeadlineMs = 0L
     if (crossfadeProgressMs == 0L && crossfadeBeatDurationMs > 0L) {
       // Paused time must not count against beat alignment.
@@ -852,6 +939,8 @@ class LumaAudioEngineModule : Module() {
     incomingTrackId = null
     incomingDurationSeconds = 0.0
     crossfadeActive = false
+    crossfadeWaitingForBeat = false
+    stopAnalysis()
     crossfadeProgressMs = 0L
     crossfadeDurationMs = 0L
     crossfadeStartPositionMs = 0L
@@ -895,9 +984,11 @@ class LumaAudioEngineModule : Module() {
       "playbackRate" to 1.0, "error" to lastError, "isEnded" to false, "decodedAudioFormat" to pcmProcessor?.getDecodedAudioFormat(),
       "estimatedBpm" to pcmProcessor?.getEstimatedBpm(),
       "incomingEstimatedBpm" to incomingPcmProcessor?.getEstimatedBpm(),
+      "estimatedEnergy" to pcmProcessor?.getEstimatedEnergy(),
+      "incomingEstimatedEnergy" to incomingPcmProcessor?.getEstimatedEnergy(),
       // Incoming deck during Automix so UI switches title/artwork/lyrics
       // at fade start, not after the whole blend.
-      "incomingTrackId" to if (crossfadeActive) incomingTrackId else null,
+      "incomingTrackId" to incomingTrackId,
       "incomingPositionSeconds" to if (crossfadeActive) (incomingPlayer?.currentPosition?.coerceAtLeast(0L) ?: 0L) / 1000.0 else 0.0,
       "incomingDurationSeconds" to if (crossfadeActive) incomingDurationSeconds else 0.0
     )
@@ -930,10 +1021,12 @@ class LumaAudioEngineModule : Module() {
       "decodedAudioFormat" to pcmProcessor?.getDecodedAudioFormat(),
       "estimatedBpm" to pcmProcessor?.getEstimatedBpm(),
       "incomingEstimatedBpm" to incomingPcmProcessor?.getEstimatedBpm(),
+      "estimatedEnergy" to pcmProcessor?.getEstimatedEnergy(),
+      "incomingEstimatedEnergy" to incomingPcmProcessor?.getEstimatedEnergy(),
       // Same incoming-deck fields as the null branch: without them JS
       // never saw the fade in state, so progress/lyrics stayed on the
       // outgoing song for the whole Automix blend.
-      "incomingTrackId" to if (crossfadeActive) incomingTrackId else null,
+      "incomingTrackId" to incomingTrackId,
       "incomingPositionSeconds" to if (crossfadeActive) (incomingPlayer?.currentPosition?.coerceAtLeast(0L) ?: 0L) / 1000.0 else 0.0,
       "incomingDurationSeconds" to if (crossfadeActive) incomingDurationSeconds else 0.0
     )
@@ -984,5 +1077,7 @@ class LumaAudioEngineModule : Module() {
   private companion object {
     /** Paused/idle heartbeat: slow enough to not spam JS, fast enough to self-heal state. */
     const val PAUSED_HEARTBEAT_MS = 2_000L
+    /** Muted incoming analysis window; detector needs ~8s, keeps 12s. */
+    const val ANALYSIS_WINDOW_MS = 16_000L
   }
 }

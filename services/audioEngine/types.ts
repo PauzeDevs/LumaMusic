@@ -22,6 +22,13 @@ export type AudioEngineTrack = {
   headers?: Record<string, string>;
   durationSeconds?: number;
   sourceKind: AudioSourceKind;
+  /**
+   * Automix only: play the prepared incoming deck muted so its PCM
+   * processor can measure BPM/energy before the transition. The deck is
+   * seeked back to the plan's start offset when the fade begins, so the
+   * analysed intro is not consumed.
+   */
+  analyseMuted?: boolean;
 };
 
 export type DecodedAudioFormat = {
@@ -55,6 +62,10 @@ export type AudioEngineState = {
   estimatedBpm?: number | null;
   /** Incoming deck tempo; available after its decoder has processed enough audio. */
   incomingEstimatedBpm?: number | null;
+  /** 0..1 RMS-derived energy estimate; null until enough signal is observed. */
+  estimatedEnergy?: number | null;
+  /** Incoming deck energy from muted pre-analysis. */
+  incomingEstimatedEnergy?: number | null;
   incomingTrackId?: string | null;
   incomingPositionSeconds?: number;
   incomingDurationSeconds?: number;
