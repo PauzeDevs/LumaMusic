@@ -1,6 +1,6 @@
 import { Ionicons } from "@react-native-vector-icons/ionicons/static";
 import { goBackOr } from "../components/navigation";
-import { LosslessBadge } from "../components/LosslessBadge";
+import { AudioQualityBadge } from "../components/AudioQualityBadge";
 import { BackButton } from "../components/BackButton";
 import { router } from "expo-router";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -347,6 +347,7 @@ const LyricsOverlay = memo(function LyricsOverlay({
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text numberOfLines={1} style={styles.lyricsHeaderTitle}>{track.title}</Text>
           <Text numberOfLines={1} style={styles.lyricsHeaderArtist}>{track.artist}</Text>
+          <AudioQualityBadge compact />
         </View>
         <Pressable style={styles.like} onPress={onToggleLike} accessibilityRole="button" accessibilityLabel={liked ? "Remove from favourites" : "Add to favourites"}>
           <Ionicons name={liked ? "star" : "star-outline"} size={23} color={liked ? colors.accent : "#FFFFFF"} />
@@ -840,7 +841,7 @@ export default function NowPlayingScreen() {
           <View style={{ flex: 1 }}>
             <Text numberOfLines={1} style={styles.trackTitle}>{track.title}</Text>
             <Text numberOfLines={1} style={styles.artist}>{track.artist}</Text>
-            <LosslessBadge />
+            <AudioQualityBadge />
           </View>
           <Pressable style={styles.like} onPress={handleToggleLike} accessibilityRole="button" accessibilityLabel={liked ? "Remove from favourites" : "Add to favourites"}>
             <Ionicons name={liked ? "star" : "star-outline"} size={25} color={liked ? colors.accent : "rgba(255,255,255,0.9)"} />
