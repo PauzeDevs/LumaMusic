@@ -33,7 +33,12 @@ import {
 import { createCoalescedCall } from "../services/coalescedCall";
 import { getYouTubeMusicUpNextTracks, searchYouTubeMusicTracks } from "../services/youtubeMusic";
 import { planTransition } from "../services/automixAi";
-import { planTransitionWithRules, type TrackAudioFeatures, type TransitionPlan } from "../services/automix";
+import { automixTriggerDurationSeconds, planTransitionWithRules, sanitizeBpm, type TrackAudioFeatures, type TransitionPlan } from "../services/automix";
+import {
+  getCachedTrackAudioFeatures,
+  loadTrackAudioFeatures,
+  recordMeasuredTrackAudioFeatures
+} from "../services/trackAudioFeatures";
 import { detectLanguageHint, rankAutoplayCandidates, shouldRefillAutoplay } from "../services/autoplay";
 import { useLibraryStore } from "../store/library";
 import { useListeningStatsStore } from "../store/listeningStats";
@@ -128,6 +133,29 @@ function ignoreRejection(value: unknown): void {
  * crossfade preload used to hardcode the YouTube headers and drop Muzo
  * auth, so a crossfaded FLAC track could 403. One helper, every route.
  */
+/**
+ * Planner features for a track: live native measurement first, then the
+ * persisted measured catalogue (filled by first play / muted incoming
+ * analysis), then any metadata the catalogue source provided. Before the
+ * measured catalogue existed every value here was null for streamed
+ * tracks, so Automix could never beatmatch.
+ */
+function automixFeatures(
+  item: MusicTrack,
+  nativeBpm: number | null | undefined,
+  nativeEnergy: number | null | undefined,
+  durationSeconds?: number | null
+): TrackAudioFeatures {
+  const cached = getCachedTrackAudioFeatures(item);
+  return {
+    title: item.title, artist: item.artist, genre: item.genre,
+    durationSeconds: durationSeconds ?? (item.durationMs > 0 ? item.durationMs / 1000 : null),
+    bpm: sanitizeBpm(nativeBpm) ?? cached?.bpm ?? item.bpm ?? null,
+    musicalKey: cached?.musicalKey ?? item.musicalKey ?? null,
+    energy: nativeEnergy ?? cached?.energy ?? item.energy ?? null
+  };
+}
+
 function streamHeadersFor(stream: ResolvedYouTubeAudio): Record<string, string> {
   return stream.isLossless
     ? { "User-Agent": stream.userAgent, ...(stream.headers ?? {}) }
@@ -230,8 +258,8 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
   const audioRef = useRef<AudioTagHandle>(null);
   const nativePlaybackActive = useRef(false);
   const nativeEndedHandled = useRef(false);
-  const preloadedNativeNextTrack = useRef<{ track: MusicTrack; fromTrackId: string; requestId: number; ready: boolean; starting: boolean; streamDurationSeconds?: number; streamQuality?: ReturnType<typeof streamQualityFor>; automixPlan?: TransitionPlan | null; startAttempts?: number } | null>(null);
-  const latestNativeBpm = useRef<{ outgoing: number | null; incoming: number | null }>({ outgoing: null, incoming: null });
+  const preloadedNativeNextTrack = useRef<{ track: MusicTrack; fromTrackId: string; requestId: number; ready: boolean; starting: boolean; streamDurationSeconds?: number; streamQuality?: ReturnType<typeof streamQualityFor>; automixPlan?: TransitionPlan | null; automixPlanIncomingBpm?: number | null; automixPlanOutgoingBpm?: number | null; automixPlanning?: boolean; startAttempts?: number } | null>(null);
+  const latestNativeBpm = useRef<{ outgoing: number | null; incoming: number | null; outgoingEnergy: number | null; incomingEnergy: number | null; incomingTrackId: string | null }>({ outgoing: null, incoming: null, outgoingEnergy: null, incomingEnergy: null, incomingTrackId: null });
   // Tap-to-sound instrumentation: set at playTrack, logged (dev) when the
   // native deck first reports isPlaying for that track.
   const tapToSoundRef = useRef<{ trackId: string; startedAt: number } | null>(null);
@@ -494,6 +522,11 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
       // A failed parameter update must not disconnect the live media source.
       // Keep transport running; the last successfully applied effect values remain active.
     }
+  }, []);
+
+  useEffect(() => {
+    // Measured BPM/energy catalogue for Automix/Autoplay planning.
+    ignoreRejection(loadTrackAudioFeatures());
   }, []);
 
   useEffect(() => {
@@ -1918,10 +1951,37 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
       if (nativeState.durationSeconds > 0) {
         streamDuration.current = { trackId: track.id, seconds: nativeState.durationSeconds };
       }
+      // Latch + persist measured features. The incoming deck is analysed
+      // muted before the fade; its detector resets on the seek back to the
+      // plan offset, so a null reading must never erase a latched value
+      // for the same track. Persisting also means a song measured on
+      // first play is known to the planner on every later play.
+      const incomingTrackId = nativeState.incomingTrackId ?? null;
+      const sameIncoming = latestNativeBpm.current.incomingTrackId === incomingTrackId;
       latestNativeBpm.current = {
-        outgoing: nativeState.estimatedBpm ?? track.bpm ?? null,
-        incoming: nativeState.incomingEstimatedBpm ?? null
+        outgoing: nativeState.estimatedBpm ?? getCachedTrackAudioFeatures(track)?.bpm ?? track.bpm ?? null,
+        incoming: nativeState.incomingEstimatedBpm ?? (sameIncoming ? latestNativeBpm.current.incoming : null),
+        outgoingEnergy: nativeState.estimatedEnergy ?? getCachedTrackAudioFeatures(track)?.energy ?? track.energy ?? null,
+        incomingEnergy: nativeState.incomingEstimatedEnergy ?? (sameIncoming ? latestNativeBpm.current.incomingEnergy : null),
+        incomingTrackId
       };
+      if (nativeState.estimatedBpm != null || nativeState.estimatedEnergy != null) {
+        recordMeasuredTrackAudioFeatures(track, {
+          bpm: nativeState.estimatedBpm ?? null,
+          energy: nativeState.estimatedEnergy ?? null,
+          musicalKey: track.musicalKey ?? null
+        });
+      }
+      if (incomingTrackId && (nativeState.incomingEstimatedBpm != null || nativeState.incomingEstimatedEnergy != null)) {
+        const incomingTrack = preloadedNativeNextTrack.current?.track.id === incomingTrackId
+          ? preloadedNativeNextTrack.current.track
+          : latest.queue.find((item) => item.id === incomingTrackId);
+        recordMeasuredTrackAudioFeatures(incomingTrack ?? { id: incomingTrackId }, {
+          bpm: nativeState.incomingEstimatedBpm ?? null,
+          energy: nativeState.incomingEstimatedEnergy ?? null,
+          musicalKey: incomingTrack?.musicalKey ?? null
+        });
+      }
       const crossfadePrefs = usePreferencesStore.getState();
       const transitionEnabled = crossfadePrefs.autoCrossfadeEnabled || crossfadePrefs.automixEnabled;
       const transitionDuration = crossfadePrefs.automixEnabled
@@ -2038,7 +2098,10 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
               mimeType: stream.mimeType,
               headers: streamHeadersFor(stream),
               durationSeconds: stream.durationSeconds,
-              sourceKind: "youtube_music"
+              sourceKind: "youtube_music",
+              // Automix: analyse the incoming deck muted so the planner
+              // gets a real incoming BPM/energy before the fade.
+              analyseMuted: usePreferencesStore.getState().automixEnabled
             });
             if (preloadedNativeNextTrack.current !== preload) {
               // Cancelled (queue edit / pause / seek) while preparing: the
@@ -2054,28 +2117,14 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
             if (crossfadePreloadFailure.current?.key === crossfadePreloadKey(preload.fromTrackId, preload.track.id)) {
               crossfadePreloadFailure.current = null;
             }
-            // Automix: planner decides, engine executes. Computed now
-            // (AI optional/BYOK, 4s timeout) so the fade never waits on it;
-            // rule plan is the instant fallback at fade start.
-            if (usePreferencesStore.getState().automixEnabled) {
-              const prefs = usePreferencesStore.getState();
-              const features = (item: MusicTrack, bpm: number | null): TrackAudioFeatures => ({
-                title: item.title, artist: item.artist, genre: item.genre,
-                durationSeconds: item.durationMs > 0 ? item.durationMs / 1000 : null,
-                bpm: bpm ?? item.bpm ?? null,
-                musicalKey: item.musicalKey ?? null,
-                energy: item.energy ?? null
-              });
-              ignoreRejection(planTransition({
-                outgoing: features(track, latestNativeBpm.current.outgoing),
-                incoming: features(validNext.track, latestNativeBpm.current.incoming),
-                preferredDurationSeconds: prefs.automixDurationSeconds,
-                aiEnabled: prefs.automixAiEnabled,
-                aiModel: prefs.automixAiModel
-              }).then((plan) => {
-                if (preloadedNativeNextTrack.current === preload) preload.automixPlan = plan;
-              }).catch(() => undefined));
-            }
+            // Automix planning is deferred to the status tick below: the
+            // incoming deck is still being analysed muted, and planning
+            // now would bake in a null incoming tempo (the old bug — the
+            // plan was computed before analysis could ever run, so
+            // beatmatching never happened). The tick plans once the
+            // incoming BPM is latched/catalogued, or in time for the
+            // trigger if analysis produced nothing.
+            ignoreRejection(loadTrackAudioFeatures());
           } catch {
             if (preloadedNativeNextTrack.current === preload) {
               preloadedNativeNextTrack.current = null;
@@ -2092,6 +2141,53 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
         })());
       }
       const prepared = preloadedNativeNextTrack.current;
+      // Automix: plan once the muted incoming analysis has latched a BPM
+      // (or the catalogue already knew it), otherwise force a plan in time
+      // for the trigger — max blend 12s + beat wait + AI timeout — so the
+      // fade never waits on the planner and never plans blind by default.
+      if (prepared?.ready && !prepared.starting && prepared.fromTrackId === track.id &&
+        crossfadePrefs.automixEnabled && !prepared.automixPlanning) {
+        const incomingFeatures = automixFeatures(
+          prepared.track,
+          latestNativeBpm.current.incomingTrackId === prepared.track.id ? latestNativeBpm.current.incoming : null,
+          latestNativeBpm.current.incomingTrackId === prepared.track.id ? latestNativeBpm.current.incomingEnergy : null
+        );
+        const remainingSeconds = duration - Math.max(0, nativeState.positionSeconds);
+        // Analysis landed after a forced blind plan: drop it and replan
+        // with the measured tempo while there is still time, so the
+        // trigger duration below matches the plan that will execute.
+        if (prepared.automixPlan && prepared.automixPlanIncomingBpm == null &&
+          incomingFeatures.bpm != null && remainingSeconds > 14) {
+          prepared.automixPlan = null;
+        }
+        if (!prepared.automixPlan && (incomingFeatures.bpm != null || remainingSeconds <= 18)) {
+          const outgoingFeatures = automixFeatures(
+            track, latestNativeBpm.current.outgoing, latestNativeBpm.current.outgoingEnergy, duration
+          );
+          prepared.automixPlanning = true;
+          ignoreRejection(planTransition({
+            outgoing: outgoingFeatures,
+            incoming: incomingFeatures,
+            preferredDurationSeconds: crossfadePrefs.automixDurationSeconds,
+            aiEnabled: crossfadePrefs.automixAiEnabled,
+            aiModel: crossfadePrefs.automixAiModel
+          }).then((plan) => {
+            if (preloadedNativeNextTrack.current === prepared) {
+              prepared.automixPlan = plan;
+              prepared.automixPlanIncomingBpm = incomingFeatures.bpm ?? null;
+              prepared.automixPlanOutgoingBpm = outgoingFeatures.bpm ?? null;
+            }
+          }).catch(() => undefined).finally(() => {
+            if (preloadedNativeNextTrack.current === prepared) prepared.automixPlanning = false;
+          }));
+        }
+      }
+      // Trigger on the plan's own duration (+ beat-alignment allowance),
+      // not the preferred blend length: a 10s plan triggered at 8s left
+      // was truncated by the outgoing track ending mid-fade.
+      const triggerDuration = crossfadePrefs.automixEnabled && prepared?.automixPlan
+        ? automixTriggerDurationSeconds(prepared.automixPlan, latestNativeBpm.current.outgoing)
+        : transitionDuration;
       if (prepared?.ready && !prepared.starting && prepared.fromTrackId === track.id && shouldStartCrossfade({
         enabled: transitionEnabled,
         intentPlaying: latest.playbackIntent,
@@ -2100,7 +2196,7 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
         repeatMode: latest.repeatMode,
         durationSeconds: duration,
         positionSeconds: nativeState.positionSeconds,
-        crossfadeDurationSeconds: transitionDuration,
+        crossfadeDurationSeconds: triggerDuration,
         playbackRate: latest.playbackRate,
         preparedTrackId: prepared.track.id,
         nextTrackId: validNext?.track.id,
@@ -2110,12 +2206,28 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
         crossfadeTriggeredForTrack.current = track.id;
         // UI switches to incoming song at fade start (title/artwork/lyrics/queue).
         usePlayerStore.getState().setDisplayTrack(prepared.track);
+        // Replan with the rule planner if analysis landed after the plan
+        // was made (or no plan exists): a stale null-tempo plan must not
+        // throw away a measured beatmatch. No AI call at trigger time.
+        const triggerIncoming = automixFeatures(
+          prepared.track,
+          latestNativeBpm.current.incomingTrackId === prepared.track.id ? latestNativeBpm.current.incoming : null,
+          latestNativeBpm.current.incomingTrackId === prepared.track.id ? latestNativeBpm.current.incomingEnergy : null
+        );
+        const triggerOutgoing = automixFeatures(
+          track, latestNativeBpm.current.outgoing, latestNativeBpm.current.outgoingEnergy, duration
+        );
+        const planStale = !prepared.automixPlan ||
+          (triggerIncoming.bpm ?? null) !== (prepared.automixPlanIncomingBpm ?? null) ||
+          Math.abs((triggerOutgoing.bpm ?? 0) - (prepared.automixPlanOutgoingBpm ?? 0)) > 2;
         const automixPlan = crossfadePrefs.automixEnabled
-          ? prepared.automixPlan ?? planTransitionWithRules({
-              outgoing: { title: track.title, artist: track.artist, genre: track.genre, durationSeconds: duration, bpm: latestNativeBpm.current.outgoing, musicalKey: track.musicalKey, energy: track.energy },
-              incoming: { title: prepared.track.title, artist: prepared.track.artist, genre: prepared.track.genre, durationSeconds: prepared.track.durationMs > 0 ? prepared.track.durationMs / 1000 : null, bpm: latestNativeBpm.current.incoming ?? prepared.track.bpm, musicalKey: prepared.track.musicalKey, energy: prepared.track.energy },
-              preferredDurationSeconds: crossfadePrefs.automixDurationSeconds
-            })
+          ? planStale
+            ? planTransitionWithRules({
+                outgoing: triggerOutgoing,
+                incoming: triggerIncoming,
+                preferredDurationSeconds: crossfadePrefs.automixDurationSeconds
+              })
+            : prepared.automixPlan
           : null;
         ignoreRejection(startNativeAudioCrossfade(automixPlan?.durationSeconds ?? transitionDuration, automixPlan).catch((error: unknown) => {
           usePlayerStore.getState().setDisplayTrack(null);

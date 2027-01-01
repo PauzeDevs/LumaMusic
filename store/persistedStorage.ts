@@ -436,5 +436,7 @@ export const PERSISTED_STORE_KEYS = [
   // must remove it too, or favourites resurrect on the next launch.
   FAVOURITE_ARTISTS_KEY,
   // Import history + timelines (on-device only).
-  "lumamusic-import-history"
+  "lumamusic-import-history",
+  // Measured BPM/energy catalogue for Automix (on-device only).
+  "lumamusic-track-audio-features-v1"
 ] as const;

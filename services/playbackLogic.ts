@@ -190,7 +190,9 @@ export function shouldStartCrossfade(args: {
   const rate = Number.isFinite(args.playbackRate)
     ? Math.max(0.5, Math.min(2, args.playbackRate as number))
     : 1;
-  const fade = Math.max(1, Math.min(12, args.crossfadeDurationSeconds || 5)) * rate;
+  // Cap is 13, not 12: an Automix plan may run the full 12s blend plus up
+  // to one beat of alignment wait before the fade itself starts.
+  const fade = Math.max(1, Math.min(13, args.crossfadeDurationSeconds || 5)) * rate;
   // A track no longer than twice the fade would start fading almost as soon
   // as it starts, eating the whole intro/outro. Short tracks transition
   // cleanly at their end instead.

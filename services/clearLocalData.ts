@@ -24,6 +24,7 @@ import { clearArtistImageResolvers } from "./recapArtistImage";
 import { clearPrefetchQueue } from "./streamPrefetch";
 import { clearFailedStreamSources } from "./streamRecovery";
 import { clearYouTubeMusicCaches } from "./youtubeMusic";
+import { clearTrackAudioFeatures } from "./trackAudioFeatures";
 import { clearStreamCache } from "./youtubePlayback";
 import { clearMusicVideoMatchCache } from "./youtubeMusicVideoMatch";
 import {
@@ -157,6 +158,7 @@ export async function clearAllLocalData(): Promise<ClearLocalDataReport> {
   } catch {
     warnings.push("WebView cookies and site data could not be cleared.");
   }
+  await clearTrackAudioFeatures();
 
   // Persisted store keys, corrupt backups, and library shards. Shard
   // keys are enumerated so orphaned generations go too.
