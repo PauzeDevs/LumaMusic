@@ -517,3 +517,20 @@ export function consumePendingSeek(
   // rather than applying it if that track happens to play later.
   return { startSeconds: fallbackSeconds ?? 0, pending: null };
 }
+
+/**
+ * Whether a rejected native startCrossfade may be retried on the next
+ * status tick. JS marks the preload ready as soon as prepareNext()
+ * resolves, but the native deck may still be buffering (STATE_READY is
+ * required natively); the old code treated that rejection as fatal,
+ * discarded the preload and Automix silently never happened. "Not
+ * ready / not playing" are transient within the fade window; anything
+ * else (no prepared deck, already fading) is final.
+ */
+export function isRetryableCrossfadeStartError(message: unknown): boolean {
+  if (typeof message !== "string") return false;
+  return /not ready|not playing/i.test(message);
+}
+
+/** Bounded start retries (status ticks are ~250ms, so 20 ≈ 5s of fade window). */
+export const MAX_CROSSFADE_START_ATTEMPTS = 20;

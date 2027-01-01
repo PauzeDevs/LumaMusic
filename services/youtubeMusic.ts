@@ -8,6 +8,8 @@ import { appendPageWithBoundaryDedupe, collectSearchPages } from "./searchPagina
 import {
   artistHandle,
   continuationTokens,
+  dedupeSameSongs,
+  isNonSongRow,
   linkedArtistNames,
   mergeArtistCredits,
   releaseHeaderArtists,
@@ -346,7 +348,8 @@ function parseDuration(value: string): number {
 }
 
 function artistFor(item: Obj): string {
-  const byline = item.flexColumns?.[1]?.musicResponsiveListItemFlexColumnRenderer?.text ?? item.shortBylineText;
+  const byline = item.flexColumns?.[1]?.musicResponsiveListItemFlexColumnRenderer?.text ??
+    item.shortBylineText ?? item.longBylineText ?? item.subtitle ?? item.ownerText ?? item.author;
   const runs: Obj[] = Array.isArray(byline?.runs) ? byline.runs : [];
   const linkedArtists = runs
     .filter((run) => {
@@ -357,9 +360,14 @@ function artistFor(item: Obj): string {
 
   if (linkedArtists.length > 0) return linkedArtists.join(", ");
 
-  const segments = readText(byline).split(" • ").map((part) => part.trim()).filter(Boolean);
-  const ignored = new Set(["song", "video", "album", "single", "ep", "playlist", "music video"]);
-  const candidate = segments.find((part) => !ignored.has(part.toLowerCase()) && !/^\d+:\d{2}$/.test(part));
+  const segments = readText(byline).split("•").map((part) => part.trim()).filter(Boolean);
+  const ignored = new Set(["song", "video", "album", "single", "ep", "playlist", "music video",
+    "episode", "episodes", "podcast", "podcasts", "official audio", "official video"]);
+  const candidate = segments.find((part) =>
+    !ignored.has(part.toLowerCase()) &&
+    !/^\d+:\d{2}(:\d{2})?$/.test(part) &&
+    !/\bviews?\b/i.test(part) &&
+    !/^\d{4}$/.test(part));
   return candidate ?? "Unknown Artist";
 }
 
@@ -375,6 +383,9 @@ function artistIdFor(item: Obj): string | undefined {
 
 function mapTrack(item: Obj): MusicTrack | null {
   if (!item || typeof item !== "object") return null;
+  // Podcast episodes / shows are not songs; they used to appear in song
+  // lists as playable "Unknown Artist" rows.
+  if (isNonSongRow(item)) return null;
   const titleData = item.flexColumns?.[0]?.musicResponsiveListItemFlexColumnRenderer?.text;
   const title = titleFor(item).trim();
   const rawVideoId =
@@ -403,7 +414,14 @@ function mapTrack(item: Obj): MusicTrack | null {
     youtubeUrl: "https://music.youtube.com/watch?v=" + encodeURIComponent(videoId),
     permalink: "https://music.youtube.com/watch?v=" + encodeURIComponent(videoId),
     title,
-    artist: artistFor(item),
+    // Byline-less rows: a "(feat. X)" credit in the title is real metadata,
+    // better than "Unknown Artist" (dedupe later merges the full credit).
+    artist: (() => {
+      const credited = artistFor(item);
+      if (credited !== "Unknown Artist") return credited;
+      const feat = title.match(/\(\s*(?:feat\.?|ft\.?|featuring)\s+([^)]+)\)/i);
+      return feat ? feat[1].trim() : credited;
+    })(),
     artistId: artistIdFor(item),
     artwork: imageFor(item, videoId),
     durationMs: durationSeconds * 1000,
@@ -499,9 +517,9 @@ export type YouTubeMusicSearchAll = {
 /** Parse every category out of ONE unfiltered search payload (pure). */
 export function parseSearchAll(payload: Obj, query: string): YouTubeMusicSearchAll {
   const items = searchItems(payload);
-  const songs = rankTracksForQuery(uniqueById(
+  const songs = rankTracksForQuery(dedupeSameSongs(uniqueById(
     collectRenderers(payload, "musicResponsiveListItemRenderer").map(mapTrack).filter((i): i is MusicTrack => Boolean(i))
-  ), query).slice(0, 20);
+  )), query).slice(0, 20);
   return {
     songs,
     artists: uniqueById(items.map(mapArtist).filter((i): i is MusicArtist => Boolean(i))).slice(0, 20),
@@ -551,7 +569,7 @@ export async function searchYouTubeMusicTracks(query: string, limit = 25, signal
     // Both Music profiles failed: main-YouTube search still returns songs.
     tracks = await fallbackWebTrackSearch(normalized, safe).catch(() => { throw error; });
   }
-  const ranked = rankTracksForQuery(uniqueById(tracks), normalized).slice(0, safe);
+  const ranked = rankTracksForQuery(dedupeSameSongs(uniqueById(tracks)), normalized).slice(0, safe);
   if (ranked.length) searchCache.set(cacheKey, ranked);
   return ranked;
 }
@@ -609,7 +627,7 @@ export async function getYouTubeMusicUpNextTracks(videoId: string, limit = 20): 
   });
   const panelItems = collectRenderers(payload, "playlistPanelVideoRenderer");
   const tracks = panelItems.map(mapTrack).filter((item): item is MusicTrack => Boolean(item));
-  return uniqueById(tracks).slice(0, safe);
+  return dedupeSameSongs(uniqueById(tracks)).slice(0, safe);
 }
 
 /**
@@ -647,7 +665,7 @@ export async function getYouTubeMusicArtistTracks(artistId: string, limit = 30):
   if (hit) return hit;
   return coalesce(artistInFlight, key, async () => {
     const payload = await browsePayload(browseId);
-    const tracks = await browseTracksWithContinuation(payload, safe);
+    const tracks = dedupeSameSongs(await browseTracksWithContinuation(payload, safe));
     if (tracks.length) artistResultCache.set(key, tracks);
     return tracks;
   });

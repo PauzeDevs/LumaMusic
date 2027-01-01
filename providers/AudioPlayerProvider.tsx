@@ -61,6 +61,8 @@ import {
   resolvePreviousTrack,
   shouldPreloadNextTrack,
   shouldStartCrossfade,
+  isRetryableCrossfadeStartError,
+  MAX_CROSSFADE_START_ATTEMPTS,
   spendRecoveryAttempt,
   toggleAction,
   type PendingSeek,
@@ -210,7 +212,7 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
   const audioRef = useRef<AudioTagHandle>(null);
   const nativePlaybackActive = useRef(false);
   const nativeEndedHandled = useRef(false);
-  const preloadedNativeNextTrack = useRef<{ track: MusicTrack; fromTrackId: string; requestId: number; ready: boolean; starting: boolean; streamDurationSeconds?: number; streamQuality?: ReturnType<typeof streamQualityFor>; automixPlan?: TransitionPlan | null } | null>(null);
+  const preloadedNativeNextTrack = useRef<{ track: MusicTrack; fromTrackId: string; requestId: number; ready: boolean; starting: boolean; streamDurationSeconds?: number; streamQuality?: ReturnType<typeof streamQualityFor>; automixPlan?: TransitionPlan | null; startAttempts?: number } | null>(null);
   const latestNativeBpm = useRef<{ outgoing: number | null; incoming: number | null }>({ outgoing: null, incoming: null });
   // Tap-to-sound instrumentation: set at playTrack, logged (dev) when the
   // native deck first reports isPlaying for that track.
@@ -1960,10 +1962,21 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
               preferredDurationSeconds: crossfadePrefs.automixDurationSeconds
             })
           : null;
-        ignoreRejection(startNativeAudioCrossfade(automixPlan?.durationSeconds ?? transitionDuration, automixPlan).catch(() => {
+        ignoreRejection(startNativeAudioCrossfade(automixPlan?.durationSeconds ?? transitionDuration, automixPlan).catch((error: unknown) => {
           usePlayerStore.getState().setDisplayTrack(null);
-          if (preloadedNativeNextTrack.current === prepared) preloadedNativeNextTrack.current = null;
           crossfadeTriggeredForTrack.current = null;
+          // Native deck still buffering: keep the preload and retry on
+          // the next status tick instead of discarding Automix for this
+          // transition (the silent no-op behind "Automix doesn't work").
+          const message = error instanceof Error ? error.message : String(error ?? "");
+          prepared.startAttempts = (prepared.startAttempts ?? 0) + 1;
+          if (isRetryableCrossfadeStartError(message) &&
+              prepared.startAttempts < MAX_CROSSFADE_START_ATTEMPTS &&
+              preloadedNativeNextTrack.current === prepared) {
+            prepared.starting = false;
+            return;
+          }
+          if (preloadedNativeNextTrack.current === prepared) preloadedNativeNextTrack.current = null;
           if (!preloadedNativeNextTrack.current) ignoreRejection(cancelNativeAudioCrossfade());
         }));
       }
