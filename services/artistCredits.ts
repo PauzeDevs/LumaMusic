@@ -44,3 +44,22 @@ export function aggregateArtistSeconds(
   }
   return totals;
 }
+
+const NON_ARTIST_NAMES = new Set([
+  "unknown artist", "unknown artists", "unknown",
+  "various artist", "various artists", "various",
+  "episode", "podcast"
+]);
+
+/**
+ * False for placeholder credits ("Unknown Artist", "Various Artists", ...)
+ * that catalogue rows carry when no byline was parsed. Placeholder credits
+ * must never become a named surface (Essentials shelf, Home hero): they
+ * produced an "Unknown Artist Essentials" card dressed in a random
+ * track's artwork.
+ */
+export function isCreditableArtistName(name: unknown): name is string {
+  if (typeof name !== "string") return false;
+  const cleaned = name.trim().replace(/\s+/g, " ");
+  return cleaned.length > 0 && !NON_ARTIST_NAMES.has(cleaned.toLocaleLowerCase());
+}

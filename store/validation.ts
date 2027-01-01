@@ -1,6 +1,7 @@
 import { toRelativeManagedPath } from "../services/localStorage";
 import { validateModuleManifest, type ModuleManifest, type ModulePermission } from "../services/moduleManifest";
 import type { MusicTrack } from "../types/music";
+import { backfillTrackArtists, buildArtistIndex, backfillTrackArtist } from "../services/artistBackfill";
 
 /**
  * Shape validation for everything read back from AsyncStorage.
@@ -198,13 +199,21 @@ export function sanitizePlaylists(value: unknown): SanitizedPlaylist[] {
 
 export function sanitizeLibrary(value: unknown) {
   const state = isRecord(value) ? value : {};
+  const likedTracks = sanitizeTrackList(state.likedTracks, LIMITS.likedTracks);
+  const recentTracks = sanitizeTrackList(state.recentTracks, LIMITS.recentTracks);
+  const localTracks = sanitizeTrackList(state.localTracks, LIMITS.localTracks).filter(
+    (track) => track.source === "local"
+  );
+  const playlists = sanitizePlaylists(state.playlists);
+  // Migration: heal placeholder credits ("Unknown Artist") from a credited
+  // copy of the same song stored anywhere in the library, so stored rows
+  // stop surfacing as an artist on Home (hero/Essentials).
+  const known = [...likedTracks, ...recentTracks, ...localTracks, ...playlists.flatMap((pl) => pl.tracks)];
   return {
-    likedTracks: sanitizeTrackList(state.likedTracks, LIMITS.likedTracks),
-    recentTracks: sanitizeTrackList(state.recentTracks, LIMITS.recentTracks),
-    localTracks: sanitizeTrackList(state.localTracks, LIMITS.localTracks).filter(
-      (track) => track.source === "local"
-    ),
-    playlists: sanitizePlaylists(state.playlists),
+    likedTracks: backfillTrackArtists(likedTracks, known),
+    recentTracks: backfillTrackArtists(recentTracks, known),
+    localTracks: backfillTrackArtists(localTracks, known),
+    playlists: playlists.map((playlist) => ({ ...playlist, tracks: backfillTrackArtists(playlist.tracks, known) })),
     favouriteArtists: sanitizeFavouriteArtists(state.favouriteArtists)
   };
 }
@@ -427,6 +436,15 @@ export function sanitizeStatsDays(value: unknown, now = new Date()): Record<stri
       plays: Object.values(tracks).reduce((sum, track) => sum + track.plays, 0),
       tracks
     };
+  }
+  // Migration: a placeholder-credit row ("Unknown Artist" — Luxury) is
+  // healed from a credited copy of the same song on any day, so stats
+  // stop crowning a placeholder as the Home hero artist.
+  const index = buildArtistIndex(Object.values(days).flatMap((day) => Object.values(day.tracks)));
+  for (const day of Object.values(days)) {
+    for (const [id, row] of Object.entries(day.tracks)) {
+      day.tracks[id] = backfillTrackArtist(row, index);
+    }
   }
   return days;
 }

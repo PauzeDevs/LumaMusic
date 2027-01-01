@@ -5,6 +5,8 @@
  * the tie-break). Recent tracks only fill in for listeners who have recents
  * but no recorded stats yet, so the hero never invents a favourite.
  */
+import { isCreditableArtistName } from "./artistCredits";
+
 export type HomeHeroArtist = {
   artist: string;
   /** Artwork of that artist's most-listened track, when one is known. */
@@ -43,7 +45,9 @@ export function pickBecauseYouListenArtist(
   for (const day of Object.values(days ?? {})) {
     for (const track of Object.values(day?.tracks ?? {})) {
       const artist = track.artist?.trim();
-      if (!artist || !(track.seconds > 0)) continue;
+      // Placeholder credits ("Unknown Artist") never become the hero:
+      // their artwork is whatever uncredited track happened to play.
+      if (!isCreditableArtistName(artist) || !(track.seconds > 0)) continue;
       const key = artist.toLocaleLowerCase();
       const entry = byArtist.get(key) ??
         { seconds: 0, plays: 0, display: artist, displaySeconds: 0, tracks: new Map() };
@@ -77,7 +81,7 @@ export function pickBecauseYouListenArtist(
   const counts = new Map<string, { count: number; first: RecentTrack }>();
   for (const track of recentTracks) {
     const artist = track.artist?.trim();
-    if (!artist) continue;
+    if (!isCreditableArtistName(artist)) continue;
     const key = artist.toLocaleLowerCase();
     const entry = counts.get(key) ?? { count: 0, first: track };
     entry.count += 1;

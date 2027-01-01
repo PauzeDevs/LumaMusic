@@ -4,6 +4,8 @@ import type { MusicTrack } from "../types/music";
 import { persistedJSONStorage, STORE_MAX_BYTES } from "./persistedStorage";
 import { boundedString, LIMITS, sanitizeStatsDays, type SanitizedDay, type SanitizedTrackStat } from "./validation";
 import { usePreferencesStore } from "./preferences";
+import { backfillTrackArtist, buildArtistIndex, type ArtistBearingTrack } from "../services/artistBackfill";
+import { isCreditableArtistName } from "../services/artistCredits";
 
 export type ListeningTrackStat = SanitizedTrackStat;
 export type ListeningDay = SanitizedDay;
@@ -12,6 +14,8 @@ type StatsState = {
   beginTrack: () => void;
   /** nowMs is injectable for tests; production callers omit it. */
   recordProgress: (track: MusicTrack, position: number, playing: boolean, nowMs?: number) => void;
+  /** Heal placeholder-credit rows from credited copies (cross-store migration). */
+  backfillArtists: (known: readonly ArtistBearingTrack[]) => void;
   clearStats: () => void;
 };
 
@@ -73,6 +77,8 @@ function applyDelta(set: SetStats, track: MusicTrack, key: string, seconds: numb
     const meta = existing ? trackMeta(track) : row;
     const nextRow = {
       ...row,
+      // A credited replay heals a placeholder row ("Unknown Artist").
+      artist: isCreditableArtistName(row.artist) ? row.artist : meta.artist,
       artistId: row.artistId || meta.artistId,
       artistArtwork: row.artistArtwork || meta.artistArtwork,
       seconds: Math.min(86_400, row.seconds + seconds),
@@ -156,6 +162,23 @@ export const useListeningStatsStore = create<StatsState>()(persist((set) => ({
       }
     }
     lastSample = { id: track.id, position, atMs: nowMs };
+  },
+  backfillArtists: (known) => {
+    const index = buildArtistIndex(known);
+    set((state) => {
+      let changed = false;
+      const days: Record<string, ListeningDay> = {};
+      for (const [key, day] of Object.entries(state.days)) {
+        const tracks: Record<string, ListeningTrackStat> = {};
+        for (const [id, row] of Object.entries(day.tracks)) {
+          const healed = backfillTrackArtist(row, index);
+          if (healed !== row) changed = true;
+          tracks[id] = healed;
+        }
+        days[key] = { ...day, tracks };
+      }
+      return changed ? { days } : state;
+    });
   },
   clearStats: () => {
     // Suppress the currently playing track so the next status tick does not

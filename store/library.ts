@@ -13,6 +13,7 @@ import {
 } from "./validation";
 import { toRelativeManagedPath } from "../services/localStorage";
 import { isAllowedArtworkUrl } from "../services/artworkUrl";
+import { backfillTrackArtists, type ArtistBearingTrack } from "../services/artistBackfill";
 
 /** Managed relative cover path, or a validated remote artwork URL (saving a
  *  remote playlist used to silently drop its cover). */
@@ -68,6 +69,8 @@ type LibraryState = {
   toggleFavouriteArtist: (artist: FavouriteArtist) => ToggleFavouriteArtistResult;
   /** Fill in name/artwork for an existing favourite (legacy entries have neither). */
   refreshFavouriteArtist: (artist: FavouriteArtist) => void;
+  /** Heal placeholder-credit tracks from credited copies (cross-store migration). */
+  backfillArtists: (known: readonly ArtistBearingTrack[]) => void;
 };
 type PersistedLibraryState = Pick<LibraryState, "likedTracks" | "recentTracks" | "localTracks" | "playlists" | "favouriteArtists">;
 
@@ -95,7 +98,15 @@ export const useLibraryStore = create<LibraryState>()(
     addRecentTrack: (track) => set((state) => {
       const clean = sanitizeTrack(track);
       if (!clean) return state;
-      return { recentTracks: [clean, ...state.recentTracks.filter((item) => item.id !== clean.id)].slice(0, LIMITS.recentTracks) };
+      const recentTracks = [clean, ...state.recentTracks.filter((item) => item.id !== clean.id)].slice(0, LIMITS.recentTracks);
+      // A credited play heals placeholder copies of the same song stored
+      // in liked/playlists ("Unknown Artist" Luxury -> Cheema Y, Gur Sidhu).
+      const known = [clean, ...recentTracks, ...state.likedTracks];
+      return {
+        recentTracks: backfillTrackArtists(recentTracks, known),
+        likedTracks: backfillTrackArtists(state.likedTracks, known),
+        playlists: state.playlists.map((playlist) => ({ ...playlist, tracks: backfillTrackArtists(playlist.tracks, known) }))
+      };
     }),
     addLocalTracks: (tracks) => {
       let inserted = 0;
@@ -241,7 +252,19 @@ export const useLibraryStore = create<LibraryState>()(
             : item)
         };
       });
-    }
+    },
+    backfillArtists: (known) => set((state) => {
+      const all = [...known, ...state.likedTracks, ...state.recentTracks, ...state.localTracks,
+        ...state.playlists.flatMap((playlist) => playlist.tracks)];
+      const likedTracks = backfillTrackArtists(state.likedTracks, all);
+      const recentTracks = backfillTrackArtists(state.recentTracks, all);
+      const localTracks = backfillTrackArtists(state.localTracks, all);
+      const playlists = state.playlists.map((playlist) => ({ ...playlist, tracks: backfillTrackArtists(playlist.tracks, all) }));
+      const changed = [likedTracks, recentTracks, localTracks].some((list, i) =>
+        list.some((track, j) => track !== [state.likedTracks, state.recentTracks, state.localTracks][i][j]))
+        || playlists.some((playlist, i) => playlist.tracks.some((track, j) => track !== state.playlists[i].tracks[j]));
+      return changed ? { likedTracks, recentTracks, localTracks, playlists } : state;
+    })
   }), {
     name: "lumamusic-library",
     storage: persistedJSONStorage("lumamusic-library", STORE_MAX_BYTES.library),
