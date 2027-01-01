@@ -79,39 +79,33 @@ export function splitLineByBytes(line: string, maxBytes = MAX_BATCH_BYTES): stri
   return chunks.length ? chunks : [line];
 }
 
-async function translateBatch(lines: string[], language: string, signal?: AbortSignal): Promise<Array<string | null>> {
-  const source = lines.join(`\n${LINE_DELIMITER}\n`);
-  const params = new URLSearchParams({ q: source, langpair: `auto|${language}` });
-  // Per-batch timeout: one hung request used to stall the whole
-  // translation forever (only caller cancellation could end it).
+/** Split a provider response back into per-line results. */
+export function splitTranslatedBatch(decoded: string, lineCount: number): Array<string | null> {
+  let result = decoded.split(new RegExp(`\s*${LINE_DELIMITER}\s*`));
+  if (result.length !== lineCount) {
+    const byNewline = decoded.split(/\r?\n/).filter((part) => part.trim() !== LINE_DELIMITER);
+    if (byNewline.length >= result.length) result = byNewline;
+  }
+  return Array.from({ length: lineCount }, (_unused, index) => result[index]?.trim() || null);
+}
+
+/** Parse the segment array returned by the GTX translate endpoint. */
+export function parseGtxTranslation(payload: unknown): string | null {
+  if (!Array.isArray(payload) || !Array.isArray(payload[0])) return null;
+  const parts = payload[0]
+    .map((segment) => (Array.isArray(segment) && typeof segment[0] === "string" ? segment[0] : ""))
+    .join("");
+  return parts.trim() ? parts : null;
+}
+
+async function fetchWithTimeout(url: string, signal?: AbortSignal): Promise<Response> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), BATCH_TIMEOUT_MS);
   const onCallerAbort = () => controller.abort();
   if (signal?.aborted) controller.abort();
   else signal?.addEventListener("abort", onCallerAbort, { once: true });
   try {
-    const response = await fetch(`https://api.mymemory.translated.net/get?${params.toString()}`, {
-      headers: { Accept: "application/json" },
-      signal: controller.signal
-    });
-    if (!response.ok) throw new Error(`Translation service returned ${response.status}.`);
-    const payload = await readBoundedJson<{
-      responseStatus?: number | string;
-      responseData?: { translatedText?: unknown };
-    }>(response, MAX_RESPONSE_BYTES, "Translation service");
-    const translated = payload?.responseData?.translatedText;
-    if (Number(payload?.responseStatus) !== 200 || typeof translated !== "string") {
-      throw new Error("Translation service could not translate this section.");
-    }
-    const decoded = decodeEntities(translated);
-    let result = decoded.split(new RegExp(`\\s*${LINE_DELIMITER}\\s*`));
-    if (result.length !== lines.length) {
-      const byNewline = decoded.split(/\r?\n/).filter((part) => part.trim() !== LINE_DELIMITER);
-      if (byNewline.length >= result.length) result = byNewline;
-    }
-    // A missing/short result line is null: the caller shows the original
-    // text but must not cache it as a translation for the whole session.
-    return lines.map((_line, index) => result[index]?.trim() || null);
+    return await fetch(url, { headers: { Accept: "application/json" }, signal: controller.signal });
   } catch (error) {
     if (controller.signal.aborted && !signal?.aborted) {
       throw new Error("Translation service timed out.");
@@ -120,6 +114,45 @@ async function translateBatch(lines: string[], language: string, signal?: AbortS
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener("abort", onCallerAbort);
+  }
+}
+
+async function translateBatchMyMemory(lines: string[], language: string, signal?: AbortSignal): Promise<Array<string | null>> {
+  const source = lines.join(`\n${LINE_DELIMITER}\n`);
+  const params = new URLSearchParams({ q: source, langpair: `auto|${language}` });
+  const response = await fetchWithTimeout(`https://api.mymemory.translated.net/get?${params.toString()}`, signal);
+  if (!response.ok) throw new Error(`Translation service returned ${response.status}.`);
+  const payload = await readBoundedJson<{
+    responseStatus?: number | string;
+    responseData?: { translatedText?: unknown };
+  }>(response, MAX_RESPONSE_BYTES, "Translation service");
+  const translated = payload?.responseData?.translatedText;
+  if (Number(payload?.responseStatus) !== 200 || typeof translated !== "string") {
+    throw new Error("Translation service could not translate this section.");
+  }
+  return splitTranslatedBatch(decodeEntities(translated), lines.length);
+}
+
+async function translateBatchGtx(lines: string[], language: string, signal?: AbortSignal): Promise<Array<string | null>> {
+  const source = lines.join(`\n${LINE_DELIMITER}\n`);
+  const params = new URLSearchParams({ client: "gtx", sl: "auto", tl: language, dt: "t", q: source });
+  const response = await fetchWithTimeout(`https://translate.googleapis.com/translate_a/single?${params.toString()}`, signal);
+  if (!response.ok) throw new Error(`Translation fallback returned ${response.status}.`);
+  const payload = await readBoundedJson<unknown>(response, MAX_RESPONSE_BYTES, "Translation fallback");
+  const translated = parseGtxTranslation(payload);
+  if (!translated) throw new Error("Translation fallback could not translate this section.");
+  return splitTranslatedBatch(translated, lines.length);
+}
+
+async function translateBatch(lines: string[], language: string, signal?: AbortSignal): Promise<Array<string | null>> {
+  // MyMemory's anonymous quota is small and shared per IP, so it regularly
+  // answers 429 on mobile networks and translation silently never applied.
+  // Fall back to the GTX endpoint before giving up on the batch.
+  try {
+    return await translateBatchMyMemory(lines, language, signal);
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    return translateBatchGtx(lines, language, signal);
   }
 }
 

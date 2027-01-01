@@ -186,7 +186,7 @@ export default function LyricsScreen() {
     ] as const;
     setMenuDialog({
       title: "Translate lyrics",
-      message: "Translations are provided by MyMemory. Lyric text is sent to that service; original timing remains unchanged.",
+      message: "Translated lines appear under the originals. Lyric text is sent to a translation service; timing stays unchanged.",
       actions: [
         ...options.map((option) => ({
           label: option.text,
@@ -220,7 +220,7 @@ export default function LyricsScreen() {
     await Clipboard.setStringAsync(buildLyricShareText(selectedTexts, track.title, track.artist));
     Alert.alert("Copied", "Selected lyrics copied to clipboard.");
   };
-  const activeLineStyle = { opacity: activeLineProgress, transform: [{ scale: activeLineProgress.interpolate({ inputRange: [0, 1], outputRange: [0.975, 1] }) }] };
+  const activeLineStyle = { opacity: activeLineProgress.interpolate({ inputRange: [0, 1], outputRange: [0.55, 1] }), transform: [{ scale: activeLineProgress.interpolate({ inputRange: [0, 1], outputRange: [0.975, 1] }) }] };
   const returnToCurrentLine = () => {
     scrollHeldRef.current = false;
     setScrollHeld(false);
@@ -265,7 +265,7 @@ export default function LyricsScreen() {
         {lyrics.status === "restricted" ? <View style={styles.centerState}><View style={styles.stateIcon}><Ionicons name="lock-closed-outline" size={24} color={colors.muted} /></View><Text style={styles.stateTitle}>Not available here</Text><Text style={styles.stateBody}>Lyrics for this recording cannot be displayed in your region.</Text></View> : null}
         {lyrics.status === "error" ? <View style={styles.centerState}><View style={styles.stateIcon}><Ionicons name="cloud-offline-outline" size={25} color={colors.muted} /></View><Text style={styles.stateTitle}>Couldn't load lyrics</Text><Text style={styles.stateBody}>Check your connection and try again.</Text><Pressable onPress={retry} style={styles.retryButton}><Text style={styles.retryText}>Try again</Text></Pressable></View> : null}
         {lyrics.status === "available" ? <>
-          <ScrollView ref={scrollRef} onLayout={(event) => { scrollViewportHeight.current = event.nativeEvent.layout.height; }} contentContainerStyle={styles.lyricList} showsVerticalScrollIndicator={false}
+          <ScrollView ref={scrollRef} removeClippedSubviews={false} onLayout={(event) => { scrollViewportHeight.current = event.nativeEvent.layout.height; }} contentContainerStyle={styles.lyricList} showsVerticalScrollIndicator={false}
             onScrollBeginDrag={() => { if (isSynced) { scrollHeldRef.current = true; setScrollHeld(true); } }}>
             <View style={styles.topFadeSpace} />
             {lyrics.lines.map((line, index) => {
@@ -279,13 +279,15 @@ export default function LyricsScreen() {
                 accessibilityLabel={seekPosition === null ? undefined : `Seek to lyric: ${line.text}`}
                 accessibilityHint={seekPosition === null ? undefined : "Jumps playback to this line"}
                 style={[styles.lyricLine, !isSynced ? styles.plainLine : null, index === activeIndex ? [styles.activeLine, activeLineStyle] : null, activeIndex >= 0 && index < activeIndex ? styles.pastLine : null, selectedLines.includes(index) ? styles.selectedLine : null]}
-              >{line.words?.length ? line.words.map((word, wordIndex) => <Text key={`${word.time}-${wordIndex}`} style={index === activeIndex && wordIndex === activeWordIndex ? styles.activeWord : undefined}>{word.text}</Text>) : line.text}{translatedLines?.[index] ? <Text style={styles.translatedLine}>{translatedLines[index]}</Text> : null}</Animated.Text>;
+              >{line.words?.length ? line.words.map((word, wordIndex) => <Text key={`${word.time}-${wordIndex}`} style={index === activeIndex && wordIndex === activeWordIndex ? styles.activeWord : undefined}>{word.text}</Text>) : line.text}{translatedLines?.[index] && translatedLines[index] !== line.text ? <Text style={styles.translatedLine}>{"\n"}{translatedLines[index]}</Text> : null}</Animated.Text>;
             })}
             {translationError ? <Text style={styles.translationNotice}>Translation unavailable. Try again later.</Text> : null}
             {translationLanguage && !translatedLines && !translationError ? <Text style={styles.translationNotice}>Translating lyrics…</Text> : null}
             <View style={styles.bottomFadeSpace} />
           </ScrollView>
           {scrollHeld && isSynced ? <Pressable onPress={returnToCurrentLine} style={styles.returnPill} accessibilityRole="button" accessibilityLabel="Back to current line"><Ionicons name="locate-outline" size={15} color="#FFFFFF" /><Text style={styles.returnPillText}>Back to current line</Text></Pressable> : null}
+          {translationLanguage && !translatedLines && !translationError ? <View style={styles.translationPill}><ActivityIndicator size="small" color="#FFFFFF" /><Text style={styles.translationPillText}>Translating lyrics…</Text></View> : null}
+          {translationError ? <View style={styles.translationPill}><Text style={styles.translationPillText}>Translation unavailable — tap the language icon to retry</Text></View> : null}
           <View style={styles.providerFooter}>
             <Text style={styles.providerText}>{selectionAnchor !== null ? "Tap more lines to extend your selection (up to 6)" : "Tap a synced line to jump · long-press to share lyrics"}</Text>
             {isSynced ? <View style={styles.syncControlRow}>
@@ -368,7 +370,7 @@ function createStyles(colors: ThemePalette) { return StyleSheet.create({
   lyricList: { paddingHorizontal: 4 },
   topFadeSpace: { height: 190 },
   bottomFadeSpace: { height: 240 },
-  lyricLine: { width: "100%", color: "rgba(255,255,255,0.38)", fontSize: 28, lineHeight: 35, fontWeight: "700", letterSpacing: -0.4, marginBottom: 24, textAlign: "left" },
+  lyricLine: { width: "100%", color: "rgba(255,255,255,0.52)", fontSize: 28, lineHeight: 35, fontWeight: "700", letterSpacing: -0.4, marginBottom: 24, textAlign: "left" },
   activeLine: { color: "#FFFFFF", textShadowColor: "rgba(255,255,255,0.22)", textShadowRadius: 16 },
   activeWord: { color: "#FFFFFF", textShadowColor: "rgba(255,255,255,0.55)", textShadowRadius: 18 },
   selectedLine: { color: "#FFFFFF", backgroundColor: "rgba(250,45,72,0.28)", borderRadius: 8, overflow: "hidden" },
@@ -391,9 +393,11 @@ function createStyles(colors: ThemePalette) { return StyleSheet.create({
   lyricCardLogoPill: { position: "absolute", right: 18, bottom: 18 },
   lyricCardLogo: { width: 104, height: 21 },
   shareActions: { flexDirection: "row", alignItems: "center", gap: 14, marginTop: 20 },
-  translatedLine: { color: "rgba(255,255,255,0.55)", fontSize: 17, lineHeight: 23, fontWeight: "500", letterSpacing: 0, textAlign: "left" },
+  translatedLine: { color: "rgba(255,255,255,0.78)", fontSize: 18, lineHeight: 24, fontWeight: "600", letterSpacing: 0, textAlign: "left" },
+  translationPill: { position: "absolute", alignSelf: "center", bottom: 96, flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: "rgba(28,28,30,0.94)", borderWidth: StyleSheet.hairlineWidth, borderColor: "rgba(255,255,255,0.28)", borderRadius: 999, paddingHorizontal: 14, minHeight: 38, zIndex: 3 },
+  translationPillText: { color: "#FFFFFF", fontSize: 13, fontWeight: "600" },
   translationNotice: { color: "rgba(255,255,255,0.52)", fontSize: 10, textAlign: "center", paddingVertical: 8 },
-  pastLine: { color: "rgba(255,255,255,0.30)" },
+  pastLine: { color: "rgba(255,255,255,0.42)" },
   providerFooter: { paddingHorizontal: 10, paddingVertical: 12, backgroundColor: "rgba(8,9,13,0.26)" },
   syncControlRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 9 },
   syncCaption: { color: "rgba(255,255,255,0.48)", fontSize: 8, fontWeight: "800", letterSpacing: 1.2 },
