@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#fbfbfd">
-<meta name="description" content="Import your playlists into LumaMusic — paste a public playlist link from Spotify, Apple Music, YouTube Music, Tidal, JioSaavn, Deezer, SoundCloud, Gaana, Wynk, Hungama or Amazon Music. No login needed.">
+<meta name="description" content="Import your playlists into LumaMusic — paste a public playlist link from Apple Music, YouTube Music, Tidal, JioSaavn, Deezer, SoundCloud, Gaana, Wynk, Hungama or Amazon Music.">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Import your music — LumaMusic">
-<meta property="og:description" content="Paste a public playlist link — Spotify included, no login. No credentials on this page, ever.">
+<meta property="og:description" content="Paste a public playlist link. No account login, no credentials on this page, ever.">
 <meta property="og:url" content="https://lumamusic.devs.surf/import.html">
 <link rel="canonical" href="https://lumamusic.devs.surf/import.html">
 <title>Import your music — LumaMusic</title>
@@ -49,7 +49,6 @@
       <a href="./index.html#overview">Overview</a>
       <a href="./index.html#features">Features</a>
       <a href="./import.html" aria-current="page">Import</a>
-      <a href="./lumasonicx.html">LumaSonicX</a>
       <a href="./index.html#faq">FAQ</a>
     </nav>
     <a class="btn btn-dark btn-small" href="https://github.com/PauzeDevs/LumaMusic/releases" target="_blank" rel="noopener">Download</a>
@@ -61,17 +60,18 @@
     <div class="container center">
       <p class="eyebrow">Import</p>
       <h1>Bring your music<br>with you.</h1>
-      <p class="subhead">Paste a public playlist link from almost anywhere — Spotify included, no login needed. LumaMusic matches the tracks — up to 300 at a time — and you preview everything before saving.</p>
+      <p class="subhead">Paste a public playlist link from almost anywhere, Spotify included. LumaMusic matches the tracks — up to 300 at a time — and you preview everything before saving.</p>
     </div>
 
     <div class="container">
       <div class="import-card">
+
         <label id="service-label">Paste a public playlist link</label>
         <div class="service-grid" role="group" aria-labelledby="service-label" id="services"></div>
         <label for="playlist-url">Playlist link</label>
         <input type="url" id="playlist-url" inputmode="url" autocomplete="off" autocapitalize="none"
                placeholder="https://…" aria-describedby="link-help">
-        <p class="fine left" id="link-help">Public links only — private or login-walled playlists can't be read. Amazon Music account import needs Amazon's closed-beta approval, so public Amazon links only for now. JioSaavn, Gaana, Wynk and Hungama have no public developer login, so public links it is. Deezer and SoundCloud account apps aren't available to us either; their public links work.</p>
+        <p class="fine left" id="link-help">Public links only, Spotify included — no account login anywhere. private or login-walled playlists can't be read. Amazon Music account import needs Amazon's closed-beta approval, so public Amazon links only for now. JioSaavn, Gaana, Wynk and Hungama have no public developer login, so public links it is. Deezer and SoundCloud account apps aren't available to us either; their public links work.</p>
         <p class="error" id="link-error" role="alert"></p>
         <button class="btn btn-dark" id="import-link" disabled>Open in LumaMusic to import</button>
       </div>
