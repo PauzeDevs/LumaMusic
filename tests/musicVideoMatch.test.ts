@@ -209,3 +209,25 @@ test("candidateFrom extracts the uploading channel, not just credited artist", (
   assert.equal(fromListItem?.channel, "Punjabi Vibes 4K");
   assert.equal(selectMusicVideoMatch(luxury, fromListItem ? [fromListItem] : []), null);
 });
+
+test("Luxury official video on Brown Town Music label channel is accepted and preferred", () => {
+  const official = candidate({
+    videoId: "214_iL5BQrI",
+    title: "Luxury (Official Video) Cheema Y, Gur Sidhu",
+    artist: "Cheema Y, Gur Sidhu",
+    durationSeconds: 195,
+    channel: "Brown Town Music",
+    channels: ["Brown Town Music"]
+  });
+  assert.equal(isVerifiedVideoChannel(luxury, official), true);
+  assert.equal(selectMusicVideoMatch(luxury, [official]), "214_iL5BQrI");
+  // A random artist-named upload of a different song still loses/rejects.
+  const random = candidate({
+    videoId: "random12345",
+    title: "Jackpot (Official Video) Cheema Y, Gur Sidhu",
+    artist: "Cheema Y, Gur Sidhu",
+    durationSeconds: 195,
+    channel: "Cheema Y"
+  });
+  assert.equal(selectMusicVideoMatch(luxury, [random, official]), "214_iL5BQrI");
+});

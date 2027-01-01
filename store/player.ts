@@ -75,7 +75,7 @@ type PlayerState = {
   isShuffled: boolean;
   repeatMode: RepeatMode;
   setTrack: (track: MusicTrack, queue?: MusicTrack[], queueIndex?: number) => void;
-  promoteCrossfadeTrack: (track: MusicTrack) => void;
+  promoteCrossfadeTrack: (track: MusicTrack, positionSeconds?: number) => void;
   addTracksToQueue: (tracks: MusicTrack[]) => number;
   setPlaybackStatus: (status: { isPlaying: boolean; isBuffering: boolean; playbackPosition: number; playbackDuration: number; playbackError: string | null }) => void;
   setPlaybackError: (error: string | null) => void;
@@ -166,7 +166,7 @@ export const usePlayerStore = create<PlayerState>((set) => ({
     });
     return added;
   },
-  promoteCrossfadeTrack: (track) => set((state) => {
+  promoteCrossfadeTrack: (track, positionSeconds) => set((state) => {
     const clean = sanitizeTrack(track);
     if (!clean) return state;
     track = clean;
@@ -177,7 +177,7 @@ export const usePlayerStore = create<PlayerState>((set) => ({
       currentTrack: track,
       currentQueueIndex: index,
       queue,
-      playbackPosition: 0,
+      playbackPosition: safeSeconds(positionSeconds ?? 0),
       playbackDuration: safeSeconds(track.durationMs / 1000),
       playbackError: null,
       streamQuality: null,

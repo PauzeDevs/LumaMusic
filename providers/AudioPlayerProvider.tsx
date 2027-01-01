@@ -1666,7 +1666,7 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
       if (preload?.streamDurationSeconds) {
         streamDuration.current = { trackId: promoted.id, seconds: preload.streamDurationSeconds };
       }
-      latest.promoteCrossfadeTrack(promoted);
+      latest.promoteCrossfadeTrack(promoted, event.positionSeconds);
       if (preload?.streamQuality) {
         usePlayerStore.getState().setStreamQuality(preload.streamQuality);
       }
@@ -1967,7 +1967,9 @@ export function AudioPlayerProvider({ children }: PropsWithChildren) {
         return;
       }
 
-      if (nativeState.isEnded) {
+      const fadeInFlight = crossfadeTriggeredForTrack.current === track.id ||
+        Boolean(preloadedNativeNextTrack.current?.starting);
+      if (nativeState.isEnded && !fadeInFlight) {
         if (!nativeEndedHandled.current) {
           nativeEndedHandled.current = true;
           onLocalAudioEnded(localSourceSequence.current, track.id);

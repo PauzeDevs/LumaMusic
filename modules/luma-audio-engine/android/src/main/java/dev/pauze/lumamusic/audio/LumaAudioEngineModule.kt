@@ -850,7 +850,12 @@ class LumaAudioEngineModule : Module() {
     outgoing.pause()
     outgoing.release()
     emitState(incoming)
-    sendEvent("onCrossfadeComplete", mapOf("trackId" to promotedId))
+    sendEvent("onCrossfadeComplete", mapOf(
+      "trackId" to promotedId,
+      // Position the incoming deck had already reached during the fade;
+      // JS must keep it, never reset/reload to the beginning.
+      "positionSeconds" to incoming.currentPosition.coerceAtLeast(0L) / 1000.0
+    ))
   }
 
   private fun <T> runOnMain(promise: Promise, action: () -> T) {
@@ -897,7 +902,10 @@ class LumaAudioEngineModule : Module() {
       "bufferedSeconds" to current.bufferedPosition.coerceAtLeast(0L) / 1000.0,
       "playbackRate" to current.playbackParameters.speed.toDouble(),
       "error" to lastError,
-      "isEnded" to (current.playbackState == Player.STATE_ENDED),
+      // While a crossfade is active the outgoing deck ending is expected;
+      // reporting isEnded made JS advance/reload the incoming track from 0
+      // (buffer + restart at the switch). Native promotes instead.
+      "isEnded" to (current.playbackState == Player.STATE_ENDED && !crossfadeActive),
       "decodedAudioFormat" to pcmProcessor?.getDecodedAudioFormat(),
       "estimatedBpm" to pcmProcessor?.getEstimatedBpm(),
       "incomingEstimatedBpm" to incomingPcmProcessor?.getEstimatedBpm()
