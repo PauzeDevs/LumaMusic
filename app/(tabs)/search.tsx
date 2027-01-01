@@ -55,7 +55,7 @@ export default function SearchScreen() {
     queries: moods.map((mood) => ({
       queryKey: ["youtubeMusic", "mood-art", mood.query],
       queryFn: ({ signal }) => searchYouTubeMusicTracks(mood.query, 3, signal),
-      enabled: !debouncedQuery,
+      enabled: !query.trim(),
       staleTime: 1000 * 60 * 30,
       retry: false
     }))
@@ -68,6 +68,8 @@ export default function SearchScreen() {
     queryFn: ({ signal }) => searchYouTubeMusicAll(debouncedQuery, signal),
     enabled: Boolean(debouncedQuery) && activeFilter === "All",
     staleTime: 15 * 60_000,
+    gcTime: 15 * 60_000,
+    placeholderData: (previous) => previous,
     retry: false
   });
   const songsQuery = useQuery({
@@ -75,6 +77,8 @@ export default function SearchScreen() {
     queryFn: ({ signal }) => searchYouTubeMusicTracks(debouncedQuery, 20, signal),
     enabled: Boolean(debouncedQuery) && activeFilter === "Songs",
     staleTime: 15 * 60_000,
+    gcTime: 15 * 60_000,
+    placeholderData: (previous) => previous,
     retry: false
   });
   const artistsQuery = useQuery({
@@ -82,6 +86,8 @@ export default function SearchScreen() {
     queryFn: ({ signal }) => searchYouTubeMusicArtists(debouncedQuery, 20, signal),
     enabled: Boolean(debouncedQuery) && activeFilter === "Artists",
     staleTime: 15 * 60_000,
+    gcTime: 15 * 60_000,
+    placeholderData: (previous) => previous,
     retry: false
   });
   const albumsQuery = useQuery({
@@ -89,6 +95,8 @@ export default function SearchScreen() {
     queryFn: ({ signal }) => searchYouTubeMusicAlbums(debouncedQuery, 20, signal),
     enabled: Boolean(debouncedQuery) && activeFilter === "Albums",
     staleTime: 15 * 60_000,
+    gcTime: 15 * 60_000,
+    placeholderData: (previous) => previous,
     retry: false
   });
   const playlistsQuery = useQuery({
@@ -96,6 +104,8 @@ export default function SearchScreen() {
     queryFn: ({ signal }) => searchYouTubeMusicPlaylists(debouncedQuery, 20, signal),
     enabled: Boolean(debouncedQuery) && activeFilter === "Playlists",
     staleTime: 15 * 60_000,
+    gcTime: 15 * 60_000,
+    placeholderData: (previous) => previous,
     retry: false
   });
 

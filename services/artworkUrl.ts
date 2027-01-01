@@ -60,3 +60,9 @@ export function safeArtworkParam(value: unknown): string {
   if (/^playlist-covers\/[A-Za-z0-9._-]+$/.test(raw)) return raw;
   return isAllowedArtworkUrl(raw) ? bestArtworkUrl(raw) : "";
 }
+
+/** Compatibility alias (PR #169 name); strips CDN flags after the size. */
+export function upgradeArtworkUrl(value: unknown): string {
+  if (typeof value !== "string" || !value) return "";
+  return bestArtworkUrl(value).replace(/(=w1200-h1200|=s1200|=w1200)(?:-[a-z0-9]+)+/g, "$1");
+}

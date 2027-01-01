@@ -468,8 +468,12 @@ async function searchPaged<T extends { id: string }>(
   signal?: AbortSignal
 ): Promise<T[]> {
   const payload = await searchRequest(query, params, signal);
+  const firstPage = mapItem(payload);
+  if (uniqueById(firstPage).length >= Math.ceil(limit * 0.6)) {
+    return uniqueById(firstPage).slice(0, limit);
+  }
   return collectSearchPages(
-    { items: mapItem(payload), continuationTokens: continuationTokens(payload) },
+    { items: firstPage, continuationTokens: continuationTokens(payload) },
     limit,
     async (continuation) => {
       const next = await innerTubePost(SEARCH_URL, { continuation }, { timeoutMs: SEARCH_TIMEOUT_MS, signal });
