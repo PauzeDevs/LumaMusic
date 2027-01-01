@@ -12,6 +12,7 @@ import type { ThemePalette } from "../theme/colors";
 import type { MusicTrack } from "../types/music";
 import { useTheme } from "../theme/useTheme";
 import { createCoalescedCall } from "../services/coalescedCall";
+import { useBottomContentPadding } from "../components/bottomChrome";
 
 const BANDS = [
   { label: "60", detail: "SUB BASS", frequency: "60 Hz" },
@@ -125,6 +126,7 @@ function getSourceQuality(track: MusicTrack | null, streamQuality: StreamQuality
 
 export default function AudioSettingsScreen() {
   const { colors, isDark } = useTheme();
+  const bottomPadding = useBottomContentPadding();
   const stylesForScreen = useMemo(() => makeStyles(colors, isDark), [colors, isDark]);
   const equalizerEnabled = usePreferencesStore((state) => state.equalizerEnabled);
   const equalizerBands = usePreferencesStore((state) => state.equalizerBands);
@@ -212,7 +214,7 @@ export default function AudioSettingsScreen() {
       <BackButton label="Back" fallback="/(tabs)/profile" />
       <Text style={stylesForScreen.title}>Audio Lab</Text>
     </View>
-    <ScrollView contentContainerStyle={stylesForScreen.content} showsVerticalScrollIndicator={false}>
+    <ScrollView contentContainerStyle={[stylesForScreen.content, { paddingBottom: bottomPadding }]} showsVerticalScrollIndicator={false}>
       <Text style={stylesForScreen.intro}>Shape the sound, tune the space, and keep your settings saved on this device.</Text>
       <View style={stylesForScreen.featureCard}>
         <View style={stylesForScreen.cardHeader}>

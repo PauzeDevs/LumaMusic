@@ -2,7 +2,7 @@ import { Ionicons } from "@react-native-vector-icons/ionicons/static";
 import { goBackOr } from "../components/navigation";
 import { LumaWordmark } from "../components/LumaWordmark";
 import { router } from "expo-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Alert, Animated, Easing, Image, ImageBackground, Linking, Modal, Pressable, ScrollView, Share, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { AppDialog, type AppDialogAction } from "../components/AppDialog";
 import { LinearGradient } from "expo-linear-gradient";
@@ -14,7 +14,8 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Artwork } from "../components/Artwork";
 import { AudioQualityBadge } from "../components/AudioQualityBadge";
 import { PageEntrance } from "../components/PageEntrance";
-import { getLyrics, getLyricSeekPosition, type LyricsState } from "../services/lyrics";
+import { getLyrics, getLyricSeekPosition, type LyricLine as LyricLineData, type LyricsState } from "../services/lyrics";
+import { artworkUrlForSize, bestArtworkUrl } from "../services/artworkUrl";
 import { translateLyricLines } from "../services/lyricsTranslation";
 import { usePlayerStore } from "../store/player";
 import type { ThemePalette } from "../theme/colors";
@@ -24,7 +25,7 @@ import { useAudioEngine } from "../providers/AudioPlayerProvider";
 
 export default function LyricsScreen() {
   const { colors, blurTint } = useTheme();
-  const styles = createStyles(colors);
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const motionStyle = usePreferencesStore((state) => state.motionStyle);
   const lyricsProvider = usePreferencesStore((state) => state.lyricsProvider);
   const setLyricsProvider = usePreferencesStore((state) => state.setLyricsProvider);
@@ -206,6 +207,19 @@ export default function LyricsScreen() {
     setSelectedLines(contiguousSelection(selectionAnchor, index, lyrics.lines.length));
   };
   const clearSelection = () => { setSelectionAnchor(null); setSelectedLines([]); };
+  const selectedSet = useMemo(() => new Set(selectedLines), [selectedLines]);
+  // Stable line callbacks (via refs) so memoized lines are not invalidated
+  // by the per-tick position re-render of this screen.
+  const lineActionRef = useRef({ selectionAnchor, toggleSelectLine, seekTo, lyricsSyncOffsetMs });
+  lineActionRef.current = { selectionAnchor, toggleSelectLine, seekTo, lyricsSyncOffsetMs };
+  const onPressLine = useCallback((index: number, time: number | null) => {
+    const action = lineActionRef.current;
+    if (action.selectionAnchor !== null) { action.toggleSelectLine(index); return; }
+    const seekPosition = getLyricSeekPosition(time, action.lyricsSyncOffsetMs);
+    if (seekPosition !== null) void action.seekTo(seekPosition);
+  }, []);
+  const onLongPressLine = useCallback((index: number) => { lineActionRef.current.toggleSelectLine(index); }, []);
+  const onLayoutLine = useCallback((index: number, y: number) => { lineOffsets.current[index] = y; }, []);
   const shareLyricImage = async () => {
     if (!track || !selectedTexts.length || !cardArtworkReady) return;
     try {
@@ -241,7 +255,7 @@ export default function LyricsScreen() {
 
   return (
     <PageEntrance>
-    <ImageBackground source={track?.artwork ? { uri: track.artwork } : require("../assets/lumamusic-icon.png")} style={styles.backdrop} imageStyle={styles.backdropImage} blurRadius={34}>
+    <ImageBackground source={track?.artwork ? { uri: artworkUrlForSize(track.artwork, 384) } : require("../assets/lumamusic-icon.png")} style={styles.backdrop} imageStyle={styles.backdropImage} blurRadius={34}>
       <View pointerEvents="none" style={styles.backdropScrim} />
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
       <View style={styles.topBar}>
@@ -269,19 +283,25 @@ export default function LyricsScreen() {
           <ScrollView ref={scrollRef} removeClippedSubviews={false} onLayout={(event) => { scrollViewportHeight.current = event.nativeEvent.layout.height; }} contentContainerStyle={styles.lyricList} showsVerticalScrollIndicator={false}
             onScrollBeginDrag={() => { if (isSynced) { scrollHeldRef.current = true; setScrollHeld(true); } }}>
             <View style={styles.topFadeSpace} />
-            {lyrics.lines.map((line, index) => {
-              const seekPosition = getLyricSeekPosition(line.time, lyricsSyncOffsetMs);
-              return <Animated.Text
+            {lyrics.lines.map((line, index) => (
+              <LyricLineRow
                 key={`${line.time ?? "plain"}-${index}`}
-                onLayout={(event) => { lineOffsets.current[index] = event.nativeEvent.layout.y; }}
-                onPress={selectionAnchor !== null ? () => toggleSelectLine(index) : seekPosition === null ? undefined : () => { void seekTo(seekPosition); }}
-                onLongPress={() => toggleSelectLine(index)}
-                accessibilityRole={seekPosition === null ? undefined : "button"}
-                accessibilityLabel={seekPosition === null ? undefined : `Seek to lyric: ${line.text}`}
-                accessibilityHint={seekPosition === null ? undefined : "Jumps playback to this line"}
-                style={[styles.lyricLine, !isSynced ? styles.plainLine : null, index === activeIndex ? [styles.activeLine, activeLineStyle] : null, activeIndex >= 0 && index < activeIndex ? styles.pastLine : null, selectedLines.includes(index) ? styles.selectedLine : null]}
-              >{line.words?.length ? line.words.map((word, wordIndex) => <Text key={`${word.time}-${wordIndex}`} style={index === activeIndex && wordIndex === activeWordIndex ? styles.activeWord : undefined}>{word.text}</Text>) : line.text}{translatedLines?.[index] && translatedLines[index] !== line.text ? <Text style={styles.translatedLine}>{"\n"}{translatedLines[index]}</Text> : null}</Animated.Text>;
-            })}
+                styles={styles}
+                index={index}
+                line={line}
+                active={index === activeIndex}
+                past={activeIndex >= 0 && index < activeIndex}
+                selected={selectedSet.has(index)}
+                plain={!isSynced}
+                selecting={selectionAnchor !== null}
+                activeWordIndex={index === activeIndex ? activeWordIndex : -1}
+                translated={translatedLines?.[index] && translatedLines[index] !== line.text ? translatedLines[index] : undefined}
+                activeLineStyle={index === activeIndex ? activeLineStyle : undefined}
+                onPressLine={onPressLine}
+                onLongPressLine={onLongPressLine}
+                onLayoutLine={onLayoutLine}
+              />
+            ))}
             {translationError ? <Text style={styles.translationNotice}>Translation unavailable. Try again later.</Text> : null}
             {translationLanguage && !translatedLines && !translationError ? <Text style={styles.translationNotice}>Translating lyrics…</Text> : null}
             <View style={styles.bottomFadeSpace} />
@@ -313,14 +333,14 @@ export default function LyricsScreen() {
       <Modal visible={sharePreviewOpen && Boolean(track)} animationType="fade" onRequestClose={() => setSharePreviewOpen(false)}>
         <View style={styles.shareRoot}>
           <ViewShot ref={lyricCardRef} options={{ format: "png", quality: 1 }} style={[styles.lyricCard, { width: cardWidth, height: cardHeight }]}>
-            {track?.artwork && cardArtworkStatus !== "failed" ? <Image source={{ uri: track.artwork }} style={[StyleSheet.absoluteFill, { transform: [{ scale: 1.35 }] }]} blurRadius={55} onLoad={() => setCardArtworkState({ uri: track.artwork, status: "loaded" })} onError={() => setCardArtworkState({ uri: track.artwork, status: "failed" })} /> : null}
+            {track?.artwork && cardArtworkStatus !== "failed" ? <Image source={{ uri: bestArtworkUrl(track.artwork) }} style={[StyleSheet.absoluteFill, { transform: [{ scale: 1.35 }] }]} blurRadius={55} onLoad={() => setCardArtworkState({ uri: track.artwork, status: "loaded" })} onError={() => setCardArtworkState({ uri: track.artwork, status: "failed" })} /> : null}
             <LinearGradient colors={["rgba(0,0,0,0.12)", "rgba(0,0,0,0.38)", "rgba(0,0,0,0.62)"]} locations={[0, 0.55, 1]} style={StyleSheet.absoluteFill} />
             <View style={styles.lyricInnerCard}>
               <View style={styles.lyricCardBody}>
                 {selectedTexts.map((text, i) => <Text key={i} adjustsFontSizeToFit minimumFontScale={0.6} style={[styles.lyricCardLine, { fontSize: cardFontSize, lineHeight: Math.round(cardFontSize * 1.22) }]}>{text}</Text>)}
               </View>
               <View style={styles.lyricCardFooter}>
-                {track?.artwork && cardArtworkStatus !== "failed" ? <Image source={{ uri: track.artwork }} style={styles.lyricCardArtwork} onLoad={() => setCardArtworkState({ uri: track.artwork, status: "loaded" })} onError={() => setCardArtworkState({ uri: track.artwork, status: "failed" })} /> : <View style={[styles.lyricCardArtwork, styles.lyricCardArtworkFallback]}><Ionicons name="musical-notes" size={26} color="#FFFFFF" /></View>}
+                {track?.artwork && cardArtworkStatus !== "failed" ? <Image source={{ uri: artworkUrlForSize(track.artwork, 192) }} style={styles.lyricCardArtwork} onLoad={() => setCardArtworkState({ uri: track.artwork, status: "loaded" })} onError={() => setCardArtworkState({ uri: track.artwork, status: "failed" })} /> : <View style={[styles.lyricCardArtwork, styles.lyricCardArtworkFallback]}><Ionicons name="musical-notes" size={26} color="#FFFFFF" /></View>}
                 <View style={{ flex: 1 }}>
                   <Text style={styles.lyricCardTitle} numberOfLines={1}>{track?.title?.toUpperCase()}</Text>
                   <Text style={styles.lyricCardArtist} numberOfLines={1}>{track?.artist}</Text>
@@ -343,13 +363,55 @@ export default function LyricsScreen() {
   );
 }
 
+type LyricsStyles = ReturnType<typeof createStyles>;
+
+/**
+ * One lyric line, memoized: the screen re-renders on every position tick,
+ * but only the active/past/selected lines change props, so the rest of a
+ * long lyric sheet does not re-render (or re-map its words) per tick.
+ */
+const LyricLineRow = memo(function LyricLineRow({ styles, index, line, active, past, selected, plain, selecting, activeWordIndex, translated, activeLineStyle, onPressLine, onLongPressLine, onLayoutLine }: {
+  styles: LyricsStyles;
+  index: number;
+  line: LyricLineData;
+  active: boolean;
+  past: boolean;
+  selected: boolean;
+  plain: boolean;
+  selecting: boolean;
+  activeWordIndex: number;
+  translated?: string;
+  activeLineStyle?: object;
+  onPressLine: (index: number, time: number | null) => void;
+  onLongPressLine: (index: number) => void;
+  onLayoutLine: (index: number, y: number) => void;
+}) {
+  const seekable = line.time !== null;
+  return (
+    <Animated.Text
+      onLayout={(event) => onLayoutLine(index, event.nativeEvent.layout.y)}
+      onPress={selecting || seekable ? () => onPressLine(index, line.time) : undefined}
+      onLongPress={() => onLongPressLine(index)}
+      accessibilityRole={seekable ? "button" : undefined}
+      accessibilityLabel={seekable ? `Seek to lyric: ${line.text}` : undefined}
+      accessibilityHint={seekable ? "Jumps playback to this line" : undefined}
+      style={[styles.lyricLine, plain ? styles.plainLine : null, active ? [styles.activeLine, activeLineStyle] : null, past ? styles.pastLine : null, selected ? styles.selectedLine : null]}
+    >
+      {active && line.words?.length
+        ? line.words.map((word, wordIndex) => <Text key={`${word.time}-${wordIndex}`} style={wordIndex === activeWordIndex ? styles.activeWord : undefined}>{word.text}</Text>)
+        : line.text}
+      {translated ? <Text style={styles.translatedLine}>{"\n"}{translated}</Text> : null}
+    </Animated.Text>
+  );
+});
+
 function createStyles(colors: ThemePalette) { return StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: "#090A0D" },
   backdropImage: { opacity: 0.62, transform: [{ scale: 1.12 }] },
   backdropScrim: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(7,8,12,0.78)" },
   safe: { flex: 1, backgroundColor: "transparent", paddingHorizontal: 22 },
   topBar: { height: 58, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  iconButton: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+  iconButton: { width: 48, height: 48, alignItems: "center", justifyContent: "center" },
   topTitle: { alignItems: "center", gap: 2 },
   topActions: { flexDirection: "row", alignItems: "center", gap: 7 },
   eyebrow: { color: "rgba(255,255,255,0.62)", fontSize: 8, fontWeight: "800", letterSpacing: 2 },
@@ -366,7 +428,7 @@ function createStyles(colors: ThemePalette) { return StyleSheet.create({
   stateIcon: { width: 58, height: 58, borderRadius: 20, backgroundColor: "rgba(255,255,255,0.08)", alignItems: "center", justifyContent: "center", marginBottom: 18, borderWidth: 1, borderColor: "rgba(255,255,255,0.1)" },
   stateTitle: { color: "#FFFFFF", fontSize: 20, fontWeight: "600", textAlign: "center" },
   stateBody: { color: "rgba(255,255,255,0.66)", fontSize: 15, lineHeight: 20, textAlign: "center", marginTop: 8, maxWidth: 300 },
-  retryButton: { marginTop: 18, borderRadius: 18, paddingHorizontal: 18, paddingVertical: 10, backgroundColor: "rgba(255,255,255,0.12)" },
+  retryButton: { marginTop: 18, borderRadius: 18, paddingHorizontal: 18, minHeight: 48, justifyContent: "center", backgroundColor: "rgba(255,255,255,0.12)" },
   retryText: { color: "#FFFFFF", fontSize: 15, fontWeight: "600" },
   lyricList: { paddingHorizontal: 4 },
   topFadeSpace: { height: 190 },
@@ -375,7 +437,7 @@ function createStyles(colors: ThemePalette) { return StyleSheet.create({
   activeLine: { color: "#FFFFFF", textShadowColor: "rgba(255,255,255,0.22)", textShadowRadius: 16 },
   activeWord: { color: "#FFFFFF", textShadowColor: "rgba(255,255,255,0.55)", textShadowRadius: 18 },
   selectedLine: { color: "#FFFFFF", backgroundColor: "rgba(250,45,72,0.28)", borderRadius: 8, overflow: "hidden" },
-  shareLyricsButton: { flexDirection: "row", alignItems: "center", gap: 7, backgroundColor: "#FA2D48", borderRadius: 999, paddingHorizontal: 16, minHeight: 42 },
+  shareLyricsButton: { flexDirection: "row", alignItems: "center", gap: 7, backgroundColor: "#FA2D48", borderRadius: 999, paddingHorizontal: 16, minHeight: 48 },
   shareLyricsText: { color: "#FFFFFF", fontSize: 15, fontWeight: "700" },
   shareRoot: { flex: 1, backgroundColor: "#000000", alignItems: "center", justifyContent: "center", paddingHorizontal: 20 },
   lyricCard: { borderRadius: 28, overflow: "hidden", backgroundColor: "#1C1C1E", padding: 22, justifyContent: "center" },
@@ -401,16 +463,16 @@ function createStyles(colors: ThemePalette) { return StyleSheet.create({
   pastLine: { color: "rgba(255,255,255,0.42)" },
   providerFooter: { paddingHorizontal: 10, paddingVertical: 12, backgroundColor: "rgba(8,9,13,0.26)" },
   syncControlRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 9 },
-  syncCaption: { color: "rgba(255,255,255,0.48)", fontSize: 8, fontWeight: "800", letterSpacing: 1.2 },
+  syncCaption: { color: "rgba(255,255,255,0.66)", fontSize: 10, fontWeight: "800", letterSpacing: 1.2 },
   syncControls: { flexDirection: "row", alignItems: "center", gap: 9 },
-  syncButton: { width: 27, height: 27, borderRadius: 14, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(255,255,255,0.11)" },
-  syncValue: { color: "#FFFFFF", fontSize: 10, fontWeight: "700", minWidth: 43, textAlign: "center", fontVariant: ["tabular-nums"] },
-  syncReset: { paddingHorizontal: 7, paddingVertical: 6 },
-  syncResetText: { color: colors.accent, fontSize: 8, fontWeight: "800", letterSpacing: 0.8 },
-  providerText: { color: "rgba(255,255,255,0.48)", fontSize: 9, textAlign: "center" },
+  syncButton: { width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center", backgroundColor: "rgba(255,255,255,0.11)" },
+  syncValue: { color: "#FFFFFF", fontSize: 13, fontWeight: "700", minWidth: 43, textAlign: "center", fontVariant: ["tabular-nums"] },
+  syncReset: { paddingHorizontal: 10, minHeight: 48, justifyContent: "center" },
+  syncResetText: { color: colors.accent, fontSize: 11, fontWeight: "800", letterSpacing: 0.8 },
+  providerText: { color: "rgba(255,255,255,0.66)", fontSize: 11, textAlign: "center" },
   attribution: { color: "#FFFFFF", fontSize: 10, textAlign: "center", marginTop: 5, fontWeight: "600" },
   bottomBar: { height: 54, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  backToPlayer: { flexDirection: "row", alignItems: "center", gap: 5 },
+  backToPlayer: { flexDirection: "row", alignItems: "center", gap: 5, minHeight: 48, paddingHorizontal: 4 },
   backText: { color: "rgba(255,255,255,0.75)", fontSize: 15, fontWeight: "500" },
   syncLabel: { color: "rgba(255,255,255,0.5)", fontSize: 13, fontWeight: "400" }
 }); }

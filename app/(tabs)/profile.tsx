@@ -13,6 +13,7 @@ import { usePreferencesStore } from "../../store/preferences";
 import { useLibraryStore } from "../../store/library";
 import { router } from "expo-router";
 import { useMemo, useState } from "react";
+import { useBottomContentPadding } from "../../components/bottomChrome";
 
 const settings = [
   { icon: "stats-chart-outline", title: "Listening Stats", subtitle: "Your Replay, listening time and top tracks", keywords: "recap replay minutes plays top songs artists" },
@@ -28,6 +29,7 @@ const settings = [
 
 export default function ProfileScreen() {
   const { colors, isDark } = useTheme();
+  const bottomPadding = useBottomContentPadding(true);
   const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
   const currentTrack = usePlayerStore((state) => state.currentTrack);
   const isPlaying = usePlayerStore((state) => state.isPlaying);
@@ -58,7 +60,7 @@ export default function ProfileScreen() {
   };
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: bottomPadding }]} showsVerticalScrollIndicator={false}>
         <ScreenHeader title="Profile" horizontalPadding={0} />
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingBottom: 26 }}>
           <GlassActionPill icon="stats-chart-outline" label="Your stats" onPress={() => router.navigate("/stats")} active />

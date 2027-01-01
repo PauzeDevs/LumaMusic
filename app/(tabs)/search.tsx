@@ -1,6 +1,6 @@
 import { Ionicons } from "@react-native-vector-icons/ionicons/static";
-import { useQuery } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useQueries, useQuery } from "@tanstack/react-query";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { router } from "expo-router";
 import { Animated, Image, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { pushOnce } from "../../components/navigation";
@@ -11,6 +11,9 @@ import { ScrollReveal } from "../../components/ScrollReveal";
 import { SiriRefreshOverlay, useSiriRefresh } from "../../components/SiriRefresh";
 import { TrackRow } from "../../components/TrackRow";
 import { LumaWordmark } from "../../components/LumaWordmark";
+import { Artwork } from "../../components/Artwork";
+import { useBottomContentPadding } from "../../components/bottomChrome";
+import { artworkUrlForSize } from "../../services/artworkUrl";
 import { GlassSegmentedPill } from "../../components/GlassPills";
 import { ScreenHeader } from "../../components/ScreenHeader";
 import type { ThemePalette } from "../../theme/colors";
@@ -46,9 +49,19 @@ export default function SearchScreen() {
   const [query, setQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
   const [activeFilter, setActiveFilter] = useState<SearchFilter>("All");
+  const bottomPadding = useBottomContentPadding(true);
+  const debouncedRef = useRef("");
+  debouncedRef.current = debouncedQuery;
 
   useEffect(() => {
-    const timer = setTimeout(() => setDebouncedQuery(query.trim()), 120);
+    const trimmed = query.trim();
+    // Clearing is instant (browse comes straight back) and the first
+    // search of a session fires fast; refining an existing query waits
+    // ~300ms so half-typed terms don't burn requests or flash stale
+    // results. Submitting the keyboard search also fires immediately.
+    if (!trimmed) { setDebouncedQuery(""); return; }
+    const delay = debouncedRef.current ? 300 : 120;
+    const timer = setTimeout(() => setDebouncedQuery(trimmed), delay);
     return () => clearTimeout(timer);
   }, [query]);
 
@@ -119,6 +132,11 @@ export default function SearchScreen() {
     : activeFilter === "Artists" ? artists.length
     : activeFilter === "Albums" ? albums.length : playlists.length;
 
+  // Placeholder data keeps the previous query's results on screen while
+  // the next loads; they must never pose as results for the new query.
+  const stale = Boolean(debouncedQuery) && count > 0 &&
+    (visibleQueries.some((item) => item.isPlaceholderData) || query.trim() !== debouncedQuery);
+
   // Pull-to-refresh only refetches this screen's visible search queries.
   const refreshSearch = useCallback(async () => {
     if (!debouncedQuery) return;
@@ -174,14 +192,14 @@ export default function SearchScreen() {
         removeClippedSubviews
         onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: true })}
         scrollEventThrottle={8}
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[styles.content, { paddingBottom: bottomPadding }]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.text} colors={[colors.accent]} progressBackgroundColor={colors.surface} />}
         ListHeaderComponent={<>
         <ScrollReveal scrollY={scrollY}>
           <ScreenHeader title="Search" horizontalPadding={0} trailing={
-            <Pressable onPress={() => router.navigate("/(tabs)/profile")} accessibilityRole="button" accessibilityLabel="Your profile" hitSlop={8}>
+            <Pressable onPress={() => router.navigate("/(tabs)/profile")} accessibilityRole="button" accessibilityLabel="Your profile" hitSlop={10}>
               <Ionicons name="person-circle-outline" size={34} color={colors.accent} />
             </Pressable>
           } />
@@ -196,12 +214,13 @@ export default function SearchScreen() {
               placeholderTextColor={colors.subtle}
               style={styles.input}
               returnKeyType="search"
+              onSubmitEditing={() => setDebouncedQuery(query.trim())}
               autoCorrect={false}
               autoCapitalize="none"
               accessibilityLabel="Search songs, artists, albums and playlists"
             />
             {query.length > 0 ? (
-              <Pressable onPress={() => { setQuery(""); setActiveFilter("All"); inputRef.current?.focus(); }} hitSlop={10} accessibilityRole="button" accessibilityLabel="Clear search">
+              <Pressable onPress={() => { setQuery(""); setDebouncedQuery(""); setActiveFilter("All"); inputRef.current?.focus(); }} hitSlop={14} style={styles.clearButton} accessibilityRole="button" accessibilityLabel="Clear search">
                 <Ionicons name="close-circle" size={19} color={colors.muted} />
               </Pressable>
             ) : null}
@@ -257,9 +276,9 @@ export default function SearchScreen() {
             <View style={styles.resultsHeader}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.sectionTitle}>Search results</Text>
-                <Text style={styles.sectionHint} numberOfLines={1}>For “{debouncedQuery}”</Text>
+                <Text style={styles.sectionHint} numberOfLines={1}>{stale ? `Previous results — updating for “${query.trim()}”…` : `For “${debouncedQuery}”`}</Text>
               </View>
-              {count > 0 || (!loading && !error) ? <Text style={styles.resultCount}>{count} found</Text> : null}
+              {!stale && (count > 0 || (!loading && !error)) ? <Text style={styles.resultCount}>{count} found</Text> : null}
             </View>
             {loading && count === 0 ? <View style={styles.stateCard}><Ionicons name="search" size={24} color={colors.muted} /><Text style={styles.stateTitle}>Searching everything</Text><Text style={styles.stateText}>Finding tracks, artists, albums and playlists</Text></View> : null}
             {error ? <View style={styles.stateCard}><Ionicons name="cloud-offline-outline" size={24} color={colors.danger} /><Text style={styles.stateTitle}>Search couldn't load</Text><Text style={styles.stateText}>{error instanceof Error ? error.message : "Check your connection and try again."}</Text></View> : null}
@@ -281,15 +300,18 @@ export default function SearchScreen() {
         )}
         </>}
         renderItem={({ item }) => {
-          if (item.kind === "heading") return <Text style={[styles.groupTitle, styles.groupHeading]} accessibilityRole="header">{item.title}</Text>;
-          if (item.kind === "song") { const track = songs[item.index]; return track ? <TrackRow track={track} index={item.index} showIndex queue={songs} /> : null; }
-          if (item.kind === "artist") { const artist = artists[item.index]; return artist ? <ArtistRow artist={artist} /> : null; }
-          if (item.kind === "playlist") { const playlist = playlists[item.index]; return playlist ? <PlaylistRow playlist={playlist} /> : null; }
-          return (
+          const wrap = (node: ReactNode) => stale
+            ? <View style={styles.staleResults} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">{node}</View>
+            : <>{node}</>;
+          if (item.kind === "heading") return wrap(<Text style={[styles.groupTitle, styles.groupHeading]} accessibilityRole="header">{item.title}</Text>);
+          if (item.kind === "song") { const track = songs[item.index]; return track ? wrap(<TrackRow track={track} index={item.index} showIndex queue={songs} />) : null; }
+          if (item.kind === "artist") { const artist = artists[item.index]; return artist ? wrap(<ArtistRow artist={artist} />) : null; }
+          if (item.kind === "playlist") { const playlist = playlists[item.index]; return playlist ? wrap(<PlaylistRow playlist={playlist} />) : null; }
+          return wrap(
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.albumRail} style={styles.resultGroup}>
               {albums.map((album) => (
                 <Pressable key={album.id} onPress={() => pushOnce({ pathname: "/release/[id]", params: { id: album.browseId, title: album.title, artwork: album.artwork ?? "", kind: album.kind, subtitle: album.subtitle, artist: album.artist ?? "" } })} style={styles.albumCard} accessibilityRole="button" accessibilityLabel={`Open ${album.title}`}>
-                  {album.artwork ? <Image source={{ uri: album.artwork }} style={styles.albumArt} /> : <View style={styles.albumArtFallback}><Ionicons name="disc-outline" size={28} color={colors.muted} /></View>}
+                  {album.artwork ? <Artwork uri={album.artwork} size={126} radius={12} /> : <View style={styles.albumArtFallback}><Ionicons name="disc-outline" size={28} color={colors.muted} /></View>}
                   <Text numberOfLines={2} style={styles.albumTitle}>{album.title}</Text>
                   <Text numberOfLines={1} style={styles.albumSubtitle}>{album.subtitle}</Text>
                 </Pressable>
@@ -307,6 +329,8 @@ export default function SearchScreen() {
 function createStyles(colors: ThemePalette) { return StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   content: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 120 },
+  staleResults: { opacity: 0.45 },
+  clearButton: { minWidth: 24, minHeight: 24, alignItems: "center", justifyContent: "center" },
   topLine: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 9, marginBottom: 18 },
   title: { color: colors.text, fontSize: 31, fontWeight: "800", letterSpacing: -1.1 },
   profileButton: { width: 38, height: 38, borderRadius: 20, backgroundColor: colors.surface, alignItems: "center", justifyContent: "center" },
@@ -334,7 +358,7 @@ function createStyles(colors: ThemePalette) { return StyleSheet.create({
   categoryError: { minHeight: 76, borderRadius: 14, backgroundColor: colors.surface, padding: 13, marginBottom: 10, flexDirection: "row", alignItems: "center", gap: 12 },
   categoryErrorTitle: { color: colors.text, fontSize: 12, fontWeight: "800" },
   categoryErrorText: { color: colors.muted, fontSize: 10, marginTop: 4, flexShrink: 1 },
-  retryButton: { minHeight: 34, paddingHorizontal: 11, borderRadius: 18, backgroundColor: colors.surfaceSoft, flexDirection: "row", alignItems: "center", gap: 5 },
+  retryButton: { minHeight: 48, paddingHorizontal: 11, borderRadius: 18, backgroundColor: colors.surfaceSoft, flexDirection: "row", alignItems: "center", gap: 5 },
   retryText: { color: colors.text, fontSize: 10, fontWeight: "800" },
   resultGroup: { marginBottom: 25 },
   groupHeading: { marginTop: 18 },

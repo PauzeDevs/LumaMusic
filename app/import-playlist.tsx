@@ -16,6 +16,7 @@ import { getYouTubeMusicPlaylistTracks, searchYouTubeMusicTracks } from "../serv
 import type { MusicTrack } from "../types/music";
 import { useLibraryStore } from "../store/library";
 import { BackButton } from "../components/BackButton";
+import { useBottomContentPadding } from "../components/bottomChrome";
 
 type Match = { entry: ImportedPlaylistEntry; track: MusicTrack; index: number };
 type ImportSource = { provider: string; sourceRef?: string; syncPlaylistId?: string };
@@ -26,6 +27,7 @@ const MATCH_BATCH = 5;
 
 export default function ImportPlaylistScreen() {
   const { colors } = useTheme();
+  const bottomPadding = useBottomContentPadding();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const params = useLocalSearchParams<{ url?: string; service?: string }>();
   const [playlistName, setPlaylistName] = useState("Imported playlist");
@@ -358,7 +360,7 @@ export default function ImportPlaylistScreen() {
         <BackButton label="Back" fallback="/(tabs)/library" />
         <Text style={styles.title}>Import Playlist</Text>
       </View>
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: bottomPadding }]} keyboardShouldPersistTaps="handled">
         <View style={styles.introCard}>
           <Ionicons name="swap-horizontal" size={24} color={colors.accent} />
           <Text style={styles.introTitle}>Bring your playlists over.</Text>
