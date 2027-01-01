@@ -82,7 +82,7 @@ test("failed sources are remembered so recovery skips the same blocked upload", 
 test("extraction latency constants stay bounded (no 7s/800ms fixed taxes)", () => {
   const source = readFileSync(new URL("../services/youtubePlayback.ts", import.meta.url), "utf8");
   assert.match(source, /INNERTUBE_PROFILE_TIMEOUT_MS = 5_000/);
-  assert.match(source, /NEWPIPE_GRACE_MS = 300/);
-  assert.match(source, /MANIFEST_GRACE_MS = 300/);
+  assert.match(source, /NEWPIPE_GRACE_MS = 120/);
+  assert.match(source, /MANIFEST_GRACE_MS = 120/);
   assert.doesNotMatch(source, /setTimeout\(\(\) => resolve\(null\), 800\)/);
 });

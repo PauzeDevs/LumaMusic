@@ -1,5 +1,6 @@
 import { Ionicons } from "@react-native-vector-icons/ionicons/static";
-import { memo, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { prefetchTrackStream } from "../services/streamPrefetch";
 import { Alert, Animated, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import type { MusicTrack } from "../types/music";
 import type { LocalPlaylist } from "../store/library";
@@ -34,6 +35,13 @@ export const TrackRow = memo(function TrackRow({ track, index, showIndex = false
   const addTrackToPlaylist = useLibraryStore((state) => state.addTrackToPlaylist);
   const removeTrackFromPlaylist = useLibraryStore((state) => state.removeTrackFromPlaylist);
   const { playTrack } = useAudioEngine();
+
+  // Likely-tap prefetch: top visible rows resolve their stream URL ahead
+  // of the tap (bounded queue/concurrency, off under Data Saver), so the
+  // tap itself skips extraction and starts from cache.
+  useEffect(() => {
+    if (index !== undefined && index < 6) prefetchTrackStream(track, 1);
+  }, [track, index]);
 
   const animatePress = (pressed: boolean) => {
     if (motionStyle === "off") return;
@@ -73,7 +81,7 @@ export const TrackRow = memo(function TrackRow({ track, index, showIndex = false
         {showIndex ? <Text style={[styles.index, isCurrent && { color: colors.accent }]}>{String((index ?? 0) + 1).padStart(2, "0")}</Text> : null}
         <Pressable
           onPress={handlePlay}
-          onPressIn={() => animatePress(true)}
+          onPressIn={() => { animatePress(true); prefetchTrackStream(track, 10); }}
           onPressOut={() => animatePress(false)}
           style={styles.main}
           accessibilityRole="button"

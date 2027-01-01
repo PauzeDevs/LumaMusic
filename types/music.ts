@@ -8,6 +8,8 @@ export type MusicTrack = {
   isStreamable?: boolean; permalink?: string; genre?: string; playCount?: number; album?: string;
   /** UC… artist channel id and artist photo, when the source provides them (not song artwork). */
   artistId?: string; artistArtwork?: string;
+  /** Optional audio features for Automix/Autoplay when a source provides them. */
+  bpm?: number; musicalKey?: string; energy?: number;
 };
 export type MusicPlaylist = {
   id: string; title: string; subtitle: string; artwork: string; trackIds: string[];

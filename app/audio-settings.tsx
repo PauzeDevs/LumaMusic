@@ -2,7 +2,8 @@ import { Ionicons } from "@react-native-vector-icons/ionicons/static";
 import { BackButton } from "../components/BackButton";
 import { router } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { deleteOpenRouterApiKey, hasOpenRouterApiKey, setOpenRouterApiKey } from "../services/openRouterKeyStore";
 import { addNativeAudioStateListener, isNativeAudioEngineAvailable } from "../modules/luma-audio-engine/src";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { usePlayerStore, type StreamQuality } from "../store/player";
@@ -143,6 +144,17 @@ export default function AudioSettingsScreen() {
   const audioQuality = usePreferencesStore((state) => state.audioQuality);
   const setAudioQuality = usePreferencesStore((state) => state.setAudioQuality);
   const setCrossfadeDurationSeconds = usePreferencesStore((state) => state.setCrossfadeDurationSeconds);
+  const automixEnabled = usePreferencesStore((state) => state.automixEnabled);
+  const setAutomixEnabled = usePreferencesStore((state) => state.setAutomixEnabled);
+  const automixDurationSeconds = usePreferencesStore((state) => state.automixDurationSeconds);
+  const setAutomixDurationSeconds = usePreferencesStore((state) => state.setAutomixDurationSeconds);
+  const automixAiEnabled = usePreferencesStore((state) => state.automixAiEnabled);
+  const setAutomixAiEnabled = usePreferencesStore((state) => state.setAutomixAiEnabled);
+  const autoplayEnabled = usePreferencesStore((state) => state.autoplayEnabled);
+  const setAutoplayEnabled = usePreferencesStore((state) => state.setAutoplayEnabled);
+  const [openRouterKeyDraft, setOpenRouterKeyDraft] = useState("");
+  const [openRouterKeySaved, setOpenRouterKeySaved] = useState(false);
+  useEffect(() => { void hasOpenRouterApiKey().then(setOpenRouterKeySaved).catch(() => undefined); }, []);
   const spatialBalance = usePreferencesStore((state) => state.spatialBalance);
   const setSpatialBalance = usePreferencesStore((state) => state.setSpatialBalance);
   const reverbPreset = usePreferencesStore((state) => state.reverbPreset);
@@ -291,6 +303,48 @@ export default function AudioSettingsScreen() {
           <Text style={stylesForScreen.smallNote}>{autoCrossfadeEnabled ? "Auto crossfade on" : "Auto crossfade off"} · {crossfadeDurationSeconds}s</Text>
           <Text style={stylesForScreen.smallNote}>Android streaming</Text>
         </View>
+      </View>
+
+      <View style={stylesForScreen.featureCard}>
+        <View style={stylesForScreen.cardHeader}>
+          <View style={stylesForScreen.cardIcon}><Ionicons name="git-merge-outline" size={21} color={colors.accent} /></View>
+          <View style={{ flex: 1 }}><Text style={stylesForScreen.cardEyebrow}>DJ transitions</Text><Text style={stylesForScreen.cardTitle}>Automix</Text></View>
+          <Pressable accessibilityRole="switch" accessibilityLabel="Automix" accessibilityState={{ checked: automixEnabled }} onPress={() => setAutomixEnabled(!automixEnabled)} style={[stylesForScreen.toggle, automixEnabled && stylesForScreen.toggleOn]}>
+            <View style={[stylesForScreen.toggleDot, automixEnabled && stylesForScreen.toggleDotOn]} />
+          </Pressable>
+        </View>
+        <Text style={stylesForScreen.cardSub}>Beatmatched blends like Apple Music Automix: tempo stretch, beat-aligned start, bass EQ swap and an equal-power fade, planned from each song's BPM/key/energy. When tempo is unknown it honestly falls back to a timed crossfade. Also toggleable above the queue.</Text>
+        <View style={{ marginTop: 18 }}>
+          <Text style={stylesForScreen.sectionLabel}>Blend length</Text>
+          <View style={stylesForScreen.presetRow}>
+            {[6, 8, 10, 12].map((seconds) => <Pressable key={seconds} disabled={!automixEnabled} onPress={() => setAutomixDurationSeconds(seconds)} style={[stylesForScreen.presetChip, automixDurationSeconds === seconds && { borderColor: colors.accent, backgroundColor: colors.surface }, !automixEnabled && { opacity: 0.4 }]} accessibilityRole="radio" accessibilityLabel={`Automix ${seconds} seconds`} accessibilityState={{ selected: automixDurationSeconds === seconds, disabled: !automixEnabled }}><Text style={[stylesForScreen.presetText, automixDurationSeconds === seconds && { color: colors.accent }]}>{seconds}s</Text></Pressable>)}
+          </View>
+        </View>
+        <View style={[stylesForScreen.cardHeader, { marginTop: 18 }]}>
+          <View style={{ flex: 1 }}>
+            <Text style={stylesForScreen.sectionLabel}>Autoplay similar songs</Text>
+            <Text style={stylesForScreen.cardSub}>When the queue ends, keep playing same-genre/similar songs from the catalogue, mixing familiar and new artists. No recent repeats.</Text>
+          </View>
+          <Pressable accessibilityRole="switch" accessibilityLabel="Autoplay" accessibilityState={{ checked: autoplayEnabled }} onPress={() => setAutoplayEnabled(!autoplayEnabled)} style={[stylesForScreen.toggle, autoplayEnabled && stylesForScreen.toggleOn]}>
+            <View style={[stylesForScreen.toggleDot, autoplayEnabled && stylesForScreen.toggleDotOn]} />
+          </Pressable>
+        </View>
+        <View style={[stylesForScreen.cardHeader, { marginTop: 18 }]}>
+          <View style={{ flex: 1 }}>
+            <Text style={stylesForScreen.sectionLabel}>AI transition planner (optional)</Text>
+            <Text style={stylesForScreen.cardSub}>Your own OpenRouter key. AI only sees BPM/key/energy and picks transition settings; the engine executes them. No key = rule planner, Automix still works.</Text>
+          </View>
+          <Pressable accessibilityRole="switch" accessibilityLabel="AI transition planner" accessibilityState={{ checked: automixAiEnabled }} onPress={() => setAutomixAiEnabled(!automixAiEnabled)} style={[stylesForScreen.toggle, automixAiEnabled && stylesForScreen.toggleOn]}>
+            <View style={[stylesForScreen.toggleDot, automixAiEnabled && stylesForScreen.toggleDotOn]} />
+          </Pressable>
+        </View>
+        {automixAiEnabled ? <View style={{ marginTop: 12 }}>
+          <TextInput value={openRouterKeyDraft} onChangeText={setOpenRouterKeyDraft} placeholder={openRouterKeySaved ? "OpenRouter key saved in keystore" : "Paste your OpenRouter API key"} placeholderTextColor={colors.subtle} secureTextEntry autoCapitalize="none" autoCorrect={false} accessibilityLabel="OpenRouter API key" style={{ color: colors.text, borderWidth: 1, borderColor: colors.border, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, fontSize: 13 }} />
+          <View style={{ flexDirection: "row", gap: 8, marginTop: 8 }}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Save OpenRouter key" onPress={() => { void setOpenRouterApiKey(openRouterKeyDraft).then((ok) => { setOpenRouterKeySaved(ok); if (ok) setOpenRouterKeyDraft(""); }); }} style={[stylesForScreen.presetChip, { borderColor: colors.accent }]}><Text style={[stylesForScreen.presetText, { color: colors.accent }]}>Save key</Text></Pressable>
+            {openRouterKeySaved ? <Pressable accessibilityRole="button" accessibilityLabel="Remove OpenRouter key" onPress={() => { void deleteOpenRouterApiKey().then(() => setOpenRouterKeySaved(false)); }} style={stylesForScreen.presetChip}><Text style={stylesForScreen.presetText}>Remove key</Text></Pressable> : null}
+          </View>
+        </View> : null}
       </View>
 
       <View style={stylesForScreen.featureCard}>

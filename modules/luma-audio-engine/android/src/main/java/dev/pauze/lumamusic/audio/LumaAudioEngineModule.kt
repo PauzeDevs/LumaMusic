@@ -46,6 +46,14 @@ class LumaAudioEngineModule : Module() {
   // 50ms forever: beat alignment and a stalled (buffering) deck. 0 = unset.
   private var crossfadeBeatDeadlineMs = 0L
   private var crossfadeStallDeadlineMs = 0L
+  // Automix plan being executed (validated/clamped in JS, re-clamped here:
+  // the bridge is not trusted with extreme rates/EQ). Defaults = plain
+  // equal-power crossfade, so startCrossfade(duration) behaves as before.
+  private var planCurve = "equalPower"
+  private var planTempoStretch = 1.0
+  private var planBassSwapDb = 0.0
+  private var planBeatAlign = true
+  private var planIncomingOffsetMs = 0L
   private var audioLabEnabled = false
   private var audioLabBands = FloatArray(5)
   private var audioLabPreamp = 0f
@@ -180,9 +188,10 @@ class LumaAudioEngineModule : Module() {
           crossfadeProgressMs = (crossfadeProgressMs + 50L).coerceAtMost(crossfadeDurationMs)
           val progress = if (crossfadeDurationMs <= 0L) 1f
             else crossfadeProgressMs.toFloat() / crossfadeDurationMs.toFloat()
-          val levels = LumaCrossfadeCurve.levels(progress)
+          val levels = LumaCrossfadeCurve.levels(planCurve, progress)
           outgoing.volume = levels.first * userVolume
           incoming.volume = levels.second * userVolume
+          applyAutomixPlanAt(progress, outgoing, incoming)
           if (crossfadeProgressMs >= crossfadeDurationMs) promoteIncomingPlayer()
           else handler.postDelayed(this, 50L)
         }
@@ -400,7 +409,7 @@ class LumaAudioEngineModule : Module() {
       }
     }
 
-    AsyncFunction("startCrossfade") { durationSeconds: Double, promise: Promise ->
+    AsyncFunction("startCrossfade") { durationSeconds: Double, plan: Map<String, Any?>?, promise: Promise ->
       runOnMain(promise) {
         require(durationSeconds.isFinite() && durationSeconds in 1.0..12.0) {
           "Crossfade duration must be between 1 and 12 seconds."
@@ -414,8 +423,17 @@ class LumaAudioEngineModule : Module() {
         require(outgoing.isPlaying) { "The current track is not playing." }
         crossfadeDurationMs = (durationSeconds * 1000.0).toLong()
         crossfadeProgressMs = 0L
+        // Re-clamp the plan natively; JS validation is not a safety boundary.
+        planCurve = (plan?.get("curve") as? String)?.takeIf { it in setOf("equalPower", "smooth", "linear") } ?: "equalPower"
+        planTempoStretch = ((plan?.get("tempoStretchRatio") as? Number)?.toDouble() ?: 1.0)
+          .let { if (it.isFinite()) it.coerceIn(0.92, 1.08) else 1.0 }
+        planBassSwapDb = ((plan?.get("bassSwapDb") as? Number)?.toDouble() ?: 0.0)
+          .let { if (it.isFinite()) it.coerceIn(0.0, 12.0) else 0.0 }
+        planBeatAlign = (plan?.get("beatAlign") as? Boolean) ?: true
+        planIncomingOffsetMs = (((plan?.get("incomingStartOffsetSeconds") as? Number)?.toDouble() ?: 0.0)
+          .let { if (it.isFinite()) it.coerceIn(0.0, 30.0) else 0.0 } * 1000.0).toLong()
         val bpm = pcmProcessor?.getEstimatedBpm()
-        val beatMs = if (bpm != null && bpm in 60..180) (60_000.0 / bpm).toLong() else 0L
+        val beatMs = if (planBeatAlign && bpm != null && bpm in 60..180) (60_000.0 / bpm).toLong() else 0L
         crossfadeBeatDurationMs = beatMs
         val remainingMs = if (outgoing.duration == C.TIME_UNSET || outgoing.duration <= 0L) {
           Long.MAX_VALUE
@@ -430,8 +448,18 @@ class LumaAudioEngineModule : Module() {
         } else 0L
         crossfadeStallDeadlineMs = 0L
         crossfadeActive = true
-        incoming.setPlaybackSpeed(outgoing.playbackParameters.speed)
+        if (planIncomingOffsetMs > 0L) {
+          val incomingDuration = incoming.duration
+          if (incomingDuration == C.TIME_UNSET || planIncomingOffsetMs < incomingDuration - 15_000L) {
+            incoming.seekTo(planIncomingOffsetMs)
+          }
+        }
+        // Tempo stretch: incoming starts at outgoing rate x stretch and
+        // ramps back to the user's rate across the fade (Media3 pitch
+        // correction keeps pitch while speed changes).
+        incoming.setPlaybackSpeed((outgoing.playbackParameters.speed * planTempoStretch).toFloat())
         incoming.volume = 0f
+        applyAutomixPlanAt(0f, outgoing, incoming)
         incoming.play()
         handler.removeCallbacks(crossfadeEmitter)
         handler.post(crossfadeEmitter)
@@ -703,6 +731,43 @@ class LumaAudioEngineModule : Module() {
     crossfadeBeatDurationMs = 0L
     crossfadeBeatDeadlineMs = 0L
     crossfadeStallDeadlineMs = 0L
+    planCurve = "equalPower"
+    planTempoStretch = 1.0
+    planBassSwapDb = 0.0
+    planBeatAlign = true
+    planIncomingOffsetMs = 0L
+    restoreAudioLabEq()
+  }
+
+  /** Re-apply the user's Audio Lab EQ, undoing any Automix bass swap. */
+  private fun restoreAudioLabEq() {
+    pcmProcessor?.setAudioLab(audioLabEnabled, audioLabBands, audioLabPreamp, audioLabLimiter, audioLabReverb, audioLabBalance, audioLabSpatial)
+    incomingPcmProcessor?.setAudioLab(audioLabEnabled, audioLabBands, audioLabPreamp, audioLabLimiter, audioLabReverb, audioLabBalance, audioLabSpatial)
+  }
+
+  /**
+   * Execute the Automix plan at [progress]: tempo ramp for the incoming
+   * deck and bass EQ swap (outgoing low bands cut after the midpoint,
+   * incoming held back before it). Deterministic; no decisions here.
+   */
+  private fun applyAutomixPlanAt(progress: Float, outgoing: ExoPlayer, incoming: ExoPlayer) {
+    if (planTempoStretch != 1.0) {
+      val ratio = planTempoStretch + (1.0 - planTempoStretch) * progress
+      incoming.setPlaybackSpeed((outgoing.playbackParameters.speed * ratio).toFloat())
+    }
+    if (planBassSwapDb > 0.0) {
+      val swap = if (progress < 0.5f) 0.0 else minOf(1.0, (progress - 0.5) * 4.0)
+      val outgoingCut = (-planBassSwapDb * swap).toFloat()
+      val incomingCut = (-planBassSwapDb * (1.0 - swap)).toFloat()
+      fun bandsWithBassCut(cutDb: Float): FloatArray = FloatArray(5) { index ->
+        val base = if (audioLabEnabled) audioLabBands[index] else 0f
+        if (index <= 1) (base + cutDb).coerceIn(-12f, 12f) else base
+      }
+      // EQ must be enabled for the swap to be audible even if the user's
+      // own EQ is off; restoreAudioLabEq() puts their settings back.
+      pcmProcessor?.setAudioLab(true, bandsWithBassCut(outgoingCut), audioLabPreamp, audioLabLimiter, audioLabReverb, audioLabBalance, audioLabSpatial)
+      incomingPcmProcessor?.setAudioLab(true, bandsWithBassCut(incomingCut), audioLabPreamp, audioLabLimiter, audioLabReverb, audioLabBalance, audioLabSpatial)
+    }
   }
 
   /**
@@ -763,6 +828,7 @@ class LumaAudioEngineModule : Module() {
     LumaSharedPlayer.replace(incoming, promotedProcessor)
     LumaMediaLibraryService.updatePlayer(incoming)
     activeTrackId = promotedId
+    restoreAudioLabEq()
     catalogDurationSeconds = incomingDurationSeconds
     lastError = null
     incomingPlayer = null
@@ -776,6 +842,11 @@ class LumaAudioEngineModule : Module() {
     crossfadeBeatDurationMs = 0L
     crossfadeBeatDeadlineMs = 0L
     crossfadeStallDeadlineMs = 0L
+    planCurve = "equalPower"
+    planTempoStretch = 1.0
+    planBassSwapDb = 0.0
+    planBeatAlign = true
+    planIncomingOffsetMs = 0L
     outgoing.pause()
     outgoing.release()
     emitState(incoming)
