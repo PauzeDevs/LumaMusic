@@ -299,7 +299,7 @@ export default function AudioSettingsScreen() {
           <View style={stylesForScreen.qualityMeta}><Text style={stylesForScreen.smallNote}>Current BPM</Text><Text style={stylesForScreen.qualityMetaValue}>{tempoReadout.outgoing ? `${tempoReadout.outgoing} BPM` : "Analysing…"}</Text></View>
           <View style={stylesForScreen.qualityMeta}><Text style={stylesForScreen.smallNote}>Next deck BPM</Text><Text style={stylesForScreen.qualityMetaValue}>{tempoReadout.incoming ? `${tempoReadout.incoming} BPM` : "Not analysed"}</Text></View>
         </View>
-        <Text style={stylesForScreen.sourceNote}>Tempo is estimated from decoded audio and may be unavailable for quiet, sparse, or irregular tracks. The next deck is analysed only while it is processing audio; BPM readouts do not imply tempo or pitch matching.</Text>
+        <Text style={stylesForScreen.sourceNote}>Tempo is estimated from decoded audio and may be unavailable for quiet, sparse, or irregular tracks. With Automix on, the next deck is analysed muted before the blend so its BPM can be beatmatched; with plain crossfade it is only prepared, not analysed.</Text>
         <View style={{ marginTop: 18 }}>
           <Text style={stylesForScreen.sectionLabel}>Overlap length</Text>
           <View style={stylesForScreen.presetRow}>
@@ -320,7 +320,7 @@ export default function AudioSettingsScreen() {
             <View style={[stylesForScreen.toggleDot, automixEnabled && stylesForScreen.toggleDotOn]} />
           </Pressable>
         </View>
-        <Text style={stylesForScreen.cardSub}>Automix, powered by LumaSonicX Technology. Beatmatched blends: tempo stretch, beat-aligned start, bass EQ swap and an equal-power fade, planned from each song's BPM/key/energy. When tempo is unknown it honestly falls back to a timed crossfade. Also toggleable above the queue.</Text>
+        <Text style={stylesForScreen.cardSub}>Automix, powered by LumaSonicX Technology. Before each blend the next song is analysed muted on-device (its intro is rewound, not skipped) and its measured BPM/energy are remembered for next time. Close tempos are beatmatched with a tempo stretch of at most ±8%, a beat-aligned start, bass EQ swap and an equal-power fade; tempos further apart, or songs whose tempo cannot be measured, get an honest timed crossfade instead of a forced stretch. Musical key is used only when a source provides it — the streaming catalogue usually does not, and no key is invented. Also toggleable above the queue.</Text>
         <View style={{ marginTop: 18 }}>
           <Text style={stylesForScreen.sectionLabel}>Blend length</Text>
           <View style={stylesForScreen.presetRow}>
@@ -339,7 +339,7 @@ export default function AudioSettingsScreen() {
         <View style={[stylesForScreen.cardHeader, { marginTop: 18 }]}>
           <View style={{ flex: 1 }}>
             <Text style={stylesForScreen.sectionLabel}>AI transition planner (optional)</Text>
-            <Text style={stylesForScreen.cardSub}>Your own OpenRouter key. AI only sees BPM/key/energy and picks transition settings; the engine executes them. No key = rule planner, Automix still works.</Text>
+            <Text style={stylesForScreen.cardSub}>Your own OpenRouter key. AI only sees the measured BPM/energy (and key when known) and picks blend length, curve and bass swap; tempo stretch is always calculated on-device, and the engine executes the validated plan. No key = rule planner, Automix still works.</Text>
           </View>
           <Pressable accessibilityRole="switch" accessibilityLabel="AI transition planner" accessibilityState={{ checked: automixAiEnabled }} onPress={() => setAutomixAiEnabled(!automixAiEnabled)} style={[stylesForScreen.toggle, automixAiEnabled && stylesForScreen.toggleOn]}>
             <View style={[stylesForScreen.toggleDot, automixAiEnabled && stylesForScreen.toggleDotOn]} />

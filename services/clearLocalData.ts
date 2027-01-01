@@ -17,6 +17,7 @@ import { clearLyricsCache } from "./lyrics";
 import { clearLyricsTranslationCache } from "./lyricsTranslation";
 import { clearMuzoCache } from "./muzoLossless";
 import { clearFailedStreamSources } from "./streamRecovery";
+import { clearTrackAudioFeatures } from "./trackAudioFeatures";
 import { clearStreamCache } from "./youtubePlayback";
 import { clearMusicVideoMatchCache } from "./youtubeMusicVideoMatch";
 import {
@@ -80,6 +81,7 @@ export async function clearAllLocalData(): Promise<ClearLocalDataReport> {
   clearLyricsTranslationCache();
   clearMusicVideoMatchCache();
   clearFailedStreamSources();
+  await clearTrackAudioFeatures();
 
   const keys = PERSISTED_STORE_KEYS.flatMap((key) => [key, key + CORRUPT_BACKUP_SUFFIX]);
   try {
