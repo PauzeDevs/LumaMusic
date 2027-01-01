@@ -324,7 +324,7 @@ export default function LyricsScreen() {
                 </View>
               </View>
             </View>
-            <View style={styles.lyricCardLogoPill}><LumaWordmark height={21} /></View>
+            <View style={styles.lyricCardLogoPill}><LumaWordmark height={38} /></View>
           </ViewShot>
           <View style={styles.shareActions}>
             <Pressable onPress={() => void shareLyricImage()} disabled={!cardArtworkReady} style={[styles.shareLyricsButton, !cardArtworkReady && styles.shareButtonDisabled]} accessibilityRole="button" accessibilityLabel="Share lyric card image" accessibilityState={{ disabled: !cardArtworkReady }}><Ionicons name="share-outline" size={17} color="#FFFFFF" /><Text style={styles.shareLyricsText}>{cardArtworkReady ? "Share image" : "Loading artwork…"}</Text></Pressable>
@@ -388,7 +388,7 @@ function createStyles(colors: ThemePalette) { return StyleSheet.create({
   lyricCardArtwork: { width: 64, height: 64, borderRadius: 8 },
   lyricCardTitle: { color: "#FFFFFF", fontSize: 17, fontWeight: "700" },
   lyricCardArtist: { color: "rgba(255,255,255,0.75)", fontSize: 15, marginTop: 2 },
-  lyricCardLogoPill: { position: "absolute", right: 18, bottom: 18, borderRadius: 7, overflow: "hidden", backgroundColor: "#EFE0C8" },
+  lyricCardLogoPill: { position: "absolute", right: 18, bottom: 18 },
   lyricCardLogo: { width: 104, height: 21 },
   shareActions: { flexDirection: "row", alignItems: "center", gap: 14, marginTop: 20 },
   translatedLine: { color: "rgba(255,255,255,0.55)", fontSize: 17, lineHeight: 23, fontWeight: "500", letterSpacing: 0, textAlign: "left" },

@@ -43,13 +43,20 @@ export function parsePlaylistLink(raw: string): PlaylistLink | null {
     }
     return null;
   }
-  if (host === "music.apple.com") {
+  if (host === "music.apple.com" || host === "embed.music.apple.com") {
     // User playlists are pl.u-XXXX (with _ and -); the old alphanumeric-only
-    // pattern rejected every one of them.
+    // pattern rejected every one of them. Album and song share links
+    // (…/album/<slug>/<id>, optionally ?i=<trackId>, …/song/<slug>/<id>)
+    // import the album's tracks / the single song.
+    const storefront = /^[a-z]{2}$/.test(parts[0] ?? "") ? parts[0] : "us";
     const id = parts.find((part) => /^pl\.[A-Za-z0-9_-]+$/.test(part));
     if (id) {
-      const storefront = /^[a-z]{2}$/.test(parts[0] ?? "") ? parts[0] : "us";
       return { provider: "apple", id, fetchUrl: `https://music.apple.com/${storefront}/playlist/${id}` };
+    }
+    const kindIndex = parts.findIndex((part) => part === "album" || part === "song");
+    const catalogId = kindIndex >= 0 ? parts[parts.length - 1] : undefined;
+    if (kindIndex >= 0 && catalogId && /^\d{5,20}$/.test(catalogId)) {
+      return { provider: "apple", id: catalogId, fetchUrl: `https://music.apple.com/${storefront}/${parts[kindIndex]}/${catalogId}` };
     }
     return null;
   }
@@ -84,6 +91,13 @@ export function parsePlaylistLink(raw: string): PlaylistLink | null {
     }
     return null;
   }
+  if (host === "on.soundcloud.com") {
+    // Mobile share short link; fetch follows the redirect to the set page.
+    if (parts.length === 1 && /^[A-Za-z0-9_-]+$/.test(parts[0])) {
+      return { provider: "soundcloud", id: parts[0], fetchUrl: `https://on.soundcloud.com/${parts[0]}` };
+    }
+    return null;
+  }
   if (host === "soundcloud.com" || host === "m.soundcloud.com") {
     // Public sets: soundcloud.com/<user>/sets/<slug>
     if (parts.length === 3 && parts[1] === "sets" && SAFE_PATH.test(url.pathname)) {
@@ -105,7 +119,7 @@ export function parsePlaylistLink(raw: string): PlaylistLink | null {
     return null;
   }
   if (host === "hungama.com") {
-    if (parts.some((part) => part === "playlist" || part === "album") && SAFE_PATH.test(url.pathname)) {
+    if (parts.some((part) => ["playlist", "playlists", "album", "albums", "song"].includes(part)) && SAFE_PATH.test(url.pathname)) {
       return { provider: "hungama", id: parts[parts.length - 1], fetchUrl: `https://www.hungama.com${url.pathname}` };
     }
     return null;
@@ -125,17 +139,92 @@ export function parsePlaylistLink(raw: string): PlaylistLink | null {
 }
 
 function clean(value: unknown): string {
+  if (value && typeof value === "object") {
+    // JioSaavn titles are { text, action } objects, not strings.
+    return clean((value as Record<string, unknown>).text);
+  }
   return typeof value === "string" ? value.replace(/\u00a0/g, " ").replace(/&amp;/g, "&").trim() : "";
 }
 
 function artistText(value: unknown): string {
   if (typeof value === "string") return clean(value);
-  if (Array.isArray(value)) return value.map(artistText).filter(Boolean).join(", ");
+  if (Array.isArray(value)) {
+    // JioSaavn artist arrays repeat people under several roles
+    // (music/singer/starring…); keep singers/composers, dedupe by name.
+    const withRoles = value.filter((item) => item && typeof item === "object" &&
+      typeof (item as Record<string, unknown>).role === "string");
+    const pool = withRoles.length
+      ? withRoles.filter((item) => ["singer", "music", "primary_artists", "featured_artists"].includes(
+          String((item as Record<string, unknown>).role)))
+      : value;
+    const names: string[] = [];
+    for (const item of pool.length ? pool : value) {
+      const name = artistText(item);
+      if (name && !names.some((existing) => existing.toLowerCase() === name.toLowerCase())) names.push(name);
+    }
+    return names.join(", ");
+  }
   if (value && typeof value === "object") {
     const record = value as Record<string, unknown>;
-    return clean(record.name ?? record.artistName ?? record.title);
+    return clean(record.name ?? record.artistName ?? record.username ?? record.title);
   }
   return "";
+}
+
+function dedupeKey(title: string, artist: string): string {
+  // "Cheema Y, Gur Sidhu" and "Cheema Y & Gur Sidhu" are the same credit.
+  const norm = (value: string) => value.toLowerCase().replace(/&/g, ",").replace(/\s*,\s*/g, ",").replace(/\s+/g, " ").trim();
+  return norm(title) + "|" + norm(artist);
+}
+
+function isoDurationMs(value: unknown): number {
+  if (typeof value !== "string") return 0;
+  const match = value.match(/^PT(?:(\d+)H)?(?:(\d+)M)?(?:([\d.]+)S)?$/);
+  if (!match) return 0;
+  return Math.round(((Number(match[1]) || 0) * 3600 + (Number(match[2]) || 0) * 60 + (Number(match[3]) || 0)) * 1000);
+}
+
+/**
+ * Balanced-JSON scan for `window.__X__ = {...}` assignments. Several
+ * services (JioSaavn __INITIAL_DATA__, SoundCloud __sc_hydration, Tidal
+ * embed tidalMediaSessionMetadata) ship track data only this way — the
+ * old extractor only read JSON <script> tags and found zero tracks.
+ * JioSaavn's blob is JS, not strict JSON (new Date("…")), so normalise
+ * those literals before parsing. Never eval.
+ */
+function extractAssignedJson(html: string, marker: string): unknown {
+  const at = html.indexOf(marker);
+  if (at < 0) return null;
+  let index = html.indexOf("=", at + marker.length);
+  if (index < 0) return null;
+  index += 1;
+  while (index < html.length && /\s/.test(html[index])) index += 1;
+  if (html[index] !== "{" && html[index] !== "[") return null;
+  const start = index;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (; index < html.length; index += 1) {
+    const char = html[index];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (char === "\\") escaped = true;
+      else if (char === '"') inString = false;
+      continue;
+    }
+    if (char === '"') inString = true;
+    else if (char === "{" || char === "[") depth += 1;
+    else if (char === "}" || char === "]") {
+      depth -= 1;
+      if (depth === 0) {
+        const raw = html.slice(start, index + 1)
+          .replace(/new Date\("[^"]*"\)/g, '""')
+          .replace(/:\s*undefined(?=[,}])/g, ":null");
+        try { return JSON.parse(raw); } catch { return null; }
+      }
+    }
+  }
+  return null;
 }
 
 /**
@@ -149,10 +238,16 @@ export function extractGenericPlaylist(html: string): { name: string; entries: I
   const entries: ImportedPlaylistEntry[] = [];
   const seen = new Set<string>();
   let name = "";
-  const scripts = html.matchAll(/<script[^>]*(?:id="__NEXT_DATA__"|id="serialized-server-data"|type="application\/ld\+json"|type="application\/json")[^>]*>([\s\S]*?)<\/script>/g);
+  const roots: unknown[] = [];
+  const scripts = html.matchAll(/<script[^>]*(?:id="__NEXT_DATA__"|id="serialized-server-data"|id="preloaded-state"|type="application\/ld\+json"|type="application\/json")[^>]*>([\s\S]*?)<\/script>/g);
   for (const script of scripts) {
-    let root: unknown;
-    try { root = JSON.parse(script[1]); } catch { continue; }
+    try { roots.push(JSON.parse(script[1])); } catch { /* not JSON */ }
+  }
+  for (const marker of ["__INITIAL_DATA__", "__sc_hydration", "tidalMediaSessionMetadata"]) {
+    const assigned = extractAssignedJson(html, marker);
+    if (assigned) roots.push(assigned);
+  }
+  for (const root of roots) {
     const stack: unknown[] = [root];
     let visited = 0;
     while (stack.length && visited < 50_000 && entries.length < 1000) {
@@ -161,7 +256,7 @@ export function extractGenericPlaylist(html: string): { name: string; entries: I
       if (Array.isArray(current)) { for (let i = current.length - 1; i >= 0; i -= 1) stack.push(current[i]); continue; }
       const record = current as Record<string, unknown>;
       const title = clean(record.title ?? record.name ?? record.trackName ?? record.song);
-      const artist = artistText(record.artistName ?? record.artist ?? record.artists ?? record.performer ?? record.subtitle ?? record.primaryArtists ?? record.singers);
+      const artist = artistText(record.artistName ?? record.artist ?? record.artists ?? record.byArtist ?? record.performer ?? record.user ?? record.subtitleLinks ?? record.subtitle ?? record.primaryArtists ?? record.singers);
       const kind = clean(record.kind ?? record.type ?? record["@type"]).toLowerCase();
       const looksLikeTrack = title && artist && title.toLowerCase() !== artist.toLowerCase() &&
         !kind.includes("playlist") && !kind.includes("album") && !kind.includes("artist") &&
@@ -169,19 +264,50 @@ export function extractGenericPlaylist(html: string): { name: string; entries: I
           record.durationInMillis !== undefined || record.duration_ms !== undefined ||
           record.duration !== undefined || record.isrc !== undefined || !kind);
       if (looksLikeTrack) {
-        const key = title.toLowerCase() + "|" + artist.toLowerCase();
+        const key = dedupeKey(title, artist);
         if (!seen.has(key)) {
           seen.add(key);
           const extras = entryExtras(record);
           if (!extras.durationMs && typeof record.duration === "number" && record.duration > 0) {
-            // Bare `duration` is seconds on Tidal/Deezer-style payloads.
-            extras.durationMs = record.duration * 1000;
+            // Bare `duration` is seconds on JioSaavn/Tidal payloads but
+            // milliseconds on Apple trackLockup/SoundCloud payloads
+            // (194000 for a 3:14 song). A >1h "seconds" value is ms.
+            extras.durationMs = record.duration > 3600 ? record.duration : record.duration * 1000;
+          }
+          if (!extras.durationMs) {
+            const iso = isoDurationMs(record.duration);
+            if (iso > 0) extras.durationMs = iso;
           }
           entries.push({ title, artist, ...extras });
         }
       }
       if (!name && (kind.includes("playlist") || kind.includes("musicalbum")) && clean(record.name ?? record.title)) {
         name = clean(record.name ?? record.title);
+      }
+      if ((kind.includes("musicalbum") || kind.includes("musicplaylist")) && Array.isArray(record.track)) {
+        // author is the playlist curator (e.g. "Apple Music Hits"), not the track artist — never inherit it.
+        const albumArtist = artistText(record.byArtist ?? record.artist);
+        for (const item of record.track) {
+          if (!item || typeof item !== "object") continue;
+          const track = item as Record<string, unknown>;
+          const trackKind = clean(track.kind ?? track.type ?? track["@type"]).toLowerCase();
+          if (trackKind && !trackKind.includes("musicrecording") && !trackKind.includes("song") && !trackKind.includes("track")) continue;
+          const trackTitle = clean(track.name ?? track.title);
+          const trackArtist = artistText(track.byArtist ?? track.artist) || albumArtist;
+          if (!trackTitle || !trackArtist) continue;
+          const key = dedupeKey(trackTitle, trackArtist);
+          if (seen.has(key)) continue;
+          seen.add(key);
+          const extras = entryExtras(track);
+          if (!extras.durationMs && typeof track.duration === "number" && track.duration > 0) {
+            extras.durationMs = track.duration > 3600 ? track.duration : track.duration * 1000;
+          }
+          if (!extras.durationMs) {
+            const iso = isoDurationMs(track.duration);
+            if (iso > 0) extras.durationMs = iso;
+          }
+          entries.push({ title: trackTitle, artist: trackArtist, ...extras });
+        }
       }
       const children = Object.values(record).filter((value) => value && typeof value === "object");
       for (let i = children.length - 1; i >= 0; i -= 1) stack.push(children[i]);
@@ -191,7 +317,13 @@ export function extractGenericPlaylist(html: string): { name: string; entries: I
     const ogTitle = html.match(/<meta property="og:title" content="([^"]+)"/)?.[1] ?? "";
     name = clean(ogTitle).replace(/\s+on\s+(Tidal|JioSaavn|SoundCloud|Gaana|Wynk|Hungama|Amazon Music).*$/i, "").trim();
   }
-  return { name, entries };
+  // Page headers (playlist/album title + curator) sometimes look like a
+  // track; drop that entry when real tracks were found. A single-song
+  // page keeps its one entry even though it matches the page name.
+  const filtered = entries.length > 1 && name
+    ? entries.filter((entry) => entry.title.toLowerCase() !== name.toLowerCase())
+    : entries;
+  return { name, entries: filtered };
 }
 
 export function extractSpotifyEmbed(html: string): { name: string; entries: ImportedPlaylistEntry[] } {
@@ -305,7 +437,7 @@ async function fetchDeezerEntries(id: string): Promise<{ name: string; entries: 
   const meta = parseDeezerPlaylist(await metaResponse.json().catch(() => ({})));
   const entries: ImportedPlaylistEntry[] = [];
   // Paginate the public tracks endpoint, capped at the import limit.
-  for (let index = 0; index < 500; index += 100) {
+  for (let index = 0; index < 300; index += 100) {
     const response = await fetchWithTimeout(
       `https://api.deezer.com/playlist/${id}/tracks?limit=100&index=${index}`,
       "application/json"
@@ -315,7 +447,7 @@ async function fetchDeezerEntries(id: string): Promise<{ name: string; entries: 
     entries.push(...page);
     if (page.length < 100) break;
   }
-  return { name: meta.name, entries: entries.slice(0, 500) };
+  return { name: meta.name, entries: entries.slice(0, 300) };
 }
 
 export async function fetchPlaylistLinkEntries(

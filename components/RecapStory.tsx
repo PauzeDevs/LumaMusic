@@ -514,7 +514,7 @@ export function RecapStory({ visible, cards, periodLabel, onClose, onShareFallba
             <Text style={[styles.footerPeriod, { color: theme.subInk, fontSize: 12 * scale }]} numberOfLines={1}>
               {periodLabel}
             </Text>
-            <LumaWordmark height={20 * scale} />
+            <LumaWordmark height={36 * scale} />
           </View>
         </ViewShot>
 

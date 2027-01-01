@@ -31,7 +31,7 @@ export type PlaylistImportResult = {
   truncated: boolean;
 };
 
-export const MAX_IMPORTED_ENTRIES = 500;
+export const MAX_IMPORTED_ENTRIES = 300;
 const MAX_ROWS = 5000;
 
 function normalizeHeader(value: string): string {
