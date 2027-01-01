@@ -14,7 +14,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Artwork } from "../components/Artwork";
 import { AudioQualityBadge } from "../components/AudioQualityBadge";
 import { PageEntrance } from "../components/PageEntrance";
-import { getLyrics, getLyricSeekPosition, type LyricLine as LyricLineData, type LyricsState } from "../services/lyrics";
+import { getLyrics, getLyricSeekPosition, preferSyncedLyrics, stableActiveLyricIndex, type LyricLine as LyricLineData, type LyricsState } from "../services/lyrics";
 import { artworkUrlForSize, bestArtworkUrl } from "../services/artworkUrl";
 import { translateLyricLines } from "../services/lyricsTranslation";
 import { usePlayerStore } from "../store/player";
@@ -61,10 +61,11 @@ export default function LyricsScreen() {
   const scrollViewportHeight = useRef(0);
   const activeLineProgress = useRef(new Animated.Value(1)).current;
   const isSynced = lyrics.status === "available" && lyrics.lines.some((line) => line.time !== null);
+  const prevActiveRef = useRef(-1);
   const activeIndex = useMemo(() => {
-    if (lyrics.status !== "available") return -1;
-    let active = -1;
-    lyrics.lines.forEach((line, index) => { if (line.time !== null && line.time <= adjustedPosition) active = index; });
+    if (lyrics.status !== "available") { prevActiveRef.current = -1; return -1; }
+    const active = stableActiveLyricIndex(lyrics.lines, adjustedPosition, prevActiveRef.current);
+    prevActiveRef.current = active;
     return active;
   }, [lyrics, adjustedPosition]);
 
@@ -99,9 +100,9 @@ export default function LyricsScreen() {
     }
     scrollHeldRef.current = false;
     setScrollHeld(false);
-    setLyrics({ status: "loading" });
+    setLyrics((prev) => prev.status === "available" ? prev : { status: "loading" });
     getLyrics(track, lyricsProvider).then((result) => {
-      if (lyricsRequestId.current === requestId) setLyrics(result);
+      if (lyricsRequestId.current === requestId) setLyrics((prev) => preferSyncedLyrics(prev, result));
     }).catch(() => {
       if (lyricsRequestId.current === requestId) setLyrics({ status: "error" });
     });
