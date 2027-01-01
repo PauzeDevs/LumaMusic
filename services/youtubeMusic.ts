@@ -8,6 +8,9 @@ import { appendPageWithBoundaryDedupe, collectSearchPages } from "./searchPagina
 import {
   artistHandle,
   continuationTokens,
+  linkedArtistNames,
+  mergeArtistCredits,
+  releaseHeaderArtists,
   isValidVideoId,
   readText,
   safeLimit,
@@ -28,6 +31,36 @@ const CONTEXT = { client: { ...SEARCH_PROFILES[0] } };
 // everything"). Browse/next keep a longer budget for big tracklists.
 const SEARCH_TIMEOUT_MS = 6_000;
 const searchCache = new TtlCache<unknown>(5 * 60_000);
+// Artist page fires tracks + discography queries that both browse the same
+// UC page; coalesce in-flight requests and cache the payload briefly so
+// discography streams in from one fetch instead of two sequential ones.
+const browseCache = new TtlCache<Obj>(5 * 60_000);
+const browseInFlight = new Map<string, Promise<Obj>>();
+async function browsePayload(browseId: string): Promise<Obj> {
+  const cached = browseCache.get(browseId);
+  if (cached) return cached;
+  const pending = browseInFlight.get(browseId);
+  if (pending) return pending;
+  const request = (async () => {
+    try {
+      return await innerTubePost(BROWSE_URL, { browseId }, { timeoutMs: 8_000 });
+    } catch (error) {
+      // One fallback-profile retry on transient/identity failures, same
+      // policy as search, instead of hanging to the long default timeout.
+      const status = error instanceof InnerTubeError ? error.status : undefined;
+      if (!shouldRetryInnerTube(status, error instanceof Error ? error.message : "")) throw error;
+      return innerTubePost(BROWSE_URL, { browseId }, { timeoutMs: 8_000, profile: SEARCH_PROFILES[1] });
+    }
+  })();
+  browseInFlight.set(browseId, request);
+  try {
+    const payload = await request;
+    browseCache.set(browseId, payload);
+    return payload;
+  } finally {
+    browseInFlight.delete(browseId);
+  }
+}
 let visitorDataCache: { value: string; at: number } | null = null;
 
 async function freshVisitorData(): Promise<string | undefined> {
@@ -145,7 +178,7 @@ function collectRenderers(root: any, rendererName: string, output: Obj[] = []): 
 async function browseTracksWithContinuation(
   initialPayload: Obj,
   limit: number,
-  releaseMetadata?: { artist?: string; artwork?: string }
+  releaseMetadata?: { artist?: string; artists?: string[]; artwork?: string }
 ): Promise<MusicTrack[]> {
   let collected: MusicTrack[] = [];
   const seenTokens = new Set<string>();
@@ -160,11 +193,10 @@ async function browseTracksWithContinuation(
       .filter((item): item is MusicTrack => Boolean(item))
       .map((track) => ({
         ...track,
-        // Keep ALL credited artists: release metadata may name only the
-        // profile artist the album was opened from.
-        artist: track.artist && track.artist !== "Unknown Artist" && (!releaseMetadata?.artist || track.artist.length >= releaseMetadata.artist.length)
-          ? track.artist
-          : releaseMetadata?.artist || track.artist,
+        // Keep ALL credited artists: album rows often have a blank byline
+        // and navigation metadata names only the entry-point artist, so
+        // union the track credit with the full album credit.
+        artist: mergeArtistCredits(track.artist, releaseMetadata?.artists ?? (releaseMetadata?.artist ? [releaseMetadata.artist] : [])) || track.artist,
         artwork: releaseMetadata?.artwork || track.artwork
       }));
     // Only page-boundary overlap is deduped: a playlist that intentionally
@@ -176,7 +208,7 @@ async function browseTracksWithContinuation(
     if (!token) break;
     seenTokens.add(token);
     try {
-      payload = await innerTubePost(BROWSE_URL, { continuation: token });
+      payload = await innerTubePost(BROWSE_URL, { continuation: token }, { timeoutMs: 8_000 });
     } catch {
       // A later page failing (e.g. 429) must not discard the tracks
       // already gathered; return the partial tracklist.
@@ -531,7 +563,7 @@ export async function getYouTubeMusicPlaylistTracks(playlistId: string, limit = 
   const safe = safeLimit(limit, 100, 500);
   if (!/^[A-Za-z0-9_-]{10,128}$/.test(cleanId) || safe === 0) return [];
   const browseId = cleanId.startsWith("VL") ? cleanId : `VL${cleanId}`;
-  const payload = await innerTubePost(BROWSE_URL, { browseId });
+  const payload = await browsePayload(browseId);
   return browseTracksWithContinuation(payload, safe);
 }
 
@@ -551,7 +583,7 @@ export async function getYouTubeMusicArtistTracks(artistId: string, limit = 30):
   const browseId = typeof artistId === "string" ? artistId.trim() : "";
   const safe = safeLimit(limit, 30, 200);
   if (!/^UC[A-Za-z0-9_-]{10,}$/.test(browseId) || safe === 0) return [];
-  const payload = await innerTubePost(BROWSE_URL, { browseId });
+  const payload = await browsePayload(browseId);
   return browseTracksWithContinuation(payload, safe);
 }
 
@@ -563,7 +595,7 @@ export async function getYouTubeMusicArtistTracks(artistId: string, limit = 30):
 export async function getYouTubeMusicArtistHeroImage(artistId: string): Promise<string> {
   const browseId = typeof artistId === "string" ? artistId.trim() : "";
   if (!/^UC[A-Za-z0-9_-]{10,}$/.test(browseId)) return "";
-  const payload = await innerTubePost(BROWSE_URL, { browseId });
+  const payload = await browsePayload(browseId);
   const headers = [
     ...collectRenderers(payload, "musicImmersiveHeaderRenderer"),
     ...collectRenderers(payload, "musicVisualHeaderRenderer"),
@@ -586,13 +618,17 @@ export type MusicRelease = {
   artwork: string;
   kind: "album" | "ep" | "single";
   trackCount: number;
+  /** Full credited album artists from the card byline, when linked. */
+  artist: string;
 };
 
 function mapRelease(item: Obj): MusicRelease | null {
   const browseId = browseIdFor(item);
   const title = titleFor(item).trim();
   if (!browseId || !title) return null;
-  const details = readText(item.subtitle ?? item.subtitleText ?? item.shortBylineText);
+  const byline = item.subtitle ?? item.subtitleText ?? item.shortBylineText ??
+    item.flexColumns?.[1]?.musicResponsiveListItemFlexColumnRenderer?.text;
+  const details = readText(byline);
   const normalized = details.toLowerCase();
   const kind = /\bep\b/.test(normalized) ? "ep" : /\bsingle\b/.test(normalized) ? "single" : "album";
   const countMatch = details.match(/(\d+)\s*(?:songs?|tracks?)/i);
@@ -603,7 +639,8 @@ function mapRelease(item: Obj): MusicRelease | null {
     subtitle: details || (kind === "album" ? "Album" : kind === "ep" ? "EP" : "Single"),
     artwork: imageFor(item),
     kind,
-    trackCount: countMatch ? Number(countMatch[1]) : 0
+    trackCount: countMatch ? Number(countMatch[1]) : 0,
+    artist: linkedArtistNames(byline).join(", ")
   };
 }
 
@@ -614,7 +651,7 @@ export async function getYouTubeMusicArtistReleases(artistId: string, limit = 30
   if (!/^UC[A-Za-z0-9_-]{10,}$/.test(browseId) || safe === 0) return [];
   const collected: MusicRelease[] = [];
   const seenTokens = new Set<string>();
-  let payload = await innerTubePost(BROWSE_URL, { browseId });
+  let payload = await browsePayload(browseId);
 
   for (let page = 0; page < 12; page += 1) {
     const cards = [
@@ -631,7 +668,7 @@ export async function getYouTubeMusicArtistReleases(artistId: string, limit = 30
     if (!token) break;
     seenTokens.add(token);
     try {
-      payload = await innerTubePost(BROWSE_URL, { continuation: token });
+      payload = await innerTubePost(BROWSE_URL, { continuation: token }, { timeoutMs: 8_000 });
     } catch {
       // Keep the releases already gathered instead of failing the page.
       break;
@@ -641,15 +678,42 @@ export async function getYouTubeMusicArtistReleases(artistId: string, limit = 30
   return uniqueById(collected).slice(0, safe);
 }
 
+export type YouTubeMusicRelease = {
+  tracks: MusicTrack[];
+  /** Full album artist list from the browse header, entry-point independent. */
+  artist: string;
+};
+
+/**
+ * Loads an album/EP/single with its full artist list. The header strapline
+ * credits every album artist; navigation metadata (the artist page the
+ * release was opened from) names only one and is used only as a fallback.
+ */
+export async function getYouTubeMusicRelease(
+  releaseBrowseId: string,
+  limit = 100,
+  releaseMetadata?: { artist?: string; artwork?: string }
+): Promise<YouTubeMusicRelease> {
+  const browseId = typeof releaseBrowseId === "string" ? releaseBrowseId.trim() : "";
+  const safe = safeLimit(limit, 100, 500);
+  if (!/^[A-Za-z0-9_-]{4,128}$/.test(browseId) || safe === 0) return { tracks: [], artist: "" };
+  const payload = await browsePayload(browseId);
+  const headerArtists = releaseHeaderArtists(payload);
+  const artists = headerArtists.length > 0
+    ? headerArtists
+    : releaseMetadata?.artist ? [releaseMetadata.artist] : [];
+  const tracks = await browseTracksWithContinuation(payload, safe, {
+    artists,
+    artwork: releaseMetadata?.artwork
+  });
+  return { tracks, artist: artists.join(", ") };
+}
+
 /** Loads all playable tracks from an album, EP or single browse page. */
 export async function getYouTubeMusicReleaseTracks(
   releaseBrowseId: string,
   limit = 100,
   releaseMetadata?: { artist?: string; artwork?: string }
 ): Promise<MusicTrack[]> {
-  const browseId = typeof releaseBrowseId === "string" ? releaseBrowseId.trim() : "";
-  const safe = safeLimit(limit, 100, 500);
-  if (!/^[A-Za-z0-9_-]{4,128}$/.test(browseId) || safe === 0) return [];
-  const payload = await innerTubePost(BROWSE_URL, { browseId });
-  return browseTracksWithContinuation(payload, safe, releaseMetadata);
+  return (await getYouTubeMusicRelease(releaseBrowseId, limit, releaseMetadata)).tracks;
 }

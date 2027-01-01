@@ -12,7 +12,7 @@ import { Artwork } from "../../components/Artwork";
 import { TrackRow } from "../../components/TrackRow";
 import { Alert } from "react-native";
 import { useAudioEngine } from "../../providers/AudioPlayerProvider";
-import { getYouTubeMusicReleaseTracks } from "../../services/youtubeMusic";
+import { getYouTubeMusicRelease } from "../../services/youtubeMusic";
 import { useTheme } from "../../theme/useTheme";
 import { usePlayerStore } from "../../store/player";
 
@@ -33,11 +33,11 @@ export default function ReleaseScreen() {
     // cache identity: the same release opened from another artist page
     // must not reuse tracks credited/artworked for the first one.
     queryKey: ["youtubeMusic", "release", browseId, artist ?? "", artwork ?? ""],
-    queryFn: () => getYouTubeMusicReleaseTracks(browseId ?? "", 100, { artist, artwork }),
+    queryFn: () => getYouTubeMusicRelease(browseId ?? "", 100, { artist, artwork }),
     enabled: Boolean(browseId),
     staleTime: 5 * 60_000
   });
-  const tracks = query.data ?? [];
+  const tracks = query.data?.tracks ?? [];
   const playRelease = (shuffle = false) => {
     if (!tracks.length) return;
     if (shuffle && !isShuffled) toggleShuffle();
@@ -45,14 +45,10 @@ export default function ReleaseScreen() {
     playTrack(first, tracks).catch((error: unknown) => Alert.alert("Couldn't start release", error instanceof Error ? error.message : "Please try again."));
   };
   const kindLabel = kind === "ep" ? "EP" : kind === "single" ? "Single" : kind === "album" ? "Album" : "Release";
-  const trackArtist = tracks[0]?.artist || "";
-  // Preserve ALL album artists: opening from one artist's profile passes
-  // only that artist (e.g. Gur Sidhu), while tracks credit everyone
-  // (Cheema Y, Gur Sidhu). Prefer the fuller track credit whenever it
-  // mentions the profile artist or is simply longer.
-  const artistLabel = trackArtist && (!artist || trackArtist.toLowerCase().includes(artist.toLowerCase()) || trackArtist.length > artist.length)
-    ? trackArtist
-    : artist || trackArtist;
+  // Full album artist list comes from the release browse header, not the
+  // entry point: opening Bermuda Triangle from Gur Sidhu or Cheema Y must
+  // show both. Navigation artist is only a pre-load fallback.
+  const artistLabel = query.data?.artist || artist || tracks[0]?.artist || "";
   const totalMinutes = Math.round(tracks.reduce((sum, track) => sum + (track.durationMs || 0), 0) / 60000);
   const durationLabel = totalMinutes >= 60 ? `${Math.floor(totalMinutes / 60)} hr ${totalMinutes % 60} minutes` : totalMinutes > 0 ? `${totalMinutes} ${totalMinutes === 1 ? "minute" : "minutes"}` : "";
 

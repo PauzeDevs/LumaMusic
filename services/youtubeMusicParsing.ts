@@ -252,3 +252,89 @@ export function youtubeMusicWatchUrl(track: TrackIdLike): string | null {
   if (!videoId) return null;
   return `https://music.youtube.com/watch?v=${encodeURIComponent(videoId)}`;
 }
+
+/** Linked artist-channel (UC…) names in a byline/strapline text object, in order. */
+export function linkedArtistNames(value: any): string[] {
+  const runs: Obj[] = Array.isArray(value?.runs) ? value.runs : [];
+  const names: string[] = [];
+  for (const run of runs) {
+    const id = run?.navigationEndpoint?.browseEndpoint?.browseId;
+    const name = typeof run?.text === "string" ? run.text.trim() : "";
+    if (typeof id === "string" && /^UC[A-Za-z0-9_-]{10,}$/.test(id) && name && !names.includes(name)) {
+      names.push(name);
+    }
+  }
+  return names;
+}
+
+const HEADER_RENDERERS = [
+  "musicResponsiveHeaderRenderer",
+  "musicDetailHeaderRenderer",
+  "musicImmersiveHeaderRenderer",
+  "musicVisualHeaderRenderer"
+];
+
+/**
+ * Full album artist list from the release browse header, independent of
+ * which artist page the release was opened from. Album track rows often
+ * carry an empty byline (e.g. Bermuda Triangle: every row blank), and the
+ * header strapline is the only place crediting all album artists
+ * ("Cheema Y & Gur Sidhu"). Navigation params only ever name the single
+ * entry-point artist, which is how the other artists went missing.
+ */
+export function releaseHeaderArtists(root: any): string[] {
+  const stack: unknown[] = [root];
+  let visited = 0;
+  while (stack.length > 0 && visited < 50_000) {
+    const current = stack.pop();
+    if (!current || typeof current !== "object") continue;
+    visited += 1;
+    if (Array.isArray(current)) {
+      for (let index = current.length - 1; index >= 0; index -= 1) stack.push(current[index]);
+      continue;
+    }
+    const record = current as Obj;
+    for (const rendererName of HEADER_RENDERERS) {
+      const header = record[rendererName];
+      if (!header || typeof header !== "object") continue;
+      for (const field of ["straplineTextOne", "subtitle", "secondSubtitle"]) {
+        const names = linkedArtistNames(header[field]);
+        if (names.length > 0) return names;
+      }
+      // Unlinked strapline (plain text credit): keep it whole rather than
+      // dropping to the single navigation artist.
+      const strapline = readText(header.straplineTextOne).trim();
+      if (strapline) return [strapline];
+    }
+    const values = Object.values(record);
+    for (let index = values.length - 1; index >= 0; index -= 1) {
+      if (values[index] && typeof values[index] === "object") stack.push(values[index]);
+    }
+  }
+  return [];
+}
+
+const NON_ARTIST_CREDITS = new Set(["unknown artist", "various artists", "various artist"]);
+
+/**
+ * Union of a track's own credit with the album credit, so every artist
+ * shows on every song: blank/unknown track bylines inherit the full album
+ * list, and a track crediting only one collaborator gains the rest.
+ * Order: album artists first (stable across the tracklist), then any
+ * track-only names (features).
+ */
+export function mergeArtistCredits(trackArtist: unknown, albumArtists: readonly string[]): string {
+  const names: string[] = [];
+  const push = (name: string) => {
+    const clean = name.trim().replace(/\s+/g, " ");
+    if (!clean || NON_ARTIST_CREDITS.has(clean.toLowerCase())) return;
+    if (!names.some((existing) => existing.toLowerCase() === clean.toLowerCase())) names.push(clean);
+  };
+  for (const name of albumArtists) push(name);
+  if (typeof trackArtist === "string") {
+    for (const part of trackArtist.replace(/\s+(?:feat\.?|ft\.?|featuring)\s+/gi, ",").split(/\s*(?:,|&)\s*/)) {
+      push(part);
+    }
+  }
+  return names.join(", ");
+}
