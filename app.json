@@ -41,6 +41,7 @@
       ],
       "./plugins/withLumaNewPipeDesugaring",
       "./plugins/withAndroidBackupExclusion",
+      "./plugins/withAsyncStorageDbSize",
       "./plugins/withLumaReleaseSigning",
       "expo-secure-store"
     ],

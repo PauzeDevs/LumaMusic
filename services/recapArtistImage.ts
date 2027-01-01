@@ -93,7 +93,19 @@ export type ArtistImageResolver = {
   resolve: (artistName: string, artistId?: string) => Promise<string | undefined>;
   /** Test/inspection hook: number of cached entries. */
   cacheSize: () => number;
+  /** Drop cached artist photos (clear-local-data). */
+  clear: () => void;
 };
+
+// Every live resolver registers here so clear-local-data can empty the
+// Re'cap artist-photo cache without importing the stats screen that
+// owns the singleton instance.
+const liveResolvers = new Set<ArtistImageResolver>();
+
+/** Clear every registered artist-image resolver (clear-local-data). */
+export function clearArtistImageResolvers(): void {
+  liveResolvers.forEach((resolver) => resolver.clear());
+}
 
 const SUCCESS_TTL_MS = 24 * 60 * 60 * 1000;
 const MISS_TTL_MS = 10 * 60 * 1000;
@@ -113,6 +125,9 @@ export function createArtistImageResolver(
 ): ArtistImageResolver {
   const cache = new Map<string, { artwork?: string; expiresAt: number }>();
   const inFlight = new Map<string, Promise<string | undefined>>();
+  // Bumped by clear(): a resolve that started before the clear must not
+  // repopulate the cache when it lands afterwards.
+  let generation = 0;
 
   const resolve = (artistName: string, artistId?: string): Promise<string | undefined> => {
     const name = typeof artistName === "string" ? artistName.trim() : "";
@@ -125,6 +140,7 @@ export function createArtistImageResolver(
     const pending = inFlight.get(key);
     if (pending) return pending;
 
+    const requestGeneration = generation;
     const request = (async (): Promise<string | undefined> => {
       let artwork: string | undefined;
       if (name) {
@@ -141,6 +157,7 @@ export function createArtistImageResolver(
           artwork = undefined;
         }
       }
+      if (requestGeneration !== generation) return artwork;
       if (cache.size >= MAX_CACHE_ENTRIES) {
         const oldest = cache.keys().next().value;
         if (oldest !== undefined) cache.delete(oldest);
@@ -155,5 +172,15 @@ export function createArtistImageResolver(
     return request;
   };
 
-  return { resolve, cacheSize: () => cache.size };
+  const resolver: ArtistImageResolver = {
+    resolve,
+    cacheSize: () => cache.size,
+    clear: () => {
+      generation += 1;
+      cache.clear();
+      inFlight.clear();
+    }
+  };
+  liveResolvers.add(resolver);
+  return resolver;
 }

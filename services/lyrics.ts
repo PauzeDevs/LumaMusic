@@ -1,5 +1,6 @@
 import type { MusicTrack } from "../types/music";
 import { readBoundedJson } from "./boundedResponse";
+import { getDataGeneration, isCurrentDataGeneration } from "./dataGeneration";
 import { listLyricsProviders, registerBuiltInLyricsProvider } from "./extensions/registry";
 import { LUMA_EXTENSION_API_VERSION, type LumaExtensionManifest } from "./extensions/types";
 
@@ -429,6 +430,7 @@ export function getLyrics(
     }, timeoutMs);
   });
 
+  const generation = getDataGeneration();
   const request = Promise.race([
     fetchLyrics(track, preferredProvider, controller.signal),
     timeout
@@ -437,7 +439,9 @@ export function getLyrics(
     .then((value) => {
       // Never cache errors (including timeouts): the next attempt must be
       // free to succeed instead of replaying a cached failure.
-      if (value.status === "available" || value.status === "not_found") {
+      // A fetch that started before clear-local-data must not repopulate
+      // the cache the clear just emptied.
+      if (isCurrentDataGeneration(generation) && (value.status === "available" || value.status === "not_found")) {
         cache.set(key, {
           value,
           expiresAt: Date.now() + (value.status === "not_found" ? MISS_TTL : CACHE_TTL)

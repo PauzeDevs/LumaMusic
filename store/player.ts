@@ -93,6 +93,8 @@ type PlayerState = {
   removeQueueItemAt: (index: number) => void;
   moveQueueTrack: (from: number, to: number) => void;
   clearQueue: () => void;
+  /** Full reset for clear-local-data: no track, no queue, no intent. */
+  resetPlayer: () => void;
   toggleShuffle: () => void;
   cycleRepeat: () => void;
   /** Explicit setters for media-session repeat/shuffle commands. */
@@ -276,6 +278,24 @@ export const usePlayerStore = create<PlayerState>((set) => ({
   clearQueue: () => set((state) => state.queue.length === 0 ? state : {
     queue: state.queue.slice(0, state.currentQueueIndex + 1),
     currentQueueIndex: state.currentQueueIndex
+  }),
+  resetPlayer: () => set({
+    currentTrack: null,
+    displayTrack: null,
+    currentQueueIndex: 0,
+    isPlaying: false,
+    playbackIntent: false,
+    isBuffering: false,
+    playbackPosition: 0,
+    playbackDuration: 0,
+    playbackError: null,
+    streamQuality: null,
+    decodedAudioFormat: null,
+    sleepTimerMinutes: null,
+    sleepTimerEndsAt: null,
+    queue: [],
+    isShuffled: false,
+    repeatMode: "off"
   }),
   toggleShuffle: () => set((state) => ({ isShuffled: !state.isShuffled })),
   cycleRepeat: () => set((state) => ({

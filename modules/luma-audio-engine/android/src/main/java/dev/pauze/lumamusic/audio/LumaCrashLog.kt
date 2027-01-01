@@ -88,6 +88,14 @@ internal object LumaCrashLog {
       if (host.isNullOrBlank()) "[redacted-url]" else "https://$host/[redacted-url]"
     }
     result = Regex("\\bmuzo_(?:live|app)_[A-Za-z0-9_-]+").replace(result, "[redacted-key]")
+    // OpenRouter BYOK keys (sk-or-...) and generic sk- keys.
+    result = Regex("\\bsk-(?:or-)?[A-Za-z0-9_-]{8,}").replace(result, "[redacted-key]")
+    // JWTs (Supabase anon/service-role keys and any other bearer JWT).
+    result = Regex("\\beyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}")
+      .replace(result, "[redacted-jwt]")
+    // Legacy Expo push tokens from older builds.
+    result = Regex("\\bExpo(?:nent)?PushToken\\[[A-Za-z0-9_-]+\\]")
+      .replace(result, "[redacted-push-token]")
     result = Regex("\\bBearer\\s+[A-Za-z0-9._~+/=-]+", RegexOption.IGNORE_CASE)
       .replace(result, "Bearer [redacted]")
     result = Regex(
