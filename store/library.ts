@@ -13,7 +13,7 @@ import {
 } from "./validation";
 import { toRelativeManagedPath } from "../services/localStorage";
 import { isAllowedArtworkUrl } from "../services/artworkUrl";
-import { backfillTrackArtists, isPlaceholderArtistName, type ArtistBearingTrack } from "../services/artistBackfill";
+import { backfillTrackArtists, type ArtistBearingTrack } from "../services/artistBackfill";
 
 /** Managed relative cover path, or a validated remote artwork URL (saving a
  *  remote playlist used to silently drop its cover). */
@@ -84,8 +84,9 @@ export const useLibraryStore = create<LibraryState>()(
     toggleLike: (track) => {
       const raw = sanitizeTrack(track);
       if (!raw) return "invalid";
+      // Placeholder credits are stored, not refused: display surfaces
+      // quarantine them and a later credited copy backfills the row.
       const clean = backfillTrackArtists([raw], [raw, ...get().likedTracks, ...get().recentTracks])[0];
-      if (clean.source !== "local" && isPlaceholderArtistName(clean.artist)) return "invalid";
       const state = get();
       if (state.likedTracks.some((item) => item.id === clean.id)) {
         set({ likedTracks: state.likedTracks.filter((item) => item.id !== clean.id) });
@@ -104,12 +105,12 @@ export const useLibraryStore = create<LibraryState>()(
       // A credited play heals placeholder copies of the same song stored
       // in liked/playlists ("Unknown Artist" Luxury -> Cheema Y, Gur Sidhu).
       const known = [clean, ...recentTracks, ...state.likedTracks];
-      const credited = (tracks: MusicTrack[]) =>
-        backfillTrackArtists(tracks, known).filter((t) => t.source === "local" || !isPlaceholderArtistName(t.artist));
+      // Heal only; unhealed placeholder rows stay stored (quarantined
+      // from surfaces), never deleted from the user's library.
       return {
-        recentTracks: credited(recentTracks),
-        likedTracks: credited(state.likedTracks),
-        playlists: state.playlists.map((playlist) => ({ ...playlist, tracks: credited(playlist.tracks) }))
+        recentTracks: backfillTrackArtists(recentTracks, known),
+        likedTracks: backfillTrackArtists(state.likedTracks, known),
+        playlists: state.playlists.map((playlist) => ({ ...playlist, tracks: backfillTrackArtists(playlist.tracks, known) }))
       };
     }),
     addLocalTracks: (tracks) => {
@@ -148,8 +149,7 @@ export const useLibraryStore = create<LibraryState>()(
           // Intentional repeats are preserved; only the cap trims, and the
           // returned count says by how much.
           const sanitized = sanitizeTrackList(tracks, room, { allowDuplicates: true });
-          const additions = backfillTrackArtists(sanitized, [...sanitized, ...state.likedTracks, ...state.recentTracks])
-            .filter((t) => t.source === "local" || !isPlaceholderArtistName(t.artist));
+          const additions = backfillTrackArtists(sanitized, [...sanitized, ...state.likedTracks, ...state.recentTracks]);
           inserted = additions.length;
           return additions.length > 0
             ? { ...playlist, tracks: [...playlist.tracks, ...additions] }
@@ -173,8 +173,7 @@ export const useLibraryStore = create<LibraryState>()(
       const id = newPlaylistId();
       const requested = Array.isArray(tracks) ? tracks.length : 0;
       const sanitized = sanitizeTrackList(tracks, LIMITS.tracksPerPlaylist, { allowDuplicates: true });
-      const storedTracks = backfillTrackArtists(sanitized, [...sanitized, ...get().likedTracks, ...get().recentTracks])
-        .filter((t) => t.source === "local" || !isPlaceholderArtistName(t.artist));
+      const storedTracks = backfillTrackArtists(sanitized, [...sanitized, ...get().likedTracks, ...get().recentTracks]);
       const cleanCover = cleanCoverUri(coverUri);
       set((state) => state.playlists.length >= LIMITS.playlists ? state : ({ playlists: [{ id, name: normalizedName, tracks: storedTracks, createdAt: Date.now(), coverUri: cleanCover }, ...state.playlists] }));
       if (!get().playlists.some((playlist) => playlist.id === id)) return null;
@@ -202,7 +201,6 @@ export const useLibraryStore = create<LibraryState>()(
       const raw = sanitizeTrack(track);
       if (!raw) return "invalid";
       const clean = backfillTrackArtists([raw], [raw, ...get().likedTracks, ...get().recentTracks])[0];
-      if (clean.source !== "local" && isPlaceholderArtistName(clean.artist)) return "invalid";
       const playlist = get().playlists.find((item) => item.id === playlistId);
       if (!playlist) return "missing";
       if (playlist.tracks.some((item) => item.id === clean.id)) return "duplicate";
@@ -266,12 +264,11 @@ export const useLibraryStore = create<LibraryState>()(
     backfillArtists: (known) => set((state) => {
       const all = [...known, ...state.likedTracks, ...state.recentTracks, ...state.localTracks,
         ...state.playlists.flatMap((playlist) => playlist.tracks)];
-      const credited = (tracks: MusicTrack[]) =>
-        backfillTrackArtists(tracks, all).filter((t) => t.source === "local" || !isPlaceholderArtistName(t.artist));
-      const likedTracks = credited(state.likedTracks);
-      const recentTracks = credited(state.recentTracks);
+      // Heal only — unhealed rows remain stored and quarantined.
+      const likedTracks = backfillTrackArtists(state.likedTracks, all);
+      const recentTracks = backfillTrackArtists(state.recentTracks, all);
       const localTracks = backfillTrackArtists(state.localTracks, all);
-      const playlists = state.playlists.map((playlist) => ({ ...playlist, tracks: credited(playlist.tracks) }));
+      const playlists = state.playlists.map((playlist) => ({ ...playlist, tracks: backfillTrackArtists(playlist.tracks, all) }));
       const changed = [likedTracks, recentTracks, localTracks].some((list, i) =>
         list.some((track, j) => track !== [state.likedTracks, state.recentTracks, state.localTracks][i][j]))
         || playlists.some((playlist, i) => playlist.tracks.some((track, j) => track !== state.playlists[i].tracks[j]));

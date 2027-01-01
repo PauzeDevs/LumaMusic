@@ -5,7 +5,7 @@
  * the tie-break). Recent tracks only fill in for listeners who have recents
  * but no recorded stats yet, so the hero never invents a favourite.
  */
-import { isCreditableArtistName } from "./artistCredits";
+import { isCreditableArtistName, isUnsafeCoverText } from "./artistCredits";
 
 export type HomeHeroArtist = {
   artist: string;
@@ -70,7 +70,11 @@ export function pickBecauseYouListenArtist(
   );
   if (ranked.length) {
     const entry = ranked[0];
-    const top = [...entry.tracks.values()].sort((a, b) => b.seconds - a.seconds)[0]?.track;
+    // An explicit/sexual track title must not dress the hero: fall to
+    // the artist's next track for artwork/headline, or none.
+    const top = [...entry.tracks.values()]
+      .sort((a, b) => b.seconds - a.seconds)
+      .find(({ track }) => !isUnsafeCoverText(track.title))?.track;
     return {
       artist: entry.display,
       artwork: top?.artwork || undefined,
@@ -81,7 +85,7 @@ export function pickBecauseYouListenArtist(
   const counts = new Map<string, { count: number; first: RecentTrack }>();
   for (const track of recentTracks) {
     const artist = track.artist?.trim();
-    if (!isCreditableArtistName(artist)) continue;
+    if (!isCreditableArtistName(artist) || isUnsafeCoverText(track.title)) continue;
     const key = artist.toLocaleLowerCase();
     const entry = counts.get(key) ?? { count: 0, first: track };
     entry.count += 1;

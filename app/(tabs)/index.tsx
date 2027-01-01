@@ -13,6 +13,7 @@ import { useAudioEngine } from "../../providers/AudioPlayerProvider";
 import { useLibraryStore } from "../../store/library";
 import { useListeningStatsStore } from "../../store/listeningStats";
 import { pickBecauseYouListenArtist } from "../../services/homeHero";
+import { isSurfaceVisibleTrack } from "../../services/artistBackfill";
 import { HOME_EDITORIAL_SHELVES, artistEditorialShelves, dailySeededShuffle, editorialDayKey, editorialTopArtists } from "../../services/editorialTracks";
 import { LinearGradient } from "expo-linear-gradient";
 import { getFeaturedPlaylists, getDiscoveryTracks, searchYouTubeMusicTracks } from "../../services/youtubeMusic";
@@ -90,7 +91,10 @@ export default function ListenScreen() {
   ];
   // Editorial shelves reshuffle daily (stable within the day).
   genreShelves.forEach((shelf) => { shelf.items = dailySeededShuffle(shelf.items, `${editorialDayKey()}:${shelf.title}`); });
-  const recentShelf = recentTracks.length ? recentTracks.slice(0, 12) : tracks.slice(0, 10);
+  // Unhealed placeholder-credit rows stay stored but quarantined from
+  // surfaces until a credited copy backfills them.
+  const visibleRecents = recentTracks.filter(isSurfaceVisibleTrack);
+  const recentShelf = visibleRecents.length ? visibleRecents.slice(0, 12) : tracks.slice(0, 10);
   const newReleases = tracks.slice(0, 12);
   const topCharts = tracks.slice(0, 10);
 
@@ -105,38 +109,32 @@ export default function ListenScreen() {
 
       {heroArtist ? (
         <View style={styles.heroWrap}>
-        {/* Blurred artwork wash spilling past the hero and melting into
-            the page background below (PR #176), under the full-bleed
-            hero so the artwork colour bleeds out with no hard cut. */}
-        {heroArtist.artwork ? <Image source={{ uri: heroArtist.artwork }} resizeMode="cover" blurRadius={24} style={styles.heroBleed} /> : null}
-        <LinearGradient pointerEvents="none" colors={[hexToRgba(colors.background, 0), hexToRgba(colors.background, 0), colors.background]} locations={[0, 0.52, 1]} style={styles.heroBleedFade} />
-        <View style={styles.hero}>
-          {heroArtist.artwork ? <Image source={{ uri: heroArtist.artwork }} resizeMode="cover" style={StyleSheet.absoluteFill} /> : <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.surfaceElevated }]} />}
-          {/* Bleed like Now Playing: artwork runs edge to edge and melts
-              continuously into the page background — a dark scrim for the
-              copy, then a multi-stop fade to the exact background colour
-              at the hero's bottom edge, so there is no hard cut. */}
-          <LinearGradient pointerEvents="none" colors={["rgba(0,0,0,0.10)", "rgba(0,0,0,0)", "rgba(0,0,0,0.38)", "rgba(0,0,0,0.68)"]} locations={[0, 0.30, 0.68, 1]} style={StyleSheet.absoluteFill} />
-          <LinearGradient pointerEvents="none" colors={[hexToRgba(colors.background, 0), hexToRgba(colors.background, 0.45), hexToRgba(colors.background, 0.85), colors.background]} locations={[0.78, 0.90, 0.97, 1]} style={StyleSheet.absoluteFill} />
-          <View style={styles.heroCopy}>
-            <Text numberOfLines={1} style={styles.heroEyebrow}>Because you listen to <Text style={styles.heroEyebrowArtist}>{heroArtist.artist}</Text></Text>
-            <Text numberOfLines={2} style={styles.heroTitle}>{heroArtist.topTrackTitle ? `${heroArtist.artist} — ${heroArtist.topTrackTitle}` : `${heroArtist.artist} Essentials`}</Text>
-            <Pressable onPress={() => void playEditorial(`${heroArtist.artist} best songs`, `${heroArtist.artist} Essentials`)} accessibilityRole="button" accessibilityLabel={`View ${heroArtist.artist} essentials`} style={({ pressed }) => [styles.heroView, { opacity: pressed ? 0.82 : 1 }]}>
-              <Text style={styles.heroViewText}>View</Text>
-              <Ionicons name="arrow-forward" size={16} color="#FFFFFF" />
-            </Pressable>
+          {/* One hero, one bleed: full-bleed artwork melts into the page
+              background in the strip below the copy (like Now Playing).
+              The copy always sits on artwork + dark scrim, never on the
+              melt, so light mode cannot wash white text out on white. */}
+          <View style={styles.hero}>
+            {heroArtist.artwork ? <Image source={{ uri: heroArtist.artwork }} resizeMode="cover" style={StyleSheet.absoluteFill} /> : null}
+            <LinearGradient pointerEvents="none" colors={["rgba(0,0,0,0.10)", "rgba(0,0,0,0)", "rgba(0,0,0,0.42)", "rgba(0,0,0,0.72)"]} locations={[0, 0.30, 0.62, 0.87]} style={StyleSheet.absoluteFill} />
+            <LinearGradient pointerEvents="none" colors={[hexToRgba(colors.background, 0), colors.background]} locations={[0.87, 1]} style={StyleSheet.absoluteFill} />
+            <View style={styles.heroCopy}>
+              <Text numberOfLines={1} style={styles.heroEyebrow}>Because you listen to <Text style={styles.heroEyebrowArtist}>{heroArtist.artist}</Text></Text>
+              <Text numberOfLines={2} style={styles.heroTitle}>{heroArtist.topTrackTitle ? `${heroArtist.artist} — ${heroArtist.topTrackTitle}` : `${heroArtist.artist} Essentials`}</Text>
+              <Pressable onPress={() => void playEditorial(`${heroArtist.artist} best songs`, `${heroArtist.artist} Essentials`)} accessibilityRole="button" accessibilityLabel={`View ${heroArtist.artist} essentials`} style={({ pressed }) => [styles.heroView, { opacity: pressed ? 0.82 : 1 }]}>
+                <Text style={styles.heroViewText}>View</Text>
+                <Ionicons name="arrow-forward" size={16} color="#FFFFFF" />
+              </Pressable>
+            </View>
           </View>
-        </View>
-        {/* Glass shadow: one continuous gradient starting inside the hero
-            and extending below it (net layout height zero, like Now
-            Playing's bleed shadow), so the artwork's glow/shadow spills
-            onto the page instead of ending at a hard edge. */}
-        <LinearGradient
-          pointerEvents="none"
-          colors={["rgba(0,0,0,0)", isDark ? "rgba(0,0,0,0.42)" : "rgba(0,0,0,0.20)", isDark ? "rgba(0,0,0,0.30)" : "rgba(0,0,0,0.12)", "rgba(0,0,0,0)"]}
-          locations={[0, 0.42, 0.62, 1]}
-          style={styles.heroBleedShadow}
-        />
+          {/* Glass shadow below the hero only (net layout height zero):
+              it spills onto the page under the melt and never dims the
+              copy or the View button. Sections render above it. */}
+          <LinearGradient
+            pointerEvents="none"
+            colors={[isDark ? "rgba(0,0,0,0.34)" : "rgba(0,0,0,0.16)", "rgba(0,0,0,0)"]}
+            locations={[0, 1]}
+            style={styles.heroBleedShadow}
+          />
         </View>
       ) : null}
 
@@ -158,7 +156,7 @@ export default function ListenScreen() {
       ) : null}
 
       <View style={styles.section}>
-        {shelfHeading(recentTracks.length ? "Recently Played" : "Trending Now", recentTracks.length ? "See all recently played in Library" : undefined, () => router.navigate("/(tabs)/library"))}
+        {shelfHeading(visibleRecents.length ? "Recently Played" : "Trending Now", visibleRecents.length ? "See all recently played in Library" : undefined, () => router.navigate("/(tabs)/library"))}
         {recentShelf.length ? (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontal}>
             {recentShelf.map((track) => trackCard(track, recentShelf, 140))}
@@ -240,13 +238,14 @@ function createStyles(colors: ThemePalette, radius: ThemeRadius, isDark: boolean
   safe: { flex: 1, backgroundColor: colors.background },
   content: { paddingBottom: 120 },
   heroWrap: { marginTop: 12, position: "relative" },
-  heroBleed: { pointerEvents: "none", position: "absolute", left: 0, right: 0, top: 0, bottom: -120, opacity: 0.62 },
-  heroBleedFade: { position: "absolute", left: 0, right: 0, top: 0, bottom: -120 },
   // Full-bleed: no side margins, no corner radius, no card edge — the
-  // artwork itself is the surface and the gradients melt it out.
-  hero: { height: 340, overflow: "hidden", justifyContent: "flex-end", backgroundColor: colors.background },
-  heroBleedShadow: { height: 240, marginTop: -120, marginBottom: -120, zIndex: 1 },
-  heroCopy: { paddingHorizontal: 20, paddingBottom: 34, gap: 6, zIndex: 2 },
+  // artwork itself is the surface and the gradients melt it out. The
+  // fallback behind missing artwork stays dark in both modes so the
+  // white copy is never white-on-white.
+  hero: { height: 340, overflow: "hidden", justifyContent: "flex-end", backgroundColor: "#1C1C1E" },
+  heroBleedShadow: { height: 64, marginBottom: -64, zIndex: 0 },
+  // Bottom padding clears the 44pt melt strip at the hero's foot.
+  heroCopy: { paddingHorizontal: 20, paddingBottom: 58, gap: 6 },
   heroEyebrow: { color: "rgba(255,255,255,0.82)", fontSize: 15, lineHeight: 20 },
   heroEyebrowArtist: { color: "#FFFFFF", fontWeight: "700" },
   heroTitle: { color: "#FFFFFF", fontSize: 26, lineHeight: 31, fontWeight: "800", letterSpacing: -0.4 },

@@ -39,6 +39,9 @@ export function aggregateArtistSeconds(
   for (const track of tracks) {
     const seconds = Number.isFinite(track.seconds) && track.seconds > 0 ? track.seconds : 0;
     for (const name of splitArtistCredits(track.artist)) {
+      // Placeholder credits stay in stored stats (backfilled later when a
+      // credited copy appears) but never become a named artist surface.
+      if (!isCreditableArtistName(name)) continue;
       totals.set(name, (totals.get(name) ?? 0) + seconds);
     }
   }
@@ -62,4 +65,15 @@ export function isCreditableArtistName(name: unknown): name is string {
   if (typeof name !== "string") return false;
   const cleaned = name.trim().replace(/\s+/g, " ");
   return cleaned.length > 0 && !NON_ARTIST_NAMES.has(cleaned.toLocaleLowerCase());
+}
+
+const UNSAFE_COVER_TEXT = /\b(explicit|erotic|sexual|lingerie|nude|nudity|porn\w*|xxx|adult\s+only)\b/i;
+
+/**
+ * True when text must not be dressed up as cover/hero art (an explicit or
+ * sexual title's artwork must not become the Home hero or an editorial
+ * cover, even when the artist credit itself is real).
+ */
+export function isUnsafeCoverText(text: unknown): boolean {
+  return typeof text === "string" && UNSAFE_COVER_TEXT.test(text);
 }

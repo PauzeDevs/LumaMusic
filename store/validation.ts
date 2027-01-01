@@ -2,7 +2,6 @@ import { toRelativeManagedPath } from "../services/localStorage";
 import { validateModuleManifest, type ModuleManifest, type ModulePermission } from "../services/moduleManifest";
 import type { MusicTrack } from "../types/music";
 import { backfillTrackArtists, buildArtistIndex, backfillTrackArtist } from "../services/artistBackfill";
-import { isCreditableArtistName } from "../services/artistCredits";
 
 /**
  * Shape validation for everything read back from AsyncStorage.
@@ -210,18 +209,16 @@ export function sanitizeLibrary(value: unknown) {
   // copy of the same song stored anywhere in the library, so stored rows
   // stop surfacing as an artist on Home (hero/Essentials).
   const known = [...likedTracks, ...recentTracks, ...localTracks, ...playlists.flatMap((pl) => pl.tracks)];
-  // Backfill first, then drop: unrepairable placeholder catalogue tracks
-  // do not stay in history/likes/playlists. Local files are exempt.
-  const credited = (tracks: MusicTrack[]) =>
-    backfillTrackArtists(tracks, known).filter((t) => t.source === "local" || isCreditableArtistName(t.artist));
+  // Backfill only — never delete. Unhealed placeholder rows are the
+  // user's own liked/history/playlist data: they stay in storage,
+  // quarantined from display surfaces (isSurfaceVisibleTrack), and heal
+  // on a later launch/replay once a credited copy exists.
   return {
-    likedTracks: credited(likedTracks),
-    recentTracks: credited(recentTracks),
+    likedTracks: backfillTrackArtists(likedTracks, known),
+    recentTracks: backfillTrackArtists(recentTracks, known),
     localTracks: backfillTrackArtists(localTracks, known),
-    playlists: playlists.map((playlist) => ({ ...playlist, tracks: credited(playlist.tracks) })),
-    favouriteArtists: sanitizeFavouriteArtists(state.favouriteArtists).filter(
-      (artist) => !artist.name || isCreditableArtistName(artist.name)
-    )
+    playlists: playlists.map((playlist) => ({ ...playlist, tracks: backfillTrackArtists(playlist.tracks, known) })),
+    favouriteArtists: sanitizeFavouriteArtists(state.favouriteArtists)
   };
 }
 
@@ -448,14 +445,12 @@ export function sanitizeStatsDays(value: unknown, now = new Date()): Record<stri
   // healed from a credited copy of the same song on any day, so stats
   // stop crowning a placeholder as the Home hero artist.
   const index = buildArtistIndex(Object.values(days).flatMap((day) => Object.values(day.tracks)));
-  for (const [key, day] of Object.entries(days)) {
-    const repaired = Object.values(day.tracks)
-      .map((row) => backfillTrackArtist(row, index))
-      .filter((row) => isCreditableArtistName(row.artist));
-    if (!repaired.length) { delete days[key]; continue; }
+  for (const day of Object.values(days)) {
+    // Backfill only — never delete rows or rewrite day totals. Unhealed
+    // placeholder rows keep their seconds/plays in storage and are
+    // excluded from artist surfaces on read (hero, Stats/Re'cap).
+    const repaired = Object.values(day.tracks).map((row) => backfillTrackArtist(row, index));
     day.tracks = Object.fromEntries(repaired.map((row) => [row.id, row]));
-    day.seconds = Math.min(86_400, repaired.reduce((sum, row) => sum + row.seconds, 0));
-    day.plays = repaired.reduce((sum, row) => sum + row.plays, 0);
   }
   return days;
 }

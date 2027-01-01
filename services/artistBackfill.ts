@@ -113,13 +113,27 @@ export function isPlaceholderArtistName(name: unknown): boolean {
 }
 
 /**
- * Backfill first, then drop: placeholder-artist tracks never surface in
- * search/home/queue/import/history. Callers exempt the user's own local
- * files before/after where those must stay.
+ * Backfill first, then drop — for transient catalogue surfaces only
+ * (search, browse, Up Next). Stored user data (liked, playlists, recents,
+ * stats) must NEVER go through this: unhealed placeholder rows are kept
+ * in storage, hidden by isSurfaceVisibleTrack, and healed later when a
+ * credited copy of the same song appears.
  */
 export function dropPlaceholderArtistTracks<T extends ArtistBearingTrack>(
   tracks: readonly T[],
   known: readonly ArtistBearingTrack[] = tracks
 ): T[] {
   return backfillTrackArtists(tracks, known).filter((track) => isCreditableArtistName(track.artist));
+}
+
+/**
+ * Display gate for stored tracks: a placeholder-credit catalogue track is
+ * quarantined — kept in storage for later backfill, hidden from Home,
+ * Library, Liked and playlist surfaces. The user's own local files always
+ * show, placeholder tag or not.
+ */
+export function isSurfaceVisibleTrack(
+  track: { artist: string; source?: string }
+): boolean {
+  return track.source === "local" || isCreditableArtistName(track.artist);
 }

@@ -9,11 +9,13 @@ import { TrackRow } from "../components/TrackRow";
 import { useLibraryStore } from "../store/library";
 import { useTheme } from "../theme/useTheme";
 import { useAudioEngine } from "../providers/AudioPlayerProvider";
+import { isSurfaceVisibleTrack } from "../services/artistBackfill";
 
 export default function LikedSongsScreen() {
   const { colors } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
-  const likedTracks = useLibraryStore((s) => s.likedTracks);
+  // Quarantined placeholder-credit rows stay stored, hidden here.
+  const likedTracks = useLibraryStore((s) => s.likedTracks).filter(isSurfaceVisibleTrack);
   const { playTrack, toggleShuffle } = useAudioEngine();
   const isShuffled = usePlayerStore((s) => s.isShuffled);
   const play = (shuffle = false) => {

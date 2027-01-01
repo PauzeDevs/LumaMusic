@@ -64,35 +64,58 @@ test("stats migration heals placeholder rows across days", () => {
   assert.equal(days[key(0)].tracks.a.artist, "Cheema Y, Gur Sidhu");
 });
 
-import { dropPlaceholderArtistTracks } from "../services/artistBackfill";
+import { dropPlaceholderArtistTracks, isSurfaceVisibleTrack } from "../services/artistBackfill";
+import { aggregateArtistSeconds } from "../services/artistCredits";
+import { pickBecauseYouListenArtist } from "../services/homeHero";
 
-test("drop: backfill first, remaining Unknown Artist removed everywhere", () => {
+test("drop (transient surfaces): backfill first, remaining Unknown Artist removed", () => {
   const orphan = { ...luxuryUnknown, id: "yt-orphan", title: "No Donor", artwork: "https://img/none.jpg", durationMs: 90_000 };
   const result = dropPlaceholderArtistTracks([luxuryUnknown, luxuryCredited, orphan]);
   assert.deepEqual(result.map((t) => t.id), [luxuryUnknown.id, luxuryCredited.id]);
   assert.equal(result[0].artist, "Cheema Y, Gur Sidhu");
 });
 
-test("sanitizeLibrary drops unrepairable Unknown from history/playlists, keeps local", () => {
+test("sanitizeLibrary quarantines unrepairable Unknown, never deletes user data", () => {
   const base = { artwork: "https://img/none.jpg", durationMs: 90_000, source: "youtube_music" };
   const library = sanitizeLibrary({
     recentTracks: [{ id: "o1", title: "No Donor", artist: "Unknown Artist", ...base }],
-    likedTracks: [],
+    likedTracks: [{ id: "o3", title: "No Donor", artist: "Unknown Artist", ...base }],
     localTracks: [{ id: "l1", title: "Mine", artist: "Unknown Artist", artwork: "", durationMs: 1, source: "local", localUri: "music/a.mp3" }],
     playlists: [{ id: "p1", name: "P", createdAt: 0, tracks: [{ id: "o2", title: "No Donor", artist: "Unknown Artist", ...base }] }],
     favouriteArtists: [{ id: "a1", name: "Unknown Artist", artwork: "" }]
   });
-  assert.equal(library.recentTracks.length, 0);
-  assert.equal(library.playlists[0].tracks.length, 0);
+  // Stored rows survive for later backfill; surfaces hide them instead.
+  assert.equal(library.recentTracks.length, 1);
+  assert.equal(library.likedTracks.length, 1);
+  assert.equal(library.playlists[0].tracks.length, 1);
   assert.equal(library.localTracks.length, 1);
-  assert.equal(library.favouriteArtists.length, 0);
+  assert.equal(library.favouriteArtists.length, 1);
+  assert.equal(isSurfaceVisibleTrack(library.recentTracks[0]), false);
+  assert.equal(isSurfaceVisibleTrack(library.localTracks[0]), true);
+  assert.equal(isSurfaceVisibleTrack(luxuryCredited), true);
 });
 
-test("sanitizeStatsDays drops unrepairable Unknown rows", () => {
+test("sanitizeStatsDays keeps unrepairable Unknown rows and day totals", () => {
   const now = new Date();
   const key = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
   const days = sanitizeStatsDays({
-    [key]: { tracks: { u: { id: "u", title: "Luxury", artist: "Unknown Artist", artwork: "", seconds: 60, plays: 1 } } }
+    [key]: { seconds: 60, plays: 1, tracks: { u: { id: "u", title: "Luxury", artist: "Unknown Artist", artwork: "", seconds: 60, plays: 1 } } }
   });
-  assert.equal(days[key], undefined);
+  assert.equal(days[key].tracks.u.artist, "Unknown Artist");
+  assert.equal(days[key].seconds, 60);
+  assert.equal(days[key].plays, 1);
+  // ...but it never becomes a named artist surface.
+  assert.equal(aggregateArtistSeconds(Object.values(days[key].tracks)).size, 0);
+});
+
+test("hero artwork/headline skip explicit tracks, artist still crowned", () => {
+  const hero = pickBecauseYouListenArtist({
+    "2027-01-01": { tracks: {
+      a: { artist: "Cheema Y", title: "Lingerie Nights (Explicit)", artwork: "https://img/sexual.jpg", seconds: 900, plays: 9 },
+      b: { artist: "Cheema Y", title: "Luxury", artwork: "https://img/luxury.jpg", seconds: 60, plays: 1 }
+    } }
+  });
+  assert.equal(hero?.artist, "Cheema Y");
+  assert.equal(hero?.artwork, "https://img/luxury.jpg");
+  assert.equal(hero?.topTrackTitle, "Luxury");
 });

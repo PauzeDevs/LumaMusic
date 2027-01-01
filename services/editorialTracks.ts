@@ -1,5 +1,5 @@
 import type { MusicTrack } from "../types/music";
-import { isCreditableArtistName, splitArtistCredits } from "./artistCredits";
+import { isCreditableArtistName, isUnsafeCoverText, splitArtistCredits } from "./artistCredits";
 
 /**
  * Editorial/chart playlists (Top 50 Global, Punjabi Hits, ...) must be a
@@ -105,10 +105,6 @@ export const HOME_EDITORIAL_SHELVES: EditorialShelf[] = [
   ] }
 ];
 
-// Cover text is the only thing an editorial card shows besides genre art,
-// so explicit/sexual wording never reaches a cover either.
-const UNSAFE_COVER_TEXT = /\b(explicit|erotic|sexual|lingerie|nude|nudity|porn\w*|xxx|adult\s+only)\b/i;
-
 /**
  * Artists for the Essentials / Made for You shelves, from recent-track
  * credits: combined credits split into individual artists, placeholder
@@ -120,7 +116,7 @@ export function editorialTopArtists(credits: readonly (string | null | undefined
   const artists: string[] = [];
   for (const credit of credits) {
     for (const name of splitArtistCredits(credit)) {
-      if (!isCreditableArtistName(name) || UNSAFE_COVER_TEXT.test(name)) continue;
+      if (!isCreditableArtistName(name) || isUnsafeCoverText(name)) continue;
       const key = name.toLocaleLowerCase();
       if (seen.has(key)) continue;
       seen.add(key);

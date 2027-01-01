@@ -20,6 +20,8 @@ import { SiriRefreshOverlay, useSiriRefresh } from "../../components/SiriRefresh
 import { useLibraryStore } from "../../store/library";
 import { LIMITS } from "../../store/validation";
 import { safeFileExtension } from "../../services/localStorage";
+import { isSurfaceVisibleTrack } from "../../services/artistBackfill";
+import { isCreditableArtistName } from "../../services/artistCredits";
 
 export default function LibraryScreen() {
   const { colors } = useTheme();
@@ -144,10 +146,14 @@ export default function LibraryScreen() {
   const { refreshing, onRefresh, assistantVisible } = useSiriRefresh(refreshLibrary);
   type LibraryItem = { kind: "content"; id: string; content: ReactNode } | { kind: "track"; id: string; track: (typeof likedTracks)[number]; index: number; queue: typeof likedTracks };
   const listItems = useMemo<LibraryItem[]>(() => {
+    // Quarantined placeholder-credit rows stay stored, hidden here.
+    const visibleLiked = likedTracks.filter(isSurfaceVisibleTrack);
+    const visibleRecent = recentTracks.filter(isSurfaceVisibleTrack);
+    const visibleFavourites = favouriteArtists.filter((artist) => !artist.name || isCreditableArtistName(artist.name));
     const items: LibraryItem[] = [];
     const categories = [
       { icon: "add-circle-outline", label: "New Playlist", count: localPlaylists.length, onPress: () => setCreateVisible(true) },
-      { icon: "heart", label: "Liked Songs", count: likedTracks.length, onPress: () => router.navigate("/liked") },
+      { icon: "heart", label: "Liked Songs", count: visibleLiked.length, onPress: () => router.navigate("/liked") },
       { icon: "download-outline", label: "Import Local Music", count: localTracks.length, onPress: () => void importLocalAudio() },
       { icon: "swap-horizontal", label: "Import Playlist", count: undefined, onPress: () => router.navigate("/import-playlist") },
       { icon: "folder-outline", label: "Manage Storage", count: undefined, onPress: () => router.navigate("/storage") }
@@ -166,16 +172,16 @@ export default function LibraryScreen() {
       items.push({ kind: "content", id: "local-heading", content: <View style={styles.section}><SectionHeading title="Local audio" action="Add files" onPress={() => void importLocalAudio()} /></View> });
       localTracks.forEach((track, index) => items.push({ kind: "track", id: "local:" + track.id, track, index, queue: localTracks as typeof likedTracks }));
     }
-    items.push({ kind: "content", id: "playlists", content: <View style={styles.section}><SectionHeading title="Your playlists" action="Create" onPress={() => setCreateVisible(true)} /><PlaylistStack items={localPlaylists.map((playlist) => ({ id: playlist.id, title: playlist.name, subtitle: playlist.tracks.length + " tracks · On this device", artwork: playlist.coverUri || playlist.tracks[0]?.artwork, onPress: () => pushOnce({ pathname: "/playlist/[id]", params: { id: playlist.id, title: playlist.name } }) }))} emptyText="Build your own collections. They stay on this device." /></View> });
-    if (favouriteArtists.length) {
-      items.push({ kind: "content", id: "favourite-artists", content: <View style={styles.section}><SectionHeading title="Favourite artists" /><PlaylistStack items={favouriteArtists.map((artist) => ({ id: artist.id, title: artist.name || "Favourite artist", subtitle: "Favourite artist", artwork: artist.artwork || undefined, onPress: () => pushOnce({ pathname: "/artist/[id]", params: { id: artist.id, name: artist.name, artwork: artist.artwork } }) }))} /></View> });
+    items.push({ kind: "content", id: "playlists", content: <View style={styles.section}><SectionHeading title="Your playlists" action="Create" onPress={() => setCreateVisible(true)} /><PlaylistStack items={localPlaylists.map((playlist) => ({ id: playlist.id, title: playlist.name, subtitle: playlist.tracks.filter(isSurfaceVisibleTrack).length + " tracks · On this device", artwork: playlist.coverUri || playlist.tracks.find(isSurfaceVisibleTrack)?.artwork, onPress: () => pushOnce({ pathname: "/playlist/[id]", params: { id: playlist.id, title: playlist.name } }) }))} emptyText="Build your own collections. They stay on this device." /></View> });
+    if (visibleFavourites.length) {
+      items.push({ kind: "content", id: "favourite-artists", content: <View style={styles.section}><SectionHeading title="Favourite artists" /><PlaylistStack items={visibleFavourites.map((artist) => ({ id: artist.id, title: artist.name || "Favourite artist", subtitle: "Favourite artist", artwork: artist.artwork || undefined, onPress: () => pushOnce({ pathname: "/artist/[id]", params: { id: artist.id, name: artist.name, artwork: artist.artwork } }) }))} /></View> });
     }
     items.push({ kind: "content", id: "discovery", content: <View style={styles.section}><SectionHeading title="Discover playlists" action="Search" onPress={() => router.navigate("/(tabs)/search")} />{playlistsLoading ? <Text style={styles.note}>Finding playlists…</Text> : null}{playlistsError ? <Text style={styles.note}>Could not load playlists right now.</Text> : null}{!playlistsLoading && !playlistsError && playlists.length === 0 ? <Text style={styles.note}>No public playlists are available right now.</Text> : null}<PlaylistStack items={playlists.map((playlist) => ({ id: playlist.id, title: playlist.title, subtitle: playlist.subtitle, artwork: playlist.artwork, onPress: () => playlist.sourcePlaylistId ? pushOnce({ pathname: "/playlist/[id]", params: { id: playlist.sourcePlaylistId, title: playlist.title, artwork: playlist.artwork } }) : undefined }))} emptyText="No public playlists are available right now." /></View> });
     items.push({ kind: "content", id: "liked-heading", content: <View style={styles.section}><SectionHeading title="Liked songs" /></View> });
-    likedTracks.forEach((track, index) => items.push({ kind: "track", id: "liked:" + track.id, track, index, queue: likedTracks }));
+    visibleLiked.forEach((track, index) => items.push({ kind: "track", id: "liked:" + track.id, track, index, queue: visibleLiked }));
     items.push({ kind: "content", id: "recent-heading", content: <View style={styles.section}><SectionHeading title="Recently played" /></View> });
-    recentTracks.forEach((track, index) => items.push({ kind: "track", id: "recent:" + track.id, track, index, queue: recentTracks as typeof likedTracks }));
-    if (!recentTracks.length) items.push({ kind: "content", id: "recent-empty", content: <Text style={styles.note}>Tracks you play will appear here.</Text> });
+    visibleRecent.forEach((track, index) => items.push({ kind: "track", id: "recent:" + track.id, track, index, queue: visibleRecent as typeof likedTracks }));
+    if (!visibleRecent.length) items.push({ kind: "content", id: "recent-empty", content: <Text style={styles.note}>Tracks you play will appear here.</Text> });
     return items;
   }, [localTracks, recentTracks, likedTracks, localPlaylists, favouriteArtists, playlists, playlistsLoading, playlistsError, styles]);
   return (
