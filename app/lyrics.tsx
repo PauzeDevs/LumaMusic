@@ -60,10 +60,18 @@ export default function LyricsScreen() {
   const scrollViewportHeight = useRef(0);
   const activeLineProgress = useRef(new Animated.Value(1)).current;
   const isSynced = lyrics.status === "available" && lyrics.lines.some((line) => line.time !== null);
+  const prevActiveRef = useRef(-1);
   const activeIndex = useMemo(() => {
-    if (lyrics.status !== "available") return -1;
+    if (lyrics.status !== "available") { prevActiveRef.current = -1; return -1; }
     let active = -1;
     lyrics.lines.forEach((line, index) => { if (line.time !== null && line.time <= adjustedPosition) active = index; });
+    // Hysteresis: extrapolated position can snap back a tick; don't flicker backwards unless a real seek (>1.5s behind prev line).
+    const prev = prevActiveRef.current;
+    if (prev > active && prev < lyrics.lines.length) {
+      const prevTime = lyrics.lines[prev].time;
+      if (prevTime !== null && adjustedPosition > prevTime - 1.5) active = prev;
+    }
+    prevActiveRef.current = active;
     return active;
   }, [lyrics, adjustedPosition]);
 
@@ -98,9 +106,9 @@ export default function LyricsScreen() {
     }
     scrollHeldRef.current = false;
     setScrollHeld(false);
-    setLyrics({ status: "loading" });
+    setLyrics((prev) => prev.status === "available" ? prev : { status: "loading" });
     getLyrics(track, lyricsProvider).then((result) => {
-      if (lyricsRequestId.current === requestId) setLyrics(result);
+      if (lyricsRequestId.current === requestId) setLyrics((prev) => prev.status === "available" && prev.lines.some((l) => l.time !== null) && !(result.status === "available" && result.lines.some((l) => l.time !== null)) ? prev : result);
     }).catch(() => {
       if (lyricsRequestId.current === requestId) setLyrics({ status: "error" });
     });
@@ -133,9 +141,9 @@ export default function LyricsScreen() {
   const retry = () => {
     if (!track) return;
     const requestId = ++lyricsRequestId.current;
-    setLyrics({ status: "loading" });
+    setLyrics((prev) => prev.status === "available" ? prev : { status: "loading" });
     getLyrics(track, lyricsProvider).then((result) => {
-      if (lyricsRequestId.current === requestId) setLyrics(result);
+      if (lyricsRequestId.current === requestId) setLyrics((prev) => prev.status === "available" && prev.lines.some((l) => l.time !== null) && !(result.status === "available" && result.lines.some((l) => l.time !== null)) ? prev : result);
     }).catch(() => {
       if (lyricsRequestId.current === requestId) setLyrics({ status: "error" });
     });

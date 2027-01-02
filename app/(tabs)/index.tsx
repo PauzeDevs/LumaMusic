@@ -70,7 +70,8 @@ export default function ListenScreen() {
   const playEditorial = (query: string, title: string) => {
     pushOnce({ pathname: "/chart", params: { title, query } });
   };
-  const topArtists = [...new Set(recentTracks.map((track) => track.artist).filter(Boolean))].slice(0, 4);
+  const visibleRecents = recentTracks.filter((track) => !/^unknown( artist)?$/i.test(track.artist.trim()));
+  const topArtists = [...new Set(visibleRecents.map((track) => track.artist).filter(Boolean))].slice(0, 4);
   type EditorialItem = { id: string; title: string; cover: string; query: string; palette: [string, string]; photo: boolean };
   const genreShelves: { title: string; items: EditorialItem[] }[] = [
     { title: "Desi Pop", items: [
@@ -100,7 +101,7 @@ export default function ListenScreen() {
   }
   // Editorial shelves reshuffle daily (stable within the day).
   genreShelves.forEach((shelf) => { shelf.items = dailySeededShuffle(shelf.items, `${editorialDayKey()}:${shelf.title}`); });
-  const recentShelf = recentTracks.length ? recentTracks.slice(0, 12) : tracks.slice(0, 10);
+  const recentShelf = visibleRecents.length ? visibleRecents.slice(0, 12) : tracks.filter((track) => !/^unknown( artist)?$/i.test(track.artist.trim())).slice(0, 10);
   const newReleases = tracks.slice(0, 12);
   const topCharts = tracks.slice(0, 10);
 
@@ -116,7 +117,7 @@ export default function ListenScreen() {
       {heroArtist ? (
         <View style={styles.hero}>
           {heroArtist.artwork ? <Image source={{ uri: heroArtist.artwork }} style={StyleSheet.absoluteFill} /> : <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.surfaceElevated }]} />}
-          <LinearGradient pointerEvents="none" colors={["rgba(0,0,0,0.04)", "rgba(0,0,0,0.28)", "rgba(0,0,0,0.82)"]} locations={[0, 0.52, 1]} style={StyleSheet.absoluteFill} />
+          <LinearGradient pointerEvents="none" colors={["rgba(0,0,0,0.04)", "rgba(0,0,0,0.28)", "rgba(0,0,0,0.82)", colors.background]} locations={[0, 0.52, 0.88, 1]} style={StyleSheet.absoluteFill} />
           <View style={styles.heroCopy}>
             <Text numberOfLines={1} style={styles.heroEyebrow}>Because you listen to <Text style={styles.heroEyebrowArtist}>{heroArtist.artist}</Text></Text>
             <Text numberOfLines={2} style={styles.heroTitle}>{heroArtist.topTrackTitle ? `${heroArtist.artist} — ${heroArtist.topTrackTitle}` : `${heroArtist.artist} Essentials`}</Text>
@@ -146,7 +147,7 @@ export default function ListenScreen() {
       ) : null}
 
       <View style={styles.section}>
-        {shelfHeading(recentTracks.length ? "Recently Played" : "Trending Now", recentTracks.length ? "See all recently played in Library" : undefined, () => router.navigate("/(tabs)/library"))}
+        {shelfHeading(visibleRecents.length ? "Recently Played" : "Trending Now", visibleRecents.length ? "See all recently played in Library" : undefined, () => router.navigate("/(tabs)/library"))}
         {recentShelf.length ? (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontal}>
             {recentShelf.map((track) => trackCard(track, recentShelf, 140))}
@@ -161,12 +162,9 @@ export default function ListenScreen() {
             {shelf.items.map((item, index) => (
               <Pressable key={item.id} onPress={() => void playEditorial(item.query, item.title)} accessibilityRole="button" accessibilityLabel={`Play ${item.title}, LumaMusic`} style={({ pressed }) => [styles.editorialCard, { opacity: pressed ? 0.85 : 1 }]}>
                 <View style={[styles.editorialCover, { backgroundColor: item.palette[0] }]}>
-                  {item.photo && tracks[index]?.artwork ? <Image source={{ uri: tracks[index].artwork }} style={StyleSheet.absoluteFill} /> : null}
-                  {item.photo && tracks[index]?.artwork ? <View style={styles.editorialScrim} /> : (
-                    <View style={styles.editorialPattern}>
-                      {[0, 1, 2, 3, 4, 5].map((n) => <View key={n} style={[styles.editorialDiamond, { backgroundColor: item.palette[1] }]} />)}
-                    </View>
-                  )}
+                  <View style={styles.editorialPattern}>
+                    {[0, 1, 2, 3, 4, 5].map((n) => <View key={n} style={[styles.editorialDiamond, { backgroundColor: item.palette[1] }]} />)}
+                  </View>
                   <View style={styles.editorialLogoPill}><LumaWordmark height={30} /></View>
                   <Text style={styles.editorialCoverTitle} numberOfLines={2}>{item.cover}</Text>
                 </View>
