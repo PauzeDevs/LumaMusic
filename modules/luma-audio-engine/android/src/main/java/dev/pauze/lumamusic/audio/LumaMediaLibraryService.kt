@@ -49,20 +49,17 @@ class LumaMediaLibraryService : MediaLibraryService() {
     // synchronously here with a placeholder notification. It uses the
     // same notification id (1001) as DefaultMediaNotificationProvider, so
     // Media3's media-style notification replaces it in the same slot
-    // instead of leaving a duplicate. Promote on EVERY start command,
-    // not only the first: Media3 demotes the service from foreground
-    // while paused, so a later startForegroundService() re-arms the
-    // deadline on a service that is no longer foreground — trusting the
-    // stale foregroundPromoted flag then crashed with
-    // ForegroundServiceDidNotStartInTimeException. Re-posting the
-    // placeholder in the same slot is harmless; Media3's media card
-    // replaces it on the next player event.
-    foregroundPromoted = promoteToForeground()
+    // instead of leaving a duplicate. Only the first start posts the
+    // placeholder, so later start commands don't clobber the media card;
+    // an already-foreground service already satisfies the deadline.
     if (!foregroundPromoted) {
-      // Could not foreground (e.g. permission/type rejected): stop
-      // before the deadline rather than letting the system crash us.
-      stopSelf(startId)
-      return START_NOT_STICKY
+      foregroundPromoted = promoteToForeground()
+      if (!foregroundPromoted) {
+        // Could not foreground (e.g. permission/type rejected): stop
+        // before the deadline rather than letting the system crash us.
+        stopSelf(startId)
+        return START_NOT_STICKY
+      }
     }
     return super.onStartCommand(intent, flags, startId)
   }
@@ -192,7 +189,6 @@ class LumaMediaLibraryService : MediaLibraryService() {
   }
 
   override fun onDestroy() {
-    foregroundPromoted = false
     serviceDestroyedListener?.invoke()
     librarySession?.let { removeSession(it) }
     librarySession?.release()

@@ -1,8 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import { FAVOURITE_ARTISTS_KEY, LIBRARY_SHARD_BYTES, persistedJSONStorage, STORE_MAX_BYTES } from "./persistedStorage";
-import { getDataGeneration, isCurrentDataGeneration } from "../services/dataGeneration";
+import { FAVOURITE_ARTISTS_KEY, persistedJSONStorage, STORE_MAX_BYTES } from "./persistedStorage";
 import {
   boundedString,
   LIMITS,
@@ -14,7 +13,6 @@ import {
 } from "./validation";
 import { toRelativeManagedPath } from "../services/localStorage";
 import { isAllowedArtworkUrl } from "../services/artworkUrl";
-import { backfillTrackArtists, type ArtistBearingTrack } from "../services/artistBackfill";
 
 /** Managed relative cover path, or a validated remote artwork URL (saving a
  *  remote playlist used to silently drop its cover). */
@@ -70,8 +68,6 @@ type LibraryState = {
   toggleFavouriteArtist: (artist: FavouriteArtist) => ToggleFavouriteArtistResult;
   /** Fill in name/artwork for an existing favourite (legacy entries have neither). */
   refreshFavouriteArtist: (artist: FavouriteArtist) => void;
-  /** Heal placeholder-credit tracks from credited copies (cross-store migration). */
-  backfillArtists: (known: readonly ArtistBearingTrack[]) => void;
 };
 type PersistedLibraryState = Pick<LibraryState, "likedTracks" | "recentTracks" | "localTracks" | "playlists" | "favouriteArtists">;
 
@@ -83,11 +79,8 @@ export const useLibraryStore = create<LibraryState>()(
     likedTracks: [], recentTracks: [], localTracks: [], playlists: [],
     favouriteArtists: [], favouriteArtistsReady: false,
     toggleLike: (track) => {
-      const raw = sanitizeTrack(track);
-      if (!raw) return "invalid";
-      // Placeholder credits are stored, not refused: display surfaces
-      // quarantine them and a later credited copy backfills the row.
-      const clean = backfillTrackArtists([raw], [raw, ...get().likedTracks, ...get().recentTracks])[0];
+      const clean = sanitizeTrack(track);
+      if (!clean) return "invalid";
       const state = get();
       if (state.likedTracks.some((item) => item.id === clean.id)) {
         set({ likedTracks: state.likedTracks.filter((item) => item.id !== clean.id) });
@@ -102,17 +95,7 @@ export const useLibraryStore = create<LibraryState>()(
     addRecentTrack: (track) => set((state) => {
       const clean = sanitizeTrack(track);
       if (!clean) return state;
-      const recentTracks = [clean, ...state.recentTracks.filter((item) => item.id !== clean.id)].slice(0, LIMITS.recentTracks);
-      // A credited play heals placeholder copies of the same song stored
-      // in liked/playlists ("Unknown Artist" Luxury -> Cheema Y, Gur Sidhu).
-      const known = [clean, ...recentTracks, ...state.likedTracks];
-      // Heal only; unhealed placeholder rows stay stored (quarantined
-      // from surfaces), never deleted from the user's library.
-      return {
-        recentTracks: backfillTrackArtists(recentTracks, known),
-        likedTracks: backfillTrackArtists(state.likedTracks, known),
-        playlists: state.playlists.map((playlist) => ({ ...playlist, tracks: backfillTrackArtists(playlist.tracks, known) }))
-      };
+      return { recentTracks: [clean, ...state.recentTracks.filter((item) => item.id !== clean.id)].slice(0, LIMITS.recentTracks) };
     }),
     addLocalTracks: (tracks) => {
       let inserted = 0;
@@ -149,8 +132,7 @@ export const useLibraryStore = create<LibraryState>()(
           if (room === 0) return playlist;
           // Intentional repeats are preserved; only the cap trims, and the
           // returned count says by how much.
-          const sanitized = sanitizeTrackList(tracks, room, { allowDuplicates: true });
-          const additions = backfillTrackArtists(sanitized, [...sanitized, ...state.likedTracks, ...state.recentTracks]);
+          const additions = sanitizeTrackList(tracks, room, { allowDuplicates: true });
           inserted = additions.length;
           return additions.length > 0
             ? { ...playlist, tracks: [...playlist.tracks, ...additions] }
@@ -173,8 +155,7 @@ export const useLibraryStore = create<LibraryState>()(
       const normalizedName = boundedString(name, 120).trim() || "Playlist";
       const id = newPlaylistId();
       const requested = Array.isArray(tracks) ? tracks.length : 0;
-      const sanitized = sanitizeTrackList(tracks, LIMITS.tracksPerPlaylist, { allowDuplicates: true });
-      const storedTracks = backfillTrackArtists(sanitized, [...sanitized, ...get().likedTracks, ...get().recentTracks]);
+      const storedTracks = sanitizeTrackList(tracks, LIMITS.tracksPerPlaylist, { allowDuplicates: true });
       const cleanCover = cleanCoverUri(coverUri);
       set((state) => state.playlists.length >= LIMITS.playlists ? state : ({ playlists: [{ id, name: normalizedName, tracks: storedTracks, createdAt: Date.now(), coverUri: cleanCover }, ...state.playlists] }));
       if (!get().playlists.some((playlist) => playlist.id === id)) return null;
@@ -199,9 +180,8 @@ export const useLibraryStore = create<LibraryState>()(
     deletePlaylist: (playlistId) => set((state) => ({ playlists: state.playlists.filter((playlist) => playlist.id !== playlistId) })),
     clearLibrary: () => set({ likedTracks: [], recentTracks: [], localTracks: [], playlists: [], favouriteArtists: [] }),
     addTrackToPlaylist: (playlistId, track) => {
-      const raw = sanitizeTrack(track);
-      if (!raw) return "invalid";
-      const clean = backfillTrackArtists([raw], [raw, ...get().likedTracks, ...get().recentTracks])[0];
+      const clean = sanitizeTrack(track);
+      if (!clean) return "invalid";
       const playlist = get().playlists.find((item) => item.id === playlistId);
       if (!playlist) return "missing";
       if (playlist.tracks.some((item) => item.id === clean.id)) return "duplicate";
@@ -261,23 +241,10 @@ export const useLibraryStore = create<LibraryState>()(
             : item)
         };
       });
-    },
-    backfillArtists: (known) => set((state) => {
-      const all = [...known, ...state.likedTracks, ...state.recentTracks, ...state.localTracks,
-        ...state.playlists.flatMap((playlist) => playlist.tracks)];
-      // Heal only — unhealed rows remain stored and quarantined.
-      const likedTracks = backfillTrackArtists(state.likedTracks, all);
-      const recentTracks = backfillTrackArtists(state.recentTracks, all);
-      const localTracks = backfillTrackArtists(state.localTracks, all);
-      const playlists = state.playlists.map((playlist) => ({ ...playlist, tracks: backfillTrackArtists(playlist.tracks, all) }));
-      const changed = [likedTracks, recentTracks, localTracks].some((list, i) =>
-        list.some((track, j) => track !== [state.likedTracks, state.recentTracks, state.localTracks][i][j]))
-        || playlists.some((playlist, i) => playlist.tracks.some((track, j) => track !== state.playlists[i].tracks[j]));
-      return changed ? { likedTracks, recentTracks, localTracks, playlists } : state;
-    })
+    }
   }), {
     name: "lumamusic-library",
-    storage: persistedJSONStorage("lumamusic-library", STORE_MAX_BYTES.library, undefined, LIBRARY_SHARD_BYTES),
+    storage: persistedJSONStorage("lumamusic-library", STORE_MAX_BYTES.library),
     version: 1,
     migrate: (persisted) => sanitizeLibrary(persisted),
     merge: (persisted, current) => ({ ...current, ...sanitizeLibrary(persisted) }),
@@ -291,13 +258,9 @@ export const useLibraryStore = create<LibraryState>()(
       // persisted library, then remove it. Union (never overwrite) so a
       // favourite added in the meantime survives; the star stays disabled
       // until this settles either way.
-      const generation = getDataGeneration();
       void (async () => {
         try {
           const raw = await AsyncStorage.getItem(LEGACY_FAVOURITE_ARTISTS_KEY);
-          // Cleared while the legacy key was being read: merging now
-          // would resurrect favourites the user just deleted.
-          if (!isCurrentDataGeneration(generation)) return;
           if (raw) {
             const legacy = sanitizeFavouriteArtists(JSON.parse(raw) as unknown);
             if (legacy.length > 0) {

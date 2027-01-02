@@ -12,13 +12,11 @@ import { useTheme } from "../theme/useTheme";
 import type { ThemePalette } from "../theme/colors";
 import { findOrphanedManagedFiles, formatBytes, isManagedLocalAudioUri, resolveManagedUri, totalLocalAudioBytes } from "../services/localStorage";
 import type { MusicTrack } from "../types/music";
-import { useBottomContentPadding } from "../components/bottomChrome";
 
 type StorageRow = { track: MusicTrack; sizeBytes: number | null; exists: boolean };
 
 export default function StorageScreen() {
   const { colors } = useTheme();
-  const bottomPadding = useBottomContentPadding();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const tracks = useLibraryStore((state) => state.localTracks);
   const removeLocalTrack = useLibraryStore((state) => state.removeLocalTrack);
@@ -104,7 +102,7 @@ export default function StorageScreen() {
     <FlatList
       data={loading ? [] : rows}
       keyExtractor={(row) => row.track.id}
-      contentContainerStyle={[styles.content, { paddingBottom: bottomPadding }]}
+      contentContainerStyle={styles.content}
       showsVerticalScrollIndicator={false}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} tintColor={colors.accent} />}
       initialNumToRender={12}

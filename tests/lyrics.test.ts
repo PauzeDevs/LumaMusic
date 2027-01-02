@@ -50,24 +50,3 @@ test("expands multi-timestamp LRC rows into separately seekable lines", () => {
     { time: 3.25, text: "Repeated chorus" }
   ]);
 });
-
-import { preferSyncedLyrics, stableActiveLyricIndex, type LyricsState } from "../services/lyrics";
-
-test("active lyric line does not flicker on position jitter", () => {
-  const lines = [{ time: 10, text: "Heaven" }, { time: 12, text: "Chaa" }];
-  assert.equal(stableActiveLyricIndex(lines, 12.05, 0), 1);
-  assert.equal(stableActiveLyricIndex(lines, 11.9, 1), 1);
-  assert.equal(stableActiveLyricIndex(lines, 11.5, 1), 0);
-});
-
-test("synced lyrics are never downgraded to plain on refetch", () => {
-  const synced = { status: "available", lines: [{ time: 1, text: "a" }], provider: "LRCLIB" } as LyricsState;
-  const plain = { status: "available", lines: [{ time: null, text: "a" }], provider: "Lyrics.ovh" } as LyricsState;
-  assert.equal(preferSyncedLyrics(synced, plain), synced);
-  assert.equal(preferSyncedLyrics(plain, synced), synced);
-});
-
-test("parseLrc drops adjacent exact duplicates", () => {
-  const lines = parseLrc("[00:10.00]Heaven\n[00:10.00]Heaven\n[00:12.00]Chaa");
-  assert.deepEqual(lines.map((l) => l.text), ["Heaven", "Chaa"]);
-});

@@ -15,11 +15,9 @@ import { useAudioEngine } from "../../providers/AudioPlayerProvider";
 import { getYouTubeMusicRelease } from "../../services/youtubeMusic";
 import { useTheme } from "../../theme/useTheme";
 import { usePlayerStore } from "../../store/player";
-import { useBottomContentPadding } from "../../components/bottomChrome";
 
 export default function ReleaseScreen() {
   const { colors } = useTheme();
-  const bottomPadding = useBottomContentPadding();
   const { playTrack, toggleShuffle } = useAudioEngine();
   const isShuffled = usePlayerStore((state) => state.isShuffled);
   const styles = useMemo(() => createStyles(colors), [colors]);
@@ -58,7 +56,7 @@ export default function ReleaseScreen() {
     <FlatList
       data={tracks}
       keyExtractor={(track, index) => track.id + "-" + index}
-      contentContainerStyle={[styles.content, { paddingBottom: bottomPadding }]}
+      contentContainerStyle={styles.content}
       showsVerticalScrollIndicator={false}
       initialNumToRender={10}
       maxToRenderPerBatch={10}

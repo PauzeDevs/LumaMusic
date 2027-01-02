@@ -12,7 +12,6 @@ import { dailySeededShuffle, editorialDayKey, editorialTracklist } from "../serv
 import { searchYouTubeMusicTracks } from "../services/youtubeMusic";
 import { usePlayerStore } from "../store/player";
 import { useTheme } from "../theme/useTheme";
-import { useBottomContentPadding } from "../components/bottomChrome";
 
 /**
  * Editorial/chart playlist (Top 50 Global, Punjabi Hits, Essentials...).
@@ -22,7 +21,6 @@ import { useBottomContentPadding } from "../components/bottomChrome";
  */
 export default function ChartScreen() {
   const { colors } = useTheme();
-  const bottomPadding = useBottomContentPadding();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const { playTrack, toggleShuffle } = useAudioEngine();
   const isShuffled = usePlayerStore((state) => state.isShuffled);
@@ -32,9 +30,7 @@ export default function ChartScreen() {
 
   const query = useQuery({
     queryKey: ["youtubeMusic", "editorial", queryText, editorialDayKey()],
-    // Over-fetch: editorialTracklist drops compilations/long mixes, so
-    // searching for exactly 50 left Top 50 short. Fill to 50 post-filter.
-    queryFn: async () => dailySeededShuffle(editorialTracklist(await searchYouTubeMusicTracks(queryText, 100), 50), `${editorialDayKey()}:${queryText}`),
+    queryFn: async () => dailySeededShuffle(editorialTracklist(await searchYouTubeMusicTracks(queryText, 50), 50), `${editorialDayKey()}:${queryText}`),
     staleTime: 24 * 60 * 60 * 1000,
     gcTime: 24 * 60 * 60 * 1000
   });
@@ -54,7 +50,7 @@ export default function ChartScreen() {
         <FlatList
           data={tracks}
           keyExtractor={(track) => track.id}
-          contentContainerStyle={[styles.content, { paddingBottom: bottomPadding }]}
+          contentContainerStyle={styles.content}
           showsVerticalScrollIndicator={false}
           initialNumToRender={12}
           renderItem={({ item, index }) => <TrackRow track={item} index={index} showIndex queue={tracks} />}

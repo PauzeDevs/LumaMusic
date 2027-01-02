@@ -1,7 +1,6 @@
 import type { MusicTrack } from "../types/music";
 import { usePreferencesStore } from "../store/preferences";
 import { readBoundedJson } from "./boundedResponse";
-import { getDataGeneration, isCurrentDataGeneration } from "./dataGeneration";
 import { resolveWithNewPipe } from "./newPipeResolver";
 import { racePreferredAttempts } from "./streamAttemptRace";
 import { childAbort, createDeadline, ResolveDeadlineError, withDeadline } from "./resolveDeadline";
@@ -105,10 +104,7 @@ function getCachedStream(videoId: string) {
   return cached;
 }
 
-function cacheStream(videoId: string, stream: ResolvedYouTubeAudio, generation: number) {
-  // A resolution that started before clear-local-data must not
-  // repopulate the signed-URL cache the clear just emptied.
-  if (!isCurrentDataGeneration(generation)) return;
+function cacheStream(videoId: string, stream: ResolvedYouTubeAudio) {
   streamCache.delete(videoId);
   streamCache.set(videoId, stream);
   while (streamCache.size > MAX_STREAM_CACHE_ENTRIES) {
@@ -555,7 +551,6 @@ export async function resolveYouTubeMusicAudio(
   options: ResolveStreamOptions = {}
 ): Promise<ResolvedYouTubeAudio> {
   const startedAt = Date.now();
-  const generation = getDataGeneration();
   const videoId = extractYouTubeVideoId(track);
   if (!isValidVideoId(videoId)) throw new Error("Invalid YouTube video ID for this track.");
   const preferences = usePreferencesStore.getState();
@@ -643,7 +638,7 @@ export async function resolveYouTubeMusicAudio(
         // Never cache a lossy fallback under the lossless key: one Muzo
         // miss (quota/key/catalog) would block FLAC for hours even after
         // the cause is fixed. Cache it as the Very High stream it is.
-        cacheStream(wantsLossless ? `${videoId}:very_high` : cacheKey, resolved, generation);
+        cacheStream(wantsLossless ? `${videoId}:very_high` : cacheKey, resolved);
         resolutionVersions.delete(cacheKey);
       }
       return resolved;
@@ -699,7 +694,7 @@ export async function resolveYouTubeMusicAudio(
       // Key only ever travels to an allowlisted Muzo host.
       headers: muzoAuthorizationHeaders(muzo.url, apiKey)
     };
-    cacheStream(cacheKey, stream, generation);
+    cacheStream(cacheKey, stream);
     logResolveTiming("lossless", startedAt);
     return stream;
   } catch (error) {

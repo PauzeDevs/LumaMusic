@@ -8,7 +8,6 @@ import { THEME_MODULES } from "../theme/themeModules";
 import { useTheme } from "../theme/useTheme";
 import { darkAccents, lightAccents } from "../theme/colors";
 import { useMemo } from "react";
-import { useBottomContentPadding } from "../components/bottomChrome";
 
 const accents: { id: AccentTheme; label: string }[] = [
   { id: "red", label: "Velvet" }, { id: "violet", label: "Amethyst" },
@@ -29,7 +28,6 @@ const motions: { id: MotionStyle; label: string; detail: string }[] = [
 
 export default function AppearanceScreen() {
   const { colors, isDark } = useTheme();
-  const bottomPadding = useBottomContentPadding();
   const appearanceMode = usePreferencesStore((s) => s.appearanceMode);
   const setAppearanceMode = usePreferencesStore((s) => s.setAppearanceMode);
   const accentTheme = usePreferencesStore((s) => s.accentTheme);
@@ -60,7 +58,7 @@ export default function AppearanceScreen() {
       <BackButton label="Back" fallback="/(tabs)/profile" />
       <Text style={styles.title}>Appearance</Text>
     </View>
-    <ScrollView contentContainerStyle={[styles.content, { paddingBottom: bottomPadding }]} showsVerticalScrollIndicator={false}>
+    <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
       <Text style={styles.copy}>Choose how LumaMusic looks. System follows your phone setting.</Text>
       {moduleOverrides ? <View style={[styles.panel, styles.moduleBanner]}>
         <Ionicons name="color-palette-outline" size={20} color={colors.accent} />

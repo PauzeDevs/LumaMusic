@@ -32,9 +32,9 @@ const styles = StyleSheet.create({
   action: { width: 72, alignItems: "center", gap: 6 },
   actionDisc: { width: 56, height: 56, borderRadius: 28, alignItems: "center", justifyContent: "center" },
   actionLabel: { fontSize: 12, fontWeight: "400" },
-  segmentShell: { minHeight: 48, borderRadius: 10, overflow: "hidden", justifyContent: "center" },
+  segmentShell: { minHeight: 40, borderRadius: 10, overflow: "hidden", justifyContent: "center" },
   segmentContent: { padding: 3, alignItems: "center", gap: 2 },
-  segment: { minHeight: 48, paddingHorizontal: 14, borderRadius: 8, alignItems: "center", justifyContent: "center", shadowColor: "#000", shadowOpacity: 0.12, shadowRadius: 4, shadowOffset: { width: 0, height: 2 }, elevation: 2 },
+  segment: { minHeight: 40, paddingHorizontal: 14, borderRadius: 8, alignItems: "center", justifyContent: "center", shadowColor: "#000", shadowOpacity: 0.12, shadowRadius: 4, shadowOffset: { width: 0, height: 2 }, elevation: 2 },
   segmentText: { fontSize: 13, fontWeight: "500" },
   segmentTextActive: { fontWeight: "600" }
 });

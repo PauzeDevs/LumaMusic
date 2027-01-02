@@ -15,61 +15,11 @@ npm ci
 
 CI and the APK workflow should use `npm ci` too, so a build uses exactly the
 locked dependency tree; their workflow files still need that edit applied by
-someone with `workflows` permission (the GitHub App used by automation gets
-403 on workflow files). They currently use `npm install`
-(`ci.yml` even passes `--no-package-lock`), which resolves fresh versions on
-every run and is not reproducible. The lockfile itself is in sync with
-`package.json` and `tests/releaseConfig.test.ts` fails if they drift again,
-so `npm ci` will succeed once the workflows use it. If you change
-`package.json`, run `npm install` once locally and commit the updated
-lockfile with the change. Node 22+ is required (`engines` in
-`package.json`).
-
-### Exact workflow edits for the owner (workflows permission required)
-
-In `.github/workflows/ci.yml` (both jobs) and
-`.github/workflows/android-apk.yml`, replace the install step:
-
-```yaml
-      - name: Install dependencies
-        run: npm ci --no-audit --no-fund
-```
-
-(and add `cache: npm` under the `setup-node` step's `with:`).
-
-In `.github/workflows/android-apk.yml` additionally:
-
-1. Set the explicit test-APK opt-in on the job so the signing guard no
-   longer relies on recognising the workflow by name:
-
-   ```yaml
-   jobs:
-     android-apk:
-       env:
-         LUMA_ALLOW_DEBUG_SIGNED_TEST_APK: "true"
-   ```
-
-   Then delete the `isManualTestApkWorkflow` fallback (and its test
-   assertions) from `plugins/withLumaReleaseSigning.js`. Until then,
-   renaming that workflow breaks test APK builds.
-2. Name artifacts so a debug-signed test build can never be mistaken for a
-   release, and include the version and commit, e.g.
-   `LumaMusic-TEST-debug-signed-v0.1.0-<short-sha>-arm64-v8a.apk`
-   (currently the generic `LumaMusic-arm64-v8a.apk` /
-   `LumaMusic-armeabi-v7a.apk` in a `LumaMusic-Test-APKs` artifact).
-3. Publish checksums next to the APKs:
-
-   ```yaml
-      - name: Checksums
-        working-directory: dist
-        run: sha256sum *.apk > SHA256SUMS.txt
-   ```
-
-   and upload `dist/SHA256SUMS.txt` with the APKs.
-
-Do **not** change `website.yml` to `branches: [master]`: the website is
-published from `main`, whose website files are newer than `master`'s.
-Pointing it at `master` would deploy a stale site.
+someone with `workflows` permission (they currently use `npm install`, which
+works but is not reproducible). If you change `package.json`, run
+`npm install` once locally and commit the updated lockfile with the change.
+Node 22+ is required
+(`engines` in `package.json`).
 
 ## Version numbers
 
@@ -80,17 +30,6 @@ Pointing it at `master` would deploy a stale site.
   to install a lower `versionCode` over a higher one, and stores reject
   re-used build numbers.
 - Bump both numbers in the same commit as the release, before building.
-- Keep `expo.version`, `package.json` `version` and the lockfile version
-  identical (`tests/releaseConfig.test.ts` enforces this).
-- Current state: `0.1.0`, `versionCode` 2, `buildNumber` "2". The next
-  distributed build (Daytona) therefore needs at least `versionCode` 3 /
-  `buildNumber` "3", plus whatever version name the owner chooses for it.
-  Bumping early is upgrade-safe (Android only refuses a *lower*
-  `versionCode`), but every test APK built after the bump carries the new
-  version, so bump in the release commit itself, not weeks ahead. Note the
-  signing caveat below: users on a debug-signed build cannot upgrade in
-  place to a build signed with the real upload key, whatever the
-  `versionCode` — they must uninstall first, losing app data.
 
 ## Android signing
 
@@ -120,10 +59,11 @@ same public debug key, and stores reject debug-signed uploads.
    push/tag-triggered CI without a key still fail. Never distribute
    debug-signed APKs as releases.
 
-A partial credential set (some but not all four `LUMA_UPLOAD_*` variables)
-also fails, naming the missing variables. The exact workflow-file edits
-still needed from someone with `workflows` permission are listed under
-"Exact workflow edits for the owner" above; none of them block this guard.
+Still to apply in `.github/workflows/*` by someone with `workflows`
+permission: `npm ci` (+ npm cache) in `ci.yml` and `android-apk.yml`,
+`LUMA_ALLOW_DEBUG_SIGNED_TEST_APK: "true"` and TEST-debug-signed artifact
+names in `android-apk.yml`, and `branches: [master]` in `website.yml`.
+None of those block the signing guard above.
 
 ### Creating the real upload key (owner, one time)
 
@@ -156,35 +96,9 @@ apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk
 
 The certificate must be the owner's upload key, not `CN=Android Debug`.
 
-## Branches: `main` is the website, `master` is the app
-
-The default branch is `main`, but the app is developed and released from
-`master`. The two have diverged (hundreds of app commits on `master`;
-website-only commits on `main`, which also carries an old copy of the app).
-Consequences:
-
-- Do not merge `master` into `main` (open PR #86): it is dirty/conflicting
-  and would overwrite the newer website on `main` with `master`'s older
-  website files while dragging the whole app history across.
-- Do not dispatch the "Build and Release LumaMusic Android APKs" workflow
-  from `main`, especially its `stable` channel: it builds the old app copy
-  on `main`, which has no signing guard, so it produces a debug-signed APK
-  and publishes it as a GitHub release. Test APKs come from the manual
-  "LumaMusic Android Test APK" workflow on `master`.
-- Whether to change the default branch to `master`, keep `main` as the
-  website/front-door branch, or split the website into its own repository
-  is an owner decision. Changing the default branch alone does not move
-  the website deployment, which triggers on pushes to `main`.
-
 ## Before distributing binaries
 
 Read [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md). In particular,
 NewPipeExtractor is GPL-3.0, which has obligations that need an explicit
 owner decision before a binary containing it is distributed under the
-proprietary licence in `LICENSE`. The JavaScript dependency tree contains
-no GPL-only packages; the conflict is the linked NewPipeExtractor library.
-Owner options, unchanged: release the combined work under GPL-3.0-compatible
-terms, remove/replace NewPipeExtractor, or obtain a separate licence.
-Until then, CI test APKs are for the owner's own device testing, and the
-proprietary licence should not be presented as covering distributed
-binaries that contain GPL code.
+proprietary licence in `LICENSE`.

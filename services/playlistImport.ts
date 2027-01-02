@@ -25,7 +25,7 @@ export function entryExtras(source: Record<string, unknown>): Pick<ImportedPlayl
 
 export type PlaylistImportResult = {
   entries: ImportedPlaylistEntry[];
-  /** Entries found before the cap was applied (repeats included). */
+  /** Unique entries found before the cap was applied. */
   totalFound: number;
   /** True when entries were dropped by the cap (never silent). */
   truncated: boolean;
@@ -232,15 +232,25 @@ function parseLooseLine(value: string, skipPaths = false): ImportedPlaylistEntry
   return title ? { title, artist } : null;
 }
 
+function dedupeEntries(entries: ImportedPlaylistEntry[]): ImportedPlaylistEntry[] {
+  const seen = new Set<string>();
+  return entries.filter((entry) => {
+    const title = entry.title.trim();
+    const artist = entry.artist.trim();
+    if (!title) return false;
+    const key = normalizeHeader(title) + "|" + normalizeHeader(artist);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 function toResult(entries: ImportedPlaylistEntry[]): PlaylistImportResult {
-  // Preserve intentional repeats and source order: a playlist that
-  // lists a song twice imports with the song twice. (The old dedupe
-  // silently removed repeats before matching ever saw them.)
-  const valid = entries.filter((entry) => entry.title.trim().length > 0);
+  const unique = dedupeEntries(entries);
   return {
-    entries: valid.slice(0, MAX_IMPORTED_ENTRIES),
-    totalFound: valid.length,
-    truncated: valid.length > MAX_IMPORTED_ENTRIES
+    entries: unique.slice(0, MAX_IMPORTED_ENTRIES),
+    totalFound: unique.length,
+    truncated: unique.length > MAX_IMPORTED_ENTRIES
   };
 }
 

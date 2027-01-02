@@ -1,4 +1,4 @@
-import { artworkUrlForSize, safeArtworkParam } from "../../services/artworkUrl";
+import { safeArtworkParam } from "../../services/artworkUrl";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Animated, FlatList, Image, Pressable, ScrollView, Share, StyleSheet, Text, View, useWindowDimensions, ActivityIndicator } from "react-native";
 import { Ionicons } from "@react-native-vector-icons/ionicons/static";
@@ -18,7 +18,6 @@ import { useTheme } from "../../theme/useTheme";
 import { getYouTubeMusicArtistTracks, getYouTubeMusicArtistReleases, type MusicRelease } from "../../services/youtubeMusic";
 import { usePreferencesStore } from "../../store/preferences";
 import { useLibraryStore } from "../../store/library";
-import { useBottomContentPadding } from "../../components/bottomChrome";
 
 // There is no artist-following API in the app (see app/notifications.tsx), so
 // the star is a purely local favourite-artist marker. It lives in the
@@ -36,7 +35,6 @@ function hexToRgba(hex: string, alpha: number): string {
 
 export default function ArtistScreen() {
   const { colors, isDark } = useTheme();
-  const bottomPadding = useBottomContentPadding();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
@@ -49,10 +47,6 @@ export default function ArtistScreen() {
   const artistArtwork = safeArtworkParam(artwork);
   const displayName = artistName || "Artist";
   const [heroFailedUri, setHeroFailedUri] = useState<string | null>(null);
-  // Hero fallback chain: 1200px -> 768px -> placeholder, fading in on load
-  // instead of popping over the gradient.
-  const [heroFallbackUri, setHeroFallbackUri] = useState<string | null>(null);
-  const heroFade = useRef(new Animated.Value(0)).current;
   const favouriteArtists = useLibraryStore((state) => state.favouriteArtists);
   const favouriteArtistsReady = useLibraryStore((state) => state.favouriteArtistsReady);
   const toggleFavouriteArtist = useLibraryStore((state) => state.toggleFavouriteArtist);
@@ -159,9 +153,6 @@ export default function ArtistScreen() {
   };
 
   const background = colors.background;
-  const heroUri = heroFallbackUri === artistArtwork && artistArtwork
-    ? artworkUrlForSize(artistArtwork, 768)
-    : artistArtwork;
   const showHeroImage = Boolean(artistArtwork) && heroFailedUri !== artistArtwork;
 
   return (
@@ -173,7 +164,7 @@ export default function ArtistScreen() {
         <FlatList
           data={tracks}
           keyExtractor={(track, index) => track.id + "-" + index}
-          contentContainerStyle={[styles.content, { paddingBottom: bottomPadding }]}
+          contentContainerStyle={styles.content}
           showsVerticalScrollIndicator={false}
           initialNumToRender={10}
           maxToRenderPerBatch={10}
@@ -184,18 +175,11 @@ export default function ArtistScreen() {
               <View style={[styles.hero, { height: heroHeight }]}>
                 <LinearGradient colors={["#2C2C2E", "#101012"]} style={StyleSheet.absoluteFill} />
                 {showHeroImage ? (
-                  <Animated.Image
-                    key={heroUri}
-                    source={{ uri: heroUri }}
+                  <Image
+                    source={{ uri: artistArtwork }}
                     resizeMode="cover"
-                    onLoad={() => Animated.timing(heroFade, { toValue: 1, duration: 300, useNativeDriver: true }).start()}
-                    onError={() => {
-                      if (heroFallbackUri !== artistArtwork && artworkUrlForSize(artistArtwork ?? "", 768) !== artistArtwork) {
-                        heroFade.setValue(0);
-                        setHeroFallbackUri(artistArtwork ?? null);
-                      } else setHeroFailedUri(artistArtwork ?? null);
-                    }}
-                    style={[StyleSheet.absoluteFill, { opacity: heroFade }]}
+                    onError={() => setHeroFailedUri(artistArtwork ?? null)}
+                    style={StyleSheet.absoluteFill}
                     accessibilityIgnoresInvertColors
                   />
                 ) : (
@@ -209,7 +193,7 @@ export default function ArtistScreen() {
                     to avoid banding), below the controls. */}
                 <LinearGradient
                   pointerEvents="none"
-                  colors={["rgba(0,0,0,0.45)", "rgba(0,0,0,0.08)", "rgba(0,0,0,0.08)", "rgba(0,0,0,0.55)", "rgba(0,0,0,0.78)"]}
+                  colors={["rgba(0,0,0,0.38)", "rgba(0,0,0,0)", "rgba(0,0,0,0)", "rgba(0,0,0,0.42)", "rgba(0,0,0,0.66)"]}
                   locations={[0, 0.24, 0.48, 0.78, 1]}
                   style={StyleSheet.absoluteFill}
                 />
@@ -386,7 +370,7 @@ function createStyles(colors: ThemePalette) {
     },
     heroTopActions: { flexDirection: "row", gap: 10 },
     glassButton: {
-      width: 48, height: 48, borderRadius: 24,
+      width: 36, height: 36, borderRadius: 18,
       alignItems: "center", justifyContent: "center",
       backgroundColor: "rgba(28,28,30,0.42)",
       borderWidth: StyleSheet.hairlineWidth, borderColor: "rgba(255,255,255,0.28)"
@@ -402,7 +386,7 @@ function createStyles(colors: ThemePalette) {
     },
     heroActions: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 24, marginTop: 18 },
     heroCircleButton: {
-      width: 48, height: 48, borderRadius: 24,
+      width: 44, height: 44, borderRadius: 22,
       alignItems: "center", justifyContent: "center",
       backgroundColor: "rgba(28,28,30,0.42)",
       borderWidth: StyleSheet.hairlineWidth, borderColor: "rgba(255,255,255,0.28)"

@@ -1,5 +1,4 @@
 import { readBoundedJson, utf8ByteLength } from "./boundedResponse";
-import { getDataGeneration, isCurrentDataGeneration } from "./dataGeneration";
 import type { LyricLine } from "./lyrics";
 
 const CACHE_LIMIT = 80;
@@ -75,25 +74,6 @@ async function readPersistent(
   return found;
 }
 
-const pendingPersistentWrites = new Set<Promise<void>>();
-
-async function writePersistentTracked(
-  storage: TranslationCacheStorage,
-  entries: Array<{ key: string; source: string; translated: string }>,
-  generation: number
-): Promise<void> {
-  // A translation that finished after clear-local-data must not write
-  // its lines back into the cache the clear just emptied.
-  if (!isCurrentDataGeneration(generation)) return;
-  const write = writePersistent(storage, entries);
-  pendingPersistentWrites.add(write);
-  try {
-    await write;
-  } finally {
-    pendingPersistentWrites.delete(write);
-  }
-}
-
 async function writePersistent(
   storage: TranslationCacheStorage,
   entries: Array<{ key: string; source: string; translated: string }>
@@ -127,30 +107,24 @@ async function writePersistent(
   } catch { /* persistence is best-effort */ }
 }
 
-/**
- * Drop cached lyric translations, memory + persistent (clear-local-data).
- * Awaits in-flight persistent writes first (deleting first would let a
- * late write resurrect its lines), and throws on failure so the caller
- * can tell the user instead of reporting a clean clear.
- */
+/** Drop cached lyric translations, memory + persistent (clear-local-data). */
 export async function clearLyricsTranslationCache(): Promise<void> {
-  cache.clear();
-  await Promise.allSettled([...pendingPersistentWrites]);
   cache.clear();
   const storage = persistentStorage();
   if (!storage) return;
-  let keys: string[] = [];
-  if (storage.getAllKeys) {
-    keys = (await storage.getAllKeys()).filter((k) => k.startsWith(TRANSLATION_CACHE_PREFIX));
-  } else {
-    const raw = await storage.getItem(TRANSLATION_CACHE_INDEX_KEY);
-    const parsed = raw ? JSON.parse(raw) : [];
-    if (Array.isArray(parsed)) keys = parsed.filter((k): k is string => typeof k === "string");
-    keys.push(TRANSLATION_CACHE_INDEX_KEY);
-  }
-  if (storage.multiRemove) await storage.multiRemove(keys);
-  else if (storage.removeItem) await Promise.all(keys.map((k) => storage.removeItem!(k)));
-  else throw new Error("Translation cache storage cannot delete entries.");
+  try {
+    let keys: string[] = [];
+    if (storage.getAllKeys) {
+      keys = (await storage.getAllKeys()).filter((k) => k.startsWith(TRANSLATION_CACHE_PREFIX));
+    } else {
+      const raw = await storage.getItem(TRANSLATION_CACHE_INDEX_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      if (Array.isArray(parsed)) keys = parsed.filter((k): k is string => typeof k === "string");
+      keys.push(TRANSLATION_CACHE_INDEX_KEY);
+    }
+    if (storage.multiRemove) await storage.multiRemove(keys);
+    else if (storage.removeItem) await Promise.all(keys.map((k) => storage.removeItem!(k)));
+  } catch { /* best-effort */ }
 }
 // MyMemory's query limit is in bytes. Counting characters undercounted
 // Punjabi/Hindi lines (3 bytes per character in UTF-8) by ~3x.
@@ -310,7 +284,6 @@ export async function translateLyricLines(
   if (!/^[a-z]{2,3}(?:-[A-Za-z]{2,8})?$/.test(language ?? "")) {
     throw new Error("Unsupported translation language.");
   }
-  const generation = getDataGeneration();
   const safeLines = Array.isArray(lines) ? lines : [];
   const output = new Array<string>(safeLines.length);
   // Dedupe repeated lines (choruses) so each unique line is sent once.
@@ -352,7 +325,7 @@ export async function translateLyricLines(
         }
         if (hit) {
           for (const index of item.indexes) output[index] = hit;
-          if (isCurrentDataGeneration(generation)) cache.set(`${language}::${item.text}`, hit);
+          cache.set(`${language}::${item.text}`, hit);
         } else remaining.push(item);
       });
       pending = remaining;
@@ -424,14 +397,13 @@ export async function translateLyricLines(
       // Only a complete translation is cached; a fallback original would
       // otherwise masquerade as the translation all session.
       if (!complete) continue;
-      if (!isCurrentDataGeneration(generation)) continue;
       cache.set(`${language}::${item.text}`, value);
       if (storage) {
-        void writePersistentTracked(storage, [{
+        void writePersistent(storage, [{
           key: translationCacheKey(songKey, language, item.text),
           source: item.text,
           translated: value
-        }], generation);
+        }]);
       }
       while (cache.size > CACHE_LIMIT) {
         const oldest = cache.keys().next().value;

@@ -8,15 +8,13 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useListeningStatsStore, type ListeningTrackStat } from "../store/listeningStats";
 import { buildListeningRecap } from "../services/listeningRecap";
 import { buildRecapCards, longestStreak } from "../services/recapCards";
-import { aggregateArtistSeconds, isCreditableArtistName, splitArtistCredits } from "../services/artistCredits";
+import { aggregateArtistSeconds, splitArtistCredits } from "../services/artistCredits";
 import { createArtistImageResolver } from "../services/recapArtistImage";
 import { RecapStory } from "../components/RecapStory";
 import { getYouTubeMusicArtistHeroImage, searchYouTubeMusicArtists } from "../services/youtubeMusic";
 
 import { useTheme } from "../theme/useTheme";
 import type { ThemePalette } from "../theme/colors";
-import { useBottomContentPadding } from "../components/bottomChrome";
-import { Artwork } from "../components/Artwork";
 
 // Module-level so the artist-photo cache survives screen remounts and
 // period switches; resolves by channel id when stats captured one, else
@@ -46,7 +44,6 @@ function dateParts(key: string) {
 }
 export default function ListeningStatsScreen() {
   const { colors } = useTheme();
-  const bottomPadding = useBottomContentPadding();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const days = useListeningStatsStore((state) => state.days);
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -93,11 +90,7 @@ export default function ListeningStatsScreen() {
     // credited individually; stored combined rows self-correct on read.
     const artistSeconds = aggregateArtistSeconds([...tracks.values()]);
     const artists = new Set(artistSeconds.keys());
-    // Placeholder-credit rows stay in stored stats (totals above keep
-    // their seconds/plays) but never surface as a song/artist here.
-    const topTracks = [...tracks.values()]
-      .filter((track) => isCreditableArtistName(track.artist))
-      .sort((a, b) => b.seconds - a.seconds);
+    const topTracks = [...tracks.values()].sort((a, b) => b.seconds - a.seconds);
     const topGenres = [...genres.entries()].sort((a, b) => b[1] - a[1]);
     const timeline = mode === "year"
       ? MONTHS.map((name, index) => ({ label: name.slice(0, 3), seconds: Object.entries(days).filter(([key]) => { const d = dateParts(key); return d.year === year && d.month === index; }).reduce((sum, [, day]) => sum + day.seconds, 0) }))
@@ -185,7 +178,7 @@ export default function ListeningStatsScreen() {
 
   return (
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
-      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: bottomPadding }]} showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
           <BackButton label="Profile" fallback="/(tabs)/profile" />
           <View style={{ flex: 1 }} />
@@ -252,7 +245,7 @@ export default function ListeningStatsScreen() {
         <View style={styles.tracksCard}>
           {topTracks.length ? topTracks.map((track, index) => <View key={track.id} style={styles.trackRow}>
             <Text style={styles.trackRank}>{String(index + 1).padStart(2, "0")}</Text>
-            <Artwork uri={track.artwork} size={48} radius={6} />
+            <View style={styles.artwork}>{track.artwork ? <Image source={{ uri: track.artwork }} style={styles.artworkImage} /> : <Ionicons name="musical-note" size={18} color={colors.muted} />}</View>
             <View style={{ flex: 1 }}><Text style={styles.trackTitle} numberOfLines={1}>{track.title}</Text><Text style={styles.trackArtist} numberOfLines={1}>{track.artist}</Text></View>
             <Text style={styles.trackTime}>{formatTime(track.seconds)}</Text>
           </View>) : <Text style={styles.empty}>Start playing music and your top tracks will show up here.</Text>}

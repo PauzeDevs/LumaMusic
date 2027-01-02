@@ -10,16 +10,15 @@ export const darkColors: ThemePalette = {
   background: "#000000", surface: "#1C1C1E", surfaceElevated: "#2C2C2E",
   surfaceSoft: "#2C2C2E", border: "rgba(255,255,255,0.16)", text: "#FFFFFF",
   // Dark-mode text is white only: secondary/tertiary are white at reduced
-  // opacity, never grey/blue-tinted. Opacities keep small text at >=4.5:1
-  // on black (0.54 white is ~5.9:1; the old 0.38 was ~3.4:1).
-  muted: "rgba(255,255,255,0.68)", subtle: "rgba(255,255,255,0.54)", accent: "#FA2D48", accentStrong: "#E0213C", onAccent: "#FFFFFF",
+  // opacity, never grey/blue-tinted.
+  muted: "rgba(255,255,255,0.62)", subtle: "rgba(255,255,255,0.38)", accent: "#FA2D48", accentStrong: "#E0213C", onAccent: "#FFFFFF",
   mint: "#30D158", pink: "#FF6482", orange: "#FF9F0A", danger: "#FF453A"
 };
 
 export const lightColors: ThemePalette = {
   background: "#FFFFFF", surface: "#F2F2F7", surfaceElevated: "#FFFFFF",
   surfaceSoft: "#E9E9EB", border: "rgba(60,60,67,0.14)", text: "#000000",
-  muted: "#5F5F66", subtle: "#76767E", accent: "#FA2D48", accentStrong: "#D91E38", onAccent: "#FFFFFF",
+  muted: "#6E6E73", subtle: "#AEAEB2", accent: "#FA2D48", accentStrong: "#D91E38", onAccent: "#FFFFFF",
   mint: "#248A3D", pink: "#D30F45", orange: "#C93400", danger: "#D70015"
 };
 

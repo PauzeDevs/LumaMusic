@@ -3,7 +3,6 @@ import test from "node:test";
 import {
   automixLevels,
   automixTransition,
-  automixTriggerDurationSeconds,
   bassSwapAt,
   keyCompatibility,
   planTransitionWithRules,
@@ -11,12 +10,6 @@ import {
   tempoStretchFor,
   validateTransitionPlan
 } from "../services/automix";
-import {
-  mergeMeasuredTrackAudioFeatures,
-  sanitizeTrackAudioFeaturesCatalogue,
-  trackAudioFeatureKeys
-} from "../services/trackAudioFeatures";
-import { shouldStartCrossfade } from "../services/playbackLogic";
 import { parseAiPlanJson, planTransition } from "../services/automixAi";
 import {
   autoplaySimilarity,
@@ -146,74 +139,9 @@ test("AI planner: no key / failure / bad JSON fall back to rules; valid AI plan 
   });
   assert.equal(ai.source, "ai");
   assert.equal(ai.durationSeconds, 12);
-  // Tempo math is deterministic: with both BPMs measured the stretch is
-  // the beatmatch ratio, not whatever the AI guessed (it asked for 2x).
-  assert.ok(Math.abs(ai.tempoStretchRatio - 100 / 104) < 0.001);
-  assert.notEqual(ai.tempoStretchRatio, 1);
-  assert.equal(ai.beatAlign, true);
+  assert.equal(ai.tempoStretchRatio, 1.08);
   assert.equal(ai.curve, "smooth");
   assert.equal(parseAiPlanJson("no json"), null);
-});
-
-test("measured BPM/energy catalogue: sanitize, merge, aliases, no invented key", () => {
-  const catalogue = sanitizeTrackAudioFeaturesCatalogue({
-    a: { bpm: 99, energy: 0.8, updatedAt: 2 },
-    b: { bpm: 9999, energy: 4, musicalKey: "not a key", updatedAt: 3 },
-    c: { musicalKey: "A minor", updatedAt: 1 },
-    d: "junk"
-  });
-  assert.deepEqual(catalogue.a, { bpm: 99, energy: 0.8, updatedAt: 2 });
-  assert.equal(catalogue.b.bpm, undefined);
-  assert.equal(catalogue.b.energy, 1);
-  assert.equal(catalogue.b.musicalKey, undefined);
-  assert.equal(catalogue.c.musicalKey, "A minor");
-  assert.equal(catalogue.d, undefined);
-
-  // First measurement populates; a near-identical re-measurement is a
-  // no-op so native state ticks do not rewrite storage.
-  const first = mergeMeasuredTrackAudioFeatures(null, { bpm: 104, energy: 0.7 }, 100);
-  assert.deepEqual(first, { bpm: 104, energy: 0.7, updatedAt: 100 });
-  assert.equal(mergeMeasuredTrackAudioFeatures(first, { bpm: 104.4, energy: 0.71 }, 200), null);
-  const updated = mergeMeasuredTrackAudioFeatures(first, { bpm: 106 }, 300);
-  assert.equal(updated?.bpm, 106);
-  assert.equal(updated?.energy, 0.7);
-  assert.equal(mergeMeasuredTrackAudioFeatures(null, { bpm: null, energy: null }, 1), null);
-
-  assert.deepEqual(
-    trackAudioFeatureKeys({ id: "youtube:abc", youtubeVideoId: "abc", sourceTrackId: "youtube:abc" }),
-    ["youtube:abc", "abc"]
-  );
-
-  // A catalogued incoming BPM is enough for the planner to beatmatch.
-  const plan = planTransitionWithRules({
-    outgoing: { bpm: 100, energy: 0.8, durationSeconds: 200 },
-    incoming: { bpm: catalogue.a.bpm, energy: catalogue.a.energy, durationSeconds: 200 }
-  });
-  assert.ok(Math.abs(plan.tempoStretchRatio - 100 / 99) < 0.001);
-  assert.notEqual(plan.tempoStretchRatio, 1);
-});
-
-test("trigger uses plan duration plus beat allowance, not the preference", () => {
-  const plan = planTransitionWithRules({
-    outgoing: { bpm: 100, musicalKey: "A minor", energy: 0.8, durationSeconds: 200 },
-    incoming: { bpm: 104, musicalKey: "C major", energy: 0.75, durationSeconds: 210 },
-    preferredDurationSeconds: 8
-  });
-  assert.equal(plan.durationSeconds, 10); // compatible blend earns +2s
-  const trigger = automixTriggerDurationSeconds(plan, 100);
-  assert.ok(Math.abs(trigger - 10.6) < 0.001);
-  const base = {
-    enabled: true, intentPlaying: true, isPlaying: true,
-    sleepTimerMinutes: null, repeatMode: "off" as const,
-    durationSeconds: 200, preparedTrackId: "next", nextTrackId: "next",
-    nextStillInQueue: true
-  };
-  // At 10.6s remaining the fade starts; at the old 8s preference it
-  // would have started 2.6s late and been truncated by the track ending.
-  assert.equal(shouldStartCrossfade({ ...base, positionSeconds: 189.4, crossfadeDurationSeconds: trigger }), true);
-  assert.equal(shouldStartCrossfade({ ...base, positionSeconds: 189.4, crossfadeDurationSeconds: 8 }), false);
-  // No tempo = no beat allowance.
-  assert.equal(automixTriggerDurationSeconds({ durationSeconds: 8, beatAlign: false }, null), 8);
 });
 
 test("autoplay similarity ranks same artist/genre/language/BPM highest", () => {

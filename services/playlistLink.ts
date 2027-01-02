@@ -431,23 +431,13 @@ async function fetchWithTimeout(url: string, accept: string): Promise<Response> 
   } finally { clearTimeout(timer); }
 }
 
-export type PlaylistLinkEntries = {
-  name: string;
-  entries: ImportedPlaylistEntry[];
-  /** Source track count when known (may exceed entries.length). */
-  totalFound: number;
-  /** True when the source holds more than the import cap. */
-  truncated: boolean;
-};
-
-async function fetchDeezerEntries(id: string): Promise<PlaylistLinkEntries> {
+async function fetchDeezerEntries(id: string): Promise<{ name: string; entries: ImportedPlaylistEntry[] }> {
   const metaResponse = await fetchWithTimeout(`https://api.deezer.com/playlist/${id}`, "application/json");
   if (!metaResponse.ok) throw new Error(`Deezer playlist returned ${metaResponse.status}. It may be private or unavailable.`);
   const meta = parseDeezerPlaylist(await metaResponse.json().catch(() => ({})));
   const entries: ImportedPlaylistEntry[] = [];
-  // Fetch one past the import cap (301) so truncation is detected and
-  // reported instead of a 500-track playlist silently importing 300.
-  for (let index = 0; index < 301; index += 100) {
+  // Paginate the public tracks endpoint, capped at the import limit.
+  for (let index = 0; index < 300; index += 100) {
     const response = await fetchWithTimeout(
       `https://api.deezer.com/playlist/${id}/tracks?limit=100&index=${index}`,
       "application/json"
@@ -457,18 +447,12 @@ async function fetchDeezerEntries(id: string): Promise<PlaylistLinkEntries> {
     entries.push(...page);
     if (page.length < 100) break;
   }
-  const totalFound = Math.max(meta.total, entries.length);
-  return {
-    name: meta.name,
-    entries: entries.slice(0, 301),
-    totalFound,
-    truncated: totalFound > 300
-  };
+  return { name: meta.name, entries: entries.slice(0, 300) };
 }
 
 export async function fetchPlaylistLinkEntries(
   link: Exclude<PlaylistLink, { provider: "youtube" }>
-): Promise<PlaylistLinkEntries> {
+): Promise<{ name: string; entries: ImportedPlaylistEntry[] }> {
   if (link.provider === "deezer") return fetchDeezerEntries(link.id);
   const response = await fetchWithTimeout(link.fetchUrl, "text/html");
   if (!response.ok) {
@@ -478,16 +462,7 @@ export async function fetchPlaylistLinkEntries(
     );
   }
   const html = await readPlaylistPageText(response);
-  const result = link.provider === "spotify"
-    ? extractSpotifyEmbed(html)
-    : link.provider === "apple"
-      ? extractApplePlaylist(html)
-      : extractGenericPlaylist(html);
-  // Extractors cap at 1000 entries; anything past the 300 import cap
-  // is reported as truncated by the caller using these fields.
-  return {
-    ...result,
-    totalFound: result.entries.length,
-    truncated: result.entries.length > 300
-  };
+  if (link.provider === "spotify") return extractSpotifyEmbed(html);
+  if (link.provider === "apple") return extractApplePlaylist(html);
+  return extractGenericPlaylist(html);
 }

@@ -26,12 +26,11 @@ test("supports tab-separated exports", () => {
   ]);
 });
 
-test("preserves intentional repeats and order without silently capping at 100", () => {
+test("deduplicates entries without silently capping at 100", () => {
   const rows = ["Track Name,Artist", ...Array.from({ length: 120 }, (_, index) => `Song ${index},Artist`), "Song 0,Artist"];
   const result = parsePlaylistExportDetailed(rows.join("\n"));
-  assert.equal(result.entries.length, 121);
-  assert.equal(result.totalFound, 121);
-  assert.equal(result.entries[120].title, "Song 0");
+  assert.equal(result.entries.length, 120);
+  assert.equal(result.totalFound, 120);
   assert.equal(result.truncated, false);
   assert.equal(result.entries[0].title, "Song 0");
 });

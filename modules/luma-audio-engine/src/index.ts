@@ -41,7 +41,6 @@ type NativeAudioEngineModule = {
   prepareNext(track: AudioEngineTrack): Promise<void>;
   startCrossfade(durationSeconds: number, plan?: TransitionPlan | null): Promise<void>;
   cancelCrossfade(): Promise<void>;
-  promoteCrossfade?(): Promise<void>;
   play(): Promise<void>;
   pause(): Promise<void>;
   seekTo(positionSeconds: number): Promise<void>;
@@ -135,16 +134,6 @@ export async function startNativeAudioCrossfade(durationSeconds: number, plan?: 
 export async function cancelNativeAudioCrossfade(): Promise<void> {
   if (!nativeModule) return;
   return nativeModule.cancelCrossfade();
-}
-
-/**
- * Finish an in-flight crossfade immediately by promoting the incoming
- * deck. Seek/Previous during Automix use this so they act on the track
- * the UI is showing instead of the outgoing deck.
- */
-export async function promoteNativeAudioCrossfade(): Promise<void> {
-  if (!nativeModule?.promoteCrossfade) throw new Error("Native crossfade promotion is not available in this build.");
-  return nativeModule.promoteCrossfade();
 }
 
 export async function playNativeAudio(): Promise<void> {

@@ -1,5 +1,4 @@
 import type { MusicTrack } from "../types/music";
-import { isCreditableArtistName, isUnsafeCoverText, splitArtistCredits } from "./artistCredits";
 
 /**
  * Editorial/chart playlists (Top 50 Global, Punjabi Hits, ...) must be a
@@ -77,71 +76,4 @@ export function dailySeededShuffle<T>(items: readonly T[], seed: string): T[] {
     [out[i], out[j]] = [out[j], out[i]];
   }
   return out;
-}
-
-/**
- * Editorial covers are generated genre art only: palette, pattern, cover
- * word and the LumaMusic logo. They must NEVER borrow a song's artwork —
- * Home used to dress `photo: true` cards in `tracks[index].artwork`
- * (whatever discovery track sat at that shelf index), which put a
- * lingerie "Touch of Passion" cover on Hindi Hits, Pop Hits and an
- * "Unknown Artist Essentials" card. The EditorialPlaylist type has no
- * artwork/photo field on purpose; keep it that way.
- */
-export type EditorialShelf = { title: string; items: EditorialPlaylist[] };
-
-export const HOME_EDITORIAL_SHELVES: EditorialShelf[] = [
-  { title: "Desi Pop", items: [
-    { id: "punjabi-essentials", title: "Punjabi Essentials", cover: "Punjabi", query: "Punjabi hits Cheema Y Gur Sidhu", palette: ["#6D28D9", "#4C1D95"] },
-    { id: "punjabi-hits", title: "Punjabi Hits", cover: "Hits", query: "latest Punjabi songs", palette: ["#DB2777", "#831843"] },
-    { id: "top-50-punjabi", title: "Top 50 Punjabi", cover: "Top 50", query: "top Punjabi songs chart", palette: ["#EA580C", "#7C2D12"] },
-    { id: "hindi-hits", title: "Hindi Hits", cover: "Hindi", query: "latest Hindi Bollywood hits", palette: ["#B91C1C", "#450A0A"] }
-  ] },
-  { title: "Hip-Hop & Pop", items: [
-    { id: "hiphop-essentials", title: "Hip-Hop Essentials", cover: "Hip-Hop", query: "hip hop hits", palette: ["#111827", "#374151"] },
-    { id: "pop-hits", title: "Pop Hits", cover: "Pop", query: "pop hits 2026", palette: ["#2563EB", "#172554"] },
-    { id: "top-50-global", title: "Top 50 Global", cover: "Top 50", query: "global top songs chart", palette: ["#0F766E", "#042F2E"] },
-    { id: "new-releases", title: "New Releases", cover: "New", query: "new song release", palette: ["#7C2D12", "#431407"] }
-  ] }
-];
-
-/**
- * Artists for the Essentials / Made for You shelves, from recent-track
- * credits: combined credits split into individual artists, placeholder
- * credits ("Unknown Artist") and unsafe cover text dropped, deduped
- * case-insensitively, order preserved.
- */
-export function editorialTopArtists(credits: readonly (string | null | undefined)[], limit = 4): string[] {
-  const seen = new Set<string>();
-  const artists: string[] = [];
-  for (const credit of credits) {
-    for (const name of splitArtistCredits(credit)) {
-      if (!isCreditableArtistName(name) || isUnsafeCoverText(name)) continue;
-      const key = name.toLocaleLowerCase();
-      if (seen.has(key)) continue;
-      seen.add(key);
-      artists.push(name);
-      if (artists.length >= limit) return artists;
-    }
-  }
-  return artists;
-}
-
-const ESSENTIALS_PALETTES: [string, string][] = [["#6D28D9", "#4C1D95"], ["#DB2777", "#831843"], ["#2563EB", "#172554"], ["#EA580C", "#7C2D12"]];
-const MADE_FOR_YOU_PALETTES: [string, string][] = [["#0F766E", "#042F2E"], ["#B91C1C", "#450A0A"], ["#111827", "#374151"], ["#7C2D12", "#431407"]];
-
-/** Essentials + Made for You shelves for real artists only (see above). */
-export function artistEditorialShelves(artists: readonly string[]): EditorialShelf[] {
-  const safe = editorialTopArtists(artists, artists.length);
-  if (!safe.length) return [];
-  return [
-    { title: "Essentials", items: safe.map((artist, index) => ({
-      id: `essentials-${artist}`, title: `${artist} Essentials`, cover: "Essentials",
-      query: `${artist} best songs`, palette: ESSENTIALS_PALETTES[index % ESSENTIALS_PALETTES.length]
-    })) },
-    { title: "Made for You", items: safe.map((artist, index) => ({
-      id: `made-${artist}`, title: `More ${artist}`, cover: artist.split(" ")[0],
-      query: `${artist} similar songs`, palette: MADE_FOR_YOU_PALETTES[index % MADE_FOR_YOU_PALETTES.length]
-    })) }
-  ];
 }

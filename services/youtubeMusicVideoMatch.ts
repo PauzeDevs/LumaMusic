@@ -1,6 +1,5 @@
 import type { MusicTrack } from "../types/music";
 import { readBoundedText } from "./boundedResponse";
-import { getDataGeneration, isCurrentDataGeneration } from "./dataGeneration";
 import { isValidVideoId } from "./youtubeMusicParsing";
 
 const SEARCH_URL = "https://music.youtube.com/youtubei/v1/search?prettyPrint=false";
@@ -511,10 +510,8 @@ export async function findMatchingYouTubeMusicVideo(track: MusicTrack): Promise<
   const pending = matchInFlight.get(key);
   if (pending) return pending;
 
-  const generation = getDataGeneration();
   const request = searchMusicVideo(track)
     .then((videoId) => {
-      if (!isCurrentDataGeneration(generation)) return videoId;
       matchCache.set(key, {
         videoId,
         expiresAt: Date.now() + (videoId ? POSITIVE_TTL_MS : NEGATIVE_TTL_MS)

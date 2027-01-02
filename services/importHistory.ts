@@ -1,6 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { sanitizeTimeline, type ImportTimelineStep } from "./importTimeline";
-import { getDataGeneration, isCurrentDataGeneration } from "./dataGeneration";
 
 /**
  * On-device import history (last 20). Stores provider, playlist name,
@@ -62,7 +61,6 @@ export async function loadImportHistory(): Promise<ImportHistoryRecord[]> {
 }
 
 export async function recordImport(record: Omit<ImportHistoryRecord, "id" | "at"> & { at?: number }): Promise<ImportHistoryRecord[]> {
-  const generation = getDataGeneration();
   const at = record.at ?? Date.now();
   const entry: ImportHistoryRecord = {
     ...record,
@@ -70,9 +68,6 @@ export async function recordImport(record: Omit<ImportHistoryRecord, "id" | "at"
     at
   };
   const next = sanitizeImportHistory([entry, ...(await loadImportHistory())]);
-  // An import that was still running when the user cleared local data
-  // must not write its history record back afterwards.
-  if (!isCurrentDataGeneration(generation)) return [];
   try {
     await AsyncStorage.setItem(IMPORT_HISTORY_KEY, JSON.stringify(next));
   } catch {
