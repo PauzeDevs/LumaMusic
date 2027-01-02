@@ -94,8 +94,6 @@ class LumaPcmAudioProcessor : BaseAudioProcessor() {
   // The fields are volatile and the BPM estimate uses an immutable snapshot.
   fun getEstimatedBpm(): Int? = bpmDetector?.bpm
 
-  fun getEstimatedEnergy(): Double? = bpmDetector?.energy
-
   fun getDecodedAudioFormat(): Map<String, Any?>? {
     val sampleRate = decodedSampleRate
     val channels = decodedChannelCount

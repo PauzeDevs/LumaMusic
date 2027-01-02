@@ -1,9 +1,7 @@
 package dev.pauze.lumamusic.audio
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 import java.util.concurrent.atomic.AtomicReference
@@ -27,23 +25,6 @@ class LumaBpmDetectorTest {
     val detector = LumaBpmDetector(sampleRate = 1000)
     detector.accept(FloatArray(120_000), 120_000, channels = 1)
     assertNull(detector.bpm)
-  }
-
-  @Test
-  fun energyEstimateNeedsSignalAndScalesWithLoudness() {
-    val quiet = LumaBpmDetector(sampleRate = 1000)
-    assertNull(quiet.energy)
-    quiet.accept(FloatArray(120_000) { 0.01f }, 120_000, channels = 1)
-    val quietEnergy = quiet.energy
-    assertNotNull(quietEnergy)
-    assertTrue(quietEnergy!! < 0.25)
-
-    val loud = LumaBpmDetector(sampleRate = 1000)
-    loud.accept(FloatArray(120_000) { 0.5f }, 120_000, channels = 1)
-    val loudEnergy = loud.energy
-    assertNotNull(loudEnergy)
-    assertTrue(loudEnergy!! > 0.8)
-    assertTrue(loudEnergy > quietEnergy)
   }
 
   @Test

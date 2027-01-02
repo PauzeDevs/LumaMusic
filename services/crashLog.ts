@@ -24,8 +24,7 @@ export type CrashKind = "js-fatal" | "unhandled-rejection" | "render" | "native"
 /**
  * Redact anything that must never leave the device in a shared crash log:
  * signed stream URLs (googlevideo/Muzo query strings are bearer
- * credentials), API keys/tokens (Muzo, OpenRouter sk-or-, JWTs,
- * legacy Expo push tokens), Authorization headers, and local file
+ * credentials), API keys/tokens, Authorization headers, and local file
  * paths. Applied before writing (formatCrashEntry) and again before
  * sharing, so logs written by older builds are cleaned too. The native
  * handler in LumaAudioEngineModule.kt applies the same rules.
@@ -43,13 +42,6 @@ export function redactCrashText(text: string): string {
       }
     })
     .replace(/\bmuzo_(?:live|app)_[A-Za-z0-9_-]+/g, "[redacted-key]")
-    // OpenRouter BYOK keys (sk-or-...) and generic sk- keys.
-    .replace(/\bsk-(?:or-)?[A-Za-z0-9_-]{8,}/g, "[redacted-key]")
-    // JWTs (Supabase anon/service-role keys and any other bearer JWT):
-    // three base64url segments, header always starts with eyJ.
-    .replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, "[redacted-jwt]")
-    // Legacy Expo push tokens from older builds.
-    .replace(/\bExpo(?:nent)?PushToken\[[A-Za-z0-9_-]+\]/g, "[redacted-push-token]")
     .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer [redacted]")
     .replace(/\b(?:api[_-]?key|access[_-]?token|authorization|signature|sig|token|key)\s*[:=]\s*[^\s&,;]+/gi,
       (match) => match.replace(/[:=].*$/, (tail) => tail[0] + "[redacted]"))
@@ -184,16 +176,14 @@ export async function readCrashLog(): Promise<string | null> {
   }
 }
 
-export async function clearCrashLog(): Promise<boolean> {
+export async function clearCrashLog(): Promise<void> {
   const fs = await loadFileSystem();
-  if (!fs) return false;
+  if (!fs) return;
   try {
     const file = crashLogFile(fs);
     if (file.exists) file.delete();
-    return true;
   } catch {
-    // Report it: clear-local-data must not claim the log is gone.
-    return false;
+    // Best effort: a stale log only means one extra prompt next launch.
   }
 }
 

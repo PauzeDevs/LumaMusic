@@ -16,7 +16,6 @@
  */
 
 import { readBoundedJson } from "./boundedResponse";
-import { getDataGeneration, isCurrentDataGeneration } from "./dataGeneration";
 
 export type MuzoErrorKind = "no-key" | "invalid-key" | "quota" | "not-found" | "network" | "bad-response";
 
@@ -420,17 +419,13 @@ export async function resolveMuzoLossless(
   const pending = inFlight.get(videoId);
   if (pending) return pending;
 
-  const generation = getDataGeneration();
   const request = resolveUncached(videoId, key, fetchFn, false, Date.now() + Math.max(1, timeoutMs))
     .then((stream) => {
-      // Started before clear-local-data: do not repopulate the cache.
-      if (isCurrentDataGeneration(generation)) {
-        remember(videoId, { ok: true, stream, expiresAt: now() + muzoCacheTtlMs(stream.url, now()) });
-      }
+      remember(videoId, { ok: true, stream, expiresAt: now() + muzoCacheTtlMs(stream.url, now()) });
       return stream;
     })
     .catch((error: unknown) => {
-      if (error instanceof MuzoError && isCurrentDataGeneration(generation)) {
+      if (error instanceof MuzoError) {
         const expiresAt =
           error.kind === "quota" ? nextUtcMidnight(now())
           : error.kind === "not-found" ? now() + NOT_FOUND_TTL_MS

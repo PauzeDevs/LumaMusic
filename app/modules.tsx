@@ -17,7 +17,6 @@ import { THEME_MODULES } from "../theme/themeModules";
 import { LinearGradient } from "expo-linear-gradient";
 import { validateModuleManifest, type ModuleManifest, type ModulePermission } from "../services/moduleManifest";
 import { resolveModuleRuntime } from "../services/moduleRuntime";
-import { useBottomContentPadding } from "../components/bottomChrome";
 
 const accents: { id: AccentTheme; label: string; color: string }[] = [
   { id: "red", label: "Velvet", color: "#FA2D48" }, { id: "violet", label: "Amethyst", color: "#B69BFF" },
@@ -47,7 +46,6 @@ const sourceNames: Record<string, { name: string; detail: string; icon: string; 
 
 export default function ModulesScreen() {
   const { colors, isDark } = useTheme();
-  const bottomPadding = useBottomContentPadding();
   const styles = useMemo(() => makeStyles(colors, isDark), [colors, isDark]);
   const installed = useCustomizationStore((s) => s.installedModules);
   const install = useCustomizationStore((s) => s.installModule);
@@ -168,7 +166,7 @@ export default function ModulesScreen() {
       </View>
       <Text style={styles.title}>Modules</Text>
     </View>
-    <ScrollView contentContainerStyle={[styles.content, { paddingBottom: bottomPadding }]} showsVerticalScrollIndicator={false}>
+    <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
       <Text style={styles.intro}>Built-in features you can actually turn on and off. Every switch below changes how LumaMusic behaves right away.</Text>
 
       <Text style={styles.sectionTitle}>Theme Modules</Text>

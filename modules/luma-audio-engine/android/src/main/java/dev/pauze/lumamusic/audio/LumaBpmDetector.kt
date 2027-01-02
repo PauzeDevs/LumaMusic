@@ -1,6 +1,5 @@
 package dev.pauze.lumamusic.audio
 
-import kotlin.math.log10
 import kotlin.math.sqrt
 
 /**
@@ -34,22 +33,6 @@ internal class LumaBpmDetector(
         estimateDirty = false
       }
       return cachedBpm
-    }
-
-  /**
-   * 0..1 energy estimate from mean frame RMS over the observed window:
-   * -34 dBFS RMS or quieter reads 0, -8 dBFS or louder reads 1. This is a
-   * loudness-derived estimate of the analysed section (usually the intro),
-   * not a catalogue energy score. Null until ~3s of audio is observed.
-   */
-  val energy: Double?
-    get() {
-      val history = energySnapshot
-      if (history.size < 30) return null
-      val meanRms = history.average()
-      if (meanRms <= 0.001) return 0.0
-      val db = 20.0 * log10(meanRms)
-      return ((db + 34.0) / 26.0).coerceIn(0.0, 1.0)
     }
 
   /** True once a full history window produced an estimate; feeding more

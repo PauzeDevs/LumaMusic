@@ -13,25 +13,12 @@ import { useAudioEngine } from "../../providers/AudioPlayerProvider";
 import { useLibraryStore } from "../../store/library";
 import { useListeningStatsStore } from "../../store/listeningStats";
 import { pickBecauseYouListenArtist } from "../../services/homeHero";
-import { isSurfaceVisibleTrack } from "../../services/artistBackfill";
-import { HOME_EDITORIAL_SHELVES, artistEditorialShelves, dailySeededShuffle, editorialDayKey, editorialTopArtists } from "../../services/editorialTracks";
+import { dailySeededShuffle, editorialDayKey } from "../../services/editorialTracks";
 import { LinearGradient } from "expo-linear-gradient";
 import { getFeaturedPlaylists, getDiscoveryTracks, searchYouTubeMusicTracks } from "../../services/youtubeMusic";
 import type { ThemePalette } from "../../theme/colors";
 import type { ThemeRadius } from "../../theme/themeModules";
 import type { MusicTrack } from "../../types/music";
-import { useBottomContentPadding } from "../../components/bottomChrome";
-import { Artwork } from "../../components/Artwork";
-import { artworkUrlForSize } from "../../services/artworkUrl";
-
-/** "#RGB" / "#RRGGBB" -> "rgba(r,g,b,alpha)"; anything else passes through. */
-function hexToRgba(hex: string, alpha: number): string {
-  const match = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(hex.trim());
-  if (!match) return hex;
-  const digits = match[1].length === 3 ? match[1].split("").map((digit) => digit + digit).join("") : match[1];
-  const value = parseInt(digits, 16);
-  return `rgba(${(value >> 16) & 255},${(value >> 8) & 255},${value & 255},${alpha})`;
-}
 
 /**
  * Apple Music "Listen Now" style Home: large title, then clean shelves —
@@ -39,9 +26,8 @@ function hexToRgba(hex: string, alpha: number): string {
  * sources only; no decorative hero or quick-action clutter.
  */
 export default function ListenScreen() {
-  const { colors, radius, themeModule, isDark } = useTheme();
-  const bottomPadding = useBottomContentPadding(true);
-  const styles = useMemo(() => createStyles(colors, radius, isDark), [colors, radius, isDark]);
+  const { colors, radius, themeModule } = useTheme();
+  const styles = useMemo(() => createStyles(colors, radius), [colors, radius]);
   const { playTrack } = useAudioEngine();
   const recentTracks = useLibraryStore((state) => state.recentTracks);
   const statsDays = useListeningStatsStore((state) => state.days);
@@ -60,7 +46,7 @@ export default function ListenScreen() {
 
   const trackCard = (track: MusicTrack, queue: MusicTrack[], size = 156) => (
     <Pressable key={track.id} onPress={() => play(track, queue)} accessibilityRole="button" accessibilityLabel={`Play ${track.title} by ${track.artist}`} style={({ pressed }) => [styles.card, { width: size, opacity: pressed ? 0.82 : 1 }]}>
-      <Artwork uri={track.artwork} size={size} radius={Math.max(8, radius.artwork - 2)} />
+      {track.artwork ? <Image source={{ uri: track.artwork }} style={[styles.cardArt, { width: size, height: size }]} /> : <View style={[styles.cardFallback, { width: size, height: size }]}><Ionicons name="musical-notes" size={30} color={colors.accent} /></View>}
       <Text numberOfLines={1} style={styles.cardTitle}>{track.title}</Text>
       <Text numberOfLines={1} style={styles.cardSubtitle}>{track.artist}</Text>
     </Pressable>
@@ -84,26 +70,42 @@ export default function ListenScreen() {
   const playEditorial = (query: string, title: string) => {
     pushOnce({ pathname: "/chart", params: { title, query } });
   };
-  // Editorial covers are generated genre art (palette + pattern + logo)
-  // only — never a song's artwork. Dressing cards in tracks[index].artwork
-  // put a random lingerie cover on Hindi/Pop/Essentials. Placeholder
-  // credits ("Unknown Artist") are filtered out of the artist shelves.
-  const topArtists = editorialTopArtists(recentTracks.map((track) => track.artist));
-  const genreShelves = [
-    ...HOME_EDITORIAL_SHELVES.map((shelf) => ({ title: shelf.title, items: [...shelf.items] })),
-    ...artistEditorialShelves(topArtists)
+  const topArtists = [...new Set(recentTracks.map((track) => track.artist).filter(Boolean))].slice(0, 4);
+  type EditorialItem = { id: string; title: string; cover: string; query: string; palette: [string, string]; photo: boolean };
+  const genreShelves: { title: string; items: EditorialItem[] }[] = [
+    { title: "Desi Pop", items: [
+      { id: "punjabi-essentials", title: "Punjabi Essentials", cover: "Punjabi", query: "Punjabi hits Cheema Y Gur Sidhu", palette: ["#6D28D9", "#4C1D95"], photo: false },
+      { id: "punjabi-hits", title: "Punjabi Hits", cover: "Hits", query: "latest Punjabi songs", palette: ["#DB2777", "#831843"], photo: true },
+      { id: "top-50-punjabi", title: "Top 50 Punjabi", cover: "Top 50", query: "top Punjabi songs chart", palette: ["#EA580C", "#7C2D12"], photo: false },
+      { id: "hindi-hits", title: "Hindi Hits", cover: "Hindi", query: "latest Hindi Bollywood hits", palette: ["#B91C1C", "#450A0A"], photo: true }
+    ] },
+    { title: "Hip-Hop & Pop", items: [
+      { id: "hiphop-essentials", title: "Hip-Hop Essentials", cover: "Hip-Hop", query: "hip hop hits", palette: ["#111827", "#374151"], photo: false },
+      { id: "pop-hits", title: "Pop Hits", cover: "Pop", query: "pop hits 2026", palette: ["#2563EB", "#172554"], photo: true },
+      { id: "top-50-global", title: "Top 50 Global", cover: "Top 50", query: "global top songs chart", palette: ["#0F766E", "#042F2E"], photo: false },
+      { id: "new-releases", title: "New Releases", cover: "New", query: "new song release", palette: ["#7C2D12", "#431407"], photo: true }
+    ] }
   ];
+  if (topArtists.length) {
+    genreShelves.push({ title: "Essentials", items: topArtists.map((artist, index) => ({
+      id: `essentials-${artist}`, title: `${artist} Essentials`, cover: "Essentials",
+      query: `${artist} best songs`, photo: index % 2 === 0,
+      palette: [["#6D28D9", "#4C1D95"], ["#DB2777", "#831843"], ["#2563EB", "#172554"], ["#EA580C", "#7C2D12"]][index % 4] as [string, string]
+    })) });
+    genreShelves.push({ title: "Made for You", items: topArtists.map((artist, index) => ({
+      id: `made-${artist}`, title: `More ${artist}`, cover: artist.split(" ")[0],
+      query: `${artist} similar songs`, photo: index % 2 === 1,
+      palette: [["#0F766E", "#042F2E"], ["#B91C1C", "#450A0A"], ["#111827", "#374151"], ["#7C2D12", "#431407"]][index % 4] as [string, string]
+    })) });
+  }
   // Editorial shelves reshuffle daily (stable within the day).
   genreShelves.forEach((shelf) => { shelf.items = dailySeededShuffle(shelf.items, `${editorialDayKey()}:${shelf.title}`); });
-  // Unhealed placeholder-credit rows stay stored but quarantined from
-  // surfaces until a credited copy backfills them.
-  const visibleRecents = recentTracks.filter(isSurfaceVisibleTrack);
-  const recentShelf = visibleRecents.length ? visibleRecents.slice(0, 12) : tracks.slice(0, 10);
+  const recentShelf = recentTracks.length ? recentTracks.slice(0, 12) : tracks.slice(0, 10);
   const newReleases = tracks.slice(0, 12);
   const topCharts = tracks.slice(0, 10);
 
   return <SafeAreaView style={styles.safe} edges={["top"]}>
-    <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={[styles.content, { paddingBottom: bottomPadding }]}
+    <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.accent} colors={[colors.accent]} progressBackgroundColor={colors.surface} />}>
       <ScreenHeader title="Home" trailing={
         <Pressable onPress={() => router.navigate("/(tabs)/profile")} accessibilityRole="button" accessibilityLabel="Your profile" hitSlop={8}>
@@ -112,33 +114,17 @@ export default function ListenScreen() {
       } />
 
       {heroArtist ? (
-        <View style={styles.heroWrap}>
-          {/* One hero, one bleed: full-bleed artwork melts into the page
-              background in the strip below the copy (like Now Playing).
-              The copy always sits on artwork + dark scrim, never on the
-              melt, so light mode cannot wash white text out on white. */}
-          <View style={styles.hero}>
-            {heroArtist.artwork ? <Image source={{ uri: heroArtist.artwork }} resizeMode="cover" style={StyleSheet.absoluteFill} /> : null}
-            <LinearGradient pointerEvents="none" colors={["rgba(0,0,0,0.10)", "rgba(0,0,0,0)", "rgba(0,0,0,0.42)", "rgba(0,0,0,0.72)"]} locations={[0, 0.30, 0.62, 0.87]} style={StyleSheet.absoluteFill} />
-            <LinearGradient pointerEvents="none" colors={[hexToRgba(colors.background, 0), colors.background]} locations={[0.87, 1]} style={StyleSheet.absoluteFill} />
-            <View style={styles.heroCopy}>
-              <Text numberOfLines={1} style={styles.heroEyebrow}>Because you listen to <Text style={styles.heroEyebrowArtist}>{heroArtist.artist}</Text></Text>
-              <Text numberOfLines={2} style={styles.heroTitle}>{heroArtist.topTrackTitle ? `${heroArtist.artist} — ${heroArtist.topTrackTitle}` : `${heroArtist.artist} Essentials`}</Text>
-              <Pressable onPress={() => void playEditorial(`${heroArtist.artist} best songs`, `${heroArtist.artist} Essentials`)} accessibilityRole="button" accessibilityLabel={`View ${heroArtist.artist} essentials`} style={({ pressed }) => [styles.heroView, { opacity: pressed ? 0.82 : 1 }]}>
-                <Text style={styles.heroViewText}>View</Text>
-                <Ionicons name="arrow-forward" size={16} color="#FFFFFF" />
-              </Pressable>
-            </View>
+        <View style={styles.hero}>
+          {heroArtist.artwork ? <Image source={{ uri: heroArtist.artwork }} style={StyleSheet.absoluteFill} /> : <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.surfaceElevated }]} />}
+          <LinearGradient pointerEvents="none" colors={["rgba(0,0,0,0.04)", "rgba(0,0,0,0.28)", "rgba(0,0,0,0.82)"]} locations={[0, 0.52, 1]} style={StyleSheet.absoluteFill} />
+          <View style={styles.heroCopy}>
+            <Text numberOfLines={1} style={styles.heroEyebrow}>Because you listen to <Text style={styles.heroEyebrowArtist}>{heroArtist.artist}</Text></Text>
+            <Text numberOfLines={2} style={styles.heroTitle}>{heroArtist.topTrackTitle ? `${heroArtist.artist} — ${heroArtist.topTrackTitle}` : `${heroArtist.artist} Essentials`}</Text>
+            <Pressable onPress={() => void playEditorial(`${heroArtist.artist} best songs`, `${heroArtist.artist} Essentials`)} accessibilityRole="button" accessibilityLabel={`View ${heroArtist.artist} essentials`} style={({ pressed }) => [styles.heroView, { opacity: pressed ? 0.82 : 1 }]}>
+              <Text style={styles.heroViewText}>View</Text>
+              <Ionicons name="arrow-forward" size={16} color="#1C1C1E" />
+            </Pressable>
           </View>
-          {/* Glass shadow below the hero only (net layout height zero):
-              it spills onto the page under the melt and never dims the
-              copy or the View button. Sections render above it. */}
-          <LinearGradient
-            pointerEvents="none"
-            colors={[isDark ? "rgba(0,0,0,0.34)" : "rgba(0,0,0,0.16)", "rgba(0,0,0,0)"]}
-            locations={[0, 1]}
-            style={styles.heroBleedShadow}
-          />
         </View>
       ) : null}
 
@@ -148,7 +134,7 @@ export default function ListenScreen() {
           <View style={styles.hopGrid}>
             {recentShelf.slice(0, 4).map((track) => (
               <Pressable key={track.id} onPress={() => play(track, recentShelf)} accessibilityRole="button" accessibilityLabel={`Play ${track.title} by ${track.artist}`} style={({ pressed }) => [styles.hopCard, { opacity: pressed ? 0.82 : 1 }]}>
-                <Artwork uri={track.artwork} size={52} radius={Math.max(8, radius.artwork - 4)} />
+                {track.artwork ? <Image source={{ uri: track.artwork }} style={styles.hopArt} /> : <View style={[styles.hopArt, styles.hopArtFallback]}><Ionicons name="musical-notes" size={20} color={colors.accent} /></View>}
                 <View style={styles.hopCopy}>
                   <Text numberOfLines={1} style={styles.hopTitle}>{track.title}</Text>
                   <Text numberOfLines={1} style={styles.cardSubtitle}>{track.artist}</Text>
@@ -160,7 +146,7 @@ export default function ListenScreen() {
       ) : null}
 
       <View style={styles.section}>
-        {shelfHeading(visibleRecents.length ? "Recently Played" : "Trending Now", visibleRecents.length ? "See all recently played in Library" : undefined, () => router.navigate("/(tabs)/library"))}
+        {shelfHeading(recentTracks.length ? "Recently Played" : "Trending Now", recentTracks.length ? "See all recently played in Library" : undefined, () => router.navigate("/(tabs)/library"))}
         {recentShelf.length ? (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontal}>
             {recentShelf.map((track) => trackCard(track, recentShelf, 140))}
@@ -172,12 +158,15 @@ export default function ListenScreen() {
         <View key={shelf.title} style={styles.section}>
           {shelfHeading(shelf.title)}
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontal}>
-            {shelf.items.map((item) => (
+            {shelf.items.map((item, index) => (
               <Pressable key={item.id} onPress={() => void playEditorial(item.query, item.title)} accessibilityRole="button" accessibilityLabel={`Play ${item.title}, LumaMusic`} style={({ pressed }) => [styles.editorialCard, { opacity: pressed ? 0.85 : 1 }]}>
                 <View style={[styles.editorialCover, { backgroundColor: item.palette[0] }]}>
-                  <View style={styles.editorialPattern}>
-                    {[0, 1, 2, 3, 4, 5].map((n) => <View key={n} style={[styles.editorialDiamond, { backgroundColor: item.palette[1] }]} />)}
-                  </View>
+                  {item.photo && tracks[index]?.artwork ? <Image source={{ uri: tracks[index].artwork }} style={StyleSheet.absoluteFill} /> : null}
+                  {item.photo && tracks[index]?.artwork ? <View style={styles.editorialScrim} /> : (
+                    <View style={styles.editorialPattern}>
+                      {[0, 1, 2, 3, 4, 5].map((n) => <View key={n} style={[styles.editorialDiamond, { backgroundColor: item.palette[1] }]} />)}
+                    </View>
+                  )}
                   <View style={styles.editorialLogoPill}><LumaWordmark height={30} /></View>
                   <Text style={styles.editorialCoverTitle} numberOfLines={2}>{item.cover}</Text>
                 </View>
@@ -199,7 +188,7 @@ export default function ListenScreen() {
                 accessibilityState={{ disabled: !playlist.sourcePlaylistId }}
                 onPress={() => { if (playlist.sourcePlaylistId) pushOnce({ pathname: "/playlist/[id]", params: { id: playlist.sourcePlaylistId, title: playlist.title, artwork: playlist.artwork } }); }}
                 style={({ pressed }) => [styles.card, { opacity: !playlist.sourcePlaylistId ? 0.55 : pressed ? 0.82 : 1 }]}>
-                <Artwork uri={playlist.artwork ?? ""} size={156} radius={Math.max(8, radius.artwork - 2)} />
+                {playlist.artwork ? <Image source={{ uri: playlist.artwork }} style={styles.cardArt} /> : <View style={styles.cardFallback}><Ionicons name="albums" size={30} color={colors.accent} /></View>}
                 <Text numberOfLines={1} style={styles.cardTitle}>{playlist.title}</Text>
                 <Text numberOfLines={1} style={styles.cardSubtitle}>{playlist.subtitle ?? "Playlist"}</Text>
               </Pressable>
@@ -224,7 +213,7 @@ export default function ListenScreen() {
           : topCharts.map((track, index) => (
             <Pressable key={track.id} onPress={() => play(track, tracks)} style={({ pressed }) => [styles.chartRow, { opacity: pressed ? 0.7 : 1 }]} accessibilityRole="button" accessibilityLabel={`Number ${index + 1}: play ${track.title} by ${track.artist}`}>
               <Text style={styles.chartRank}>{index + 1}</Text>
-              <Artwork uri={track.artwork} size={48} radius={Math.max(6, radius.artwork - 6)} />
+              {track.artwork ? <Image source={{ uri: track.artwork }} style={styles.chartArt} /> : <View style={styles.chartArtFallback}><Ionicons name="musical-notes" color={colors.accent} size={18} /></View>}
               <View style={styles.chartCopy}>
                 <Text numberOfLines={1} style={styles.chartTitle}>{track.title}</Text>
                 <Text numberOfLines={1} style={styles.cardSubtitle}>{track.artist}</Text>
@@ -238,24 +227,17 @@ export default function ListenScreen() {
   </SafeAreaView>;
 }
 
-function createStyles(colors: ThemePalette, radius: ThemeRadius, isDark: boolean) { return StyleSheet.create({
+function createStyles(colors: ThemePalette, radius: ThemeRadius) { return StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   content: { paddingBottom: 120 },
-  heroWrap: { marginTop: 12, position: "relative" },
-  // Full-bleed: no side margins, no corner radius, no card edge — the
-  // artwork itself is the surface and the gradients melt it out. The
-  // fallback behind missing artwork stays dark in both modes so the
-  // white copy is never white-on-white.
-  hero: { height: 340, overflow: "hidden", justifyContent: "flex-end", backgroundColor: "#1C1C1E" },
-  heroBleedShadow: { height: 64, marginBottom: -64, zIndex: 0 },
-  // Bottom padding clears the 44pt melt strip at the hero's foot.
-  heroCopy: { paddingHorizontal: 20, paddingBottom: 58, gap: 6 },
+  hero: { marginHorizontal: 20, marginTop: 20, height: 300, borderRadius: radius.card + 4, overflow: "hidden", justifyContent: "flex-end", backgroundColor: colors.surface },
+  heroCopy: { padding: 20, gap: 6 },
   heroEyebrow: { color: "rgba(255,255,255,0.82)", fontSize: 15, lineHeight: 20 },
   heroEyebrowArtist: { color: "#FFFFFF", fontWeight: "700" },
   heroTitle: { color: "#FFFFFF", fontSize: 26, lineHeight: 31, fontWeight: "800", letterSpacing: -0.4 },
-  heroView: { marginTop: 8, alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: "rgba(28,28,30,0.42)", borderWidth: StyleSheet.hairlineWidth, borderColor: "rgba(255,255,255,0.32)", borderRadius: 999, paddingHorizontal: 18, minHeight: 38, shadowColor: "#000000", shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.35, shadowRadius: 14, elevation: 6 },
-  heroViewText: { color: "#FFFFFF", fontSize: 15, fontWeight: "700" },
-  section: { marginTop: 28, position: "relative", zIndex: 2 },
+  heroView: { marginTop: 8, alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: "rgba(255,255,255,0.92)", borderRadius: 999, paddingHorizontal: 18, minHeight: 38 },
+  heroViewText: { color: "#1C1C1E", fontSize: 15, fontWeight: "700" },
+  section: { marginTop: 28 },
   sectionHeading: { paddingHorizontal: 20, flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", marginBottom: 12 },
   sectionTitle: { color: colors.text, fontSize: 22, lineHeight: 28, fontWeight: "700", letterSpacing: -0.3, flex: 1, minWidth: 0 },
   seeAll: { flexDirection: "row", alignItems: "center", gap: 1, flexShrink: 0 },
@@ -269,6 +251,7 @@ function createStyles(colors: ThemePalette, radius: ThemeRadius, isDark: boolean
   emptyText: { color: colors.muted, fontSize: 15, lineHeight: 20, paddingHorizontal: 20, paddingVertical: 8 },
   editorialCard: { width: 168 },
   editorialCover: { width: 168, height: 168, borderRadius: radius.artwork, overflow: "hidden", justifyContent: "flex-end", padding: 13 },
+  editorialScrim: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(0,0,0,0.28)" },
   editorialPattern: { ...StyleSheet.absoluteFill, flexDirection: "row", flexWrap: "wrap", padding: 14, gap: 13, alignContent: "center", justifyContent: "center" },
   editorialDiamond: { width: 34, height: 34, transform: [{ rotate: "45deg" }], opacity: 0.55, borderRadius: 6 },
   editorialLogoPill: { position: "absolute", top: 10, left: 10 },

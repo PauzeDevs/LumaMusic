@@ -5,8 +5,6 @@
  * the tie-break). Recent tracks only fill in for listeners who have recents
  * but no recorded stats yet, so the hero never invents a favourite.
  */
-import { isCreditableArtistName, isUnsafeCoverText } from "./artistCredits";
-
 export type HomeHeroArtist = {
   artist: string;
   /** Artwork of that artist's most-listened track, when one is known. */
@@ -45,9 +43,7 @@ export function pickBecauseYouListenArtist(
   for (const day of Object.values(days ?? {})) {
     for (const track of Object.values(day?.tracks ?? {})) {
       const artist = track.artist?.trim();
-      // Placeholder credits ("Unknown Artist") never become the hero:
-      // their artwork is whatever uncredited track happened to play.
-      if (!isCreditableArtistName(artist) || !(track.seconds > 0)) continue;
+      if (!artist || !(track.seconds > 0)) continue;
       const key = artist.toLocaleLowerCase();
       const entry = byArtist.get(key) ??
         { seconds: 0, plays: 0, display: artist, displaySeconds: 0, tracks: new Map() };
@@ -70,11 +66,7 @@ export function pickBecauseYouListenArtist(
   );
   if (ranked.length) {
     const entry = ranked[0];
-    // An explicit/sexual track title must not dress the hero: fall to
-    // the artist's next track for artwork/headline, or none.
-    const top = [...entry.tracks.values()]
-      .sort((a, b) => b.seconds - a.seconds)
-      .find(({ track }) => !isUnsafeCoverText(track.title))?.track;
+    const top = [...entry.tracks.values()].sort((a, b) => b.seconds - a.seconds)[0]?.track;
     return {
       artist: entry.display,
       artwork: top?.artwork || undefined,
@@ -85,7 +77,7 @@ export function pickBecauseYouListenArtist(
   const counts = new Map<string, { count: number; first: RecentTrack }>();
   for (const track of recentTracks) {
     const artist = track.artist?.trim();
-    if (!isCreditableArtistName(artist) || isUnsafeCoverText(track.title)) continue;
+    if (!artist) continue;
     const key = artist.toLocaleLowerCase();
     const entry = counts.get(key) ?? { count: 0, first: track };
     entry.count += 1;

@@ -9,15 +9,11 @@ import { TrackRow } from "../components/TrackRow";
 import { useLibraryStore } from "../store/library";
 import { useTheme } from "../theme/useTheme";
 import { useAudioEngine } from "../providers/AudioPlayerProvider";
-import { isSurfaceVisibleTrack } from "../services/artistBackfill";
-import { useBottomContentPadding } from "../components/bottomChrome";
 
 export default function LikedSongsScreen() {
   const { colors } = useTheme();
-  const bottomPadding = useBottomContentPadding();
   const styles = useMemo(() => makeStyles(colors), [colors]);
-  // Quarantined placeholder-credit rows stay stored, hidden here.
-  const likedTracks = useLibraryStore((s) => s.likedTracks).filter(isSurfaceVisibleTrack);
+  const likedTracks = useLibraryStore((s) => s.likedTracks);
   const { playTrack, toggleShuffle } = useAudioEngine();
   const isShuffled = usePlayerStore((s) => s.isShuffled);
   const play = (shuffle = false) => {
@@ -52,7 +48,7 @@ export default function LikedSongsScreen() {
           removeClippedSubviews
           showsVerticalScrollIndicator={false}
           keyExtractor={(item) => item.id}
-          contentContainerStyle={[styles.list, { paddingBottom: bottomPadding }]}
+          contentContainerStyle={styles.list}
           renderItem={({ item, index }) => (
             <TrackRow track={item} index={index} showIndex queue={likedTracks} />
           )}

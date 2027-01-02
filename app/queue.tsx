@@ -10,11 +10,9 @@ import { useAudioEngine } from "../providers/AudioPlayerProvider";
 import { usePlayerStore } from "../store/player";
 import { usePreferencesStore } from "../store/preferences";
 import { useTheme } from "../theme/useTheme";
-import { useBottomContentPadding } from "../components/bottomChrome";
 
 export default function QueueScreen() {
   const { colors } = useTheme();
-  const bottomPadding = useBottomContentPadding();
   const styles = makeStyles(colors);
   const queue = usePlayerStore((s) => s.queue);
   const removeQueueItemAt = usePlayerStore((s) => s.removeQueueItemAt);
@@ -53,7 +51,7 @@ export default function QueueScreen() {
         </Pressable>
       </View>
       <Text style={styles.modeHint}>{automixEnabled ? "DJ-style beatmatched transitions between songs. " : ""}{autoplayEnabled ? "Similar songs keep playing when the queue ends." : "Playback stops when the queue ends."}</Text>
-      <FlatList data={visibleQueue} keyExtractor={({ track, queueIndex }) => `${track.id}-${queueIndex}`} contentContainerStyle={[styles.list, { paddingBottom: bottomPadding }]} initialNumToRender={10} maxToRenderPerBatch={10} windowSize={7} removeClippedSubviews renderItem={({ item }) => { const { track, queueIndex } = item; const isCurrent = queueIndex === currentIndex; return (
+      <FlatList data={visibleQueue} keyExtractor={({ track, queueIndex }) => `${track.id}-${queueIndex}`} contentContainerStyle={styles.list} initialNumToRender={10} maxToRenderPerBatch={10} windowSize={7} removeClippedSubviews renderItem={({ item }) => { const { track, queueIndex } = item; const isCurrent = queueIndex === currentIndex; return (
         
             <View style={[styles.row, isCurrent && styles.current]}>
               <Artwork uri={track.artwork} size={48} radius={11} />

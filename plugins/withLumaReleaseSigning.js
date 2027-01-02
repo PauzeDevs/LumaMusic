@@ -74,29 +74,10 @@ ${MARKER}: guard
 gradle.taskGraph.whenReady { graph ->
     def releaseTasks = graph.allTasks.findAll { task ->
         task.name.toLowerCase().contains("release") &&
-            (task.name.startsWith("assemble") || task.name.startsWith("bundle") ||
-             task.name.startsWith("package") || task.name.startsWith("install"))
+            (task.name.startsWith("assemble") || task.name.startsWith("bundle") || task.name.startsWith("package"))
     }
     if (!releaseTasks.isEmpty()) {
-        // All four credentials, or none. A partial set (e.g. store file
-        // without its passwords) previously passed this guard and then
-        // failed deep inside Gradle signing with a cryptic error; fail
-        // here instead, naming only the missing variables, never values.
-        def lumaSigningVars = ["LUMA_UPLOAD_STORE_FILE", "LUMA_UPLOAD_STORE_PASSWORD",
-                               "LUMA_UPLOAD_KEY_ALIAS", "LUMA_UPLOAD_KEY_PASSWORD"]
-        def missingSigningVars = lumaSigningVars.findAll { name ->
-            !(System.getenv(name) ?: project.findProperty(name))
-        }
-        def hasReleaseKey = missingSigningVars.isEmpty()
-        if (!hasReleaseKey && missingSigningVars.size() < lumaSigningVars.size()) {
-            throw new GradleException(
-                "LumaMusic release signing is partially configured; missing: " +
-                missingSigningVars.join(", ") +
-                ". Set all four LUMA_UPLOAD_* variables (see docs/RELEASE.md), " +
-                "or unset all of them and set LUMA_ALLOW_DEBUG_SIGNED_TEST_APK=true " +
-                "for a debug-signed test APK that must not be distributed."
-            )
-        }
+        def hasReleaseKey = System.getenv("LUMA_UPLOAD_STORE_FILE") || project.hasProperty("LUMA_UPLOAD_STORE_FILE")
         // The manual test-APK workflow cannot set LUMA_ALLOW_DEBUG_SIGNED_TEST_APK
         // until its workflow file is updated (see docs/RELEASE.md), so recognise
         // that one workflow by the environment GitHub Actions provides. A
@@ -115,12 +96,6 @@ gradle.taskGraph.whenReady { graph ->
         }
         if (!hasReleaseKey && allowDebugTestApk) {
             logger.lifecycle("WARNING: building a DEBUG-SIGNED test APK. Do not distribute it as a release.")
-            if (isManualTestApkWorkflow && System.getenv("LUMA_ALLOW_DEBUG_SIGNED_TEST_APK") != "true") {
-                // Brittle fallback: renaming the workflow breaks test APK
-                // builds. Remove this recognition once android-apk.yml sets
-                // LUMA_ALLOW_DEBUG_SIGNED_TEST_APK explicitly (docs/RELEASE.md).
-                logger.lifecycle("WARNING: debug-signed test APK allowed by workflow-name recognition, not by LUMA_ALLOW_DEBUG_SIGNED_TEST_APK. Set that variable in android-apk.yml and delete the fallback in plugins/withLumaReleaseSigning.js.")
-            }
         }
     }
 }

@@ -9,9 +9,8 @@ import { getOpenRouterApiKey } from "./openRouterKeyStore";
 /**
  * Optional AI transition planner (OpenRouter, BYOK).
  *
- * The AI never hears or mixes audio. It receives only the two songs'
- * BPM / musical key / energy (never title, artist, genre or duration —
- * the in-app copy promises exactly that) and returns a TransitionPlan as
+ * The AI never hears or mixes audio. It receives the two songs' features
+ * (BPM / key / energy / duration / genre) and returns a TransitionPlan as
  * JSON; the native engine executes the validated plan deterministically.
  * No key, AI disabled, timeout, HTTP error, or invalid JSON all fall back
  * to the rule planner — Automix works fully without AI.
@@ -29,9 +28,12 @@ const SYSTEM_PROMPT = [
   "shorten the blend when keys clash, swap bass on energetic transitions."
 ].join(" ");
 
-/** Exported for tests: the exact fields that leave the device. */
-export function featureSummary(features: TrackAudioFeatures): Record<string, unknown> {
+function featureSummary(features: TrackAudioFeatures): Record<string, unknown> {
   return {
+    title: features.title ?? null,
+    artist: features.artist ?? null,
+    genre: features.genre ?? null,
+    durationSeconds: features.durationSeconds ?? null,
     bpm: features.bpm ?? null,
     musicalKey: features.musicalKey ?? null,
     energy: features.energy ?? null

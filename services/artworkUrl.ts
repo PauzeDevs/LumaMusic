@@ -31,49 +31,22 @@ export function isAllowedArtworkUrl(value: unknown): value is string {
  * unchanged (callers validate hosts where the source is untrusted).
  */
 export function bestArtworkUrl(value: string): string {
-  return artworkUrlForSize(value, MAX_ARTWORK_PX);
-}
-
-/** Hero/share ceiling: best quality the user asked for, never above 1200px. */
-export const MAX_ARTWORK_PX = 1200;
-/**
- * Render-size buckets (px). Stored artwork stays best-quality; each surface
- * asks for the smallest bucket that still covers its display size at the
- * device pixel ratio, so a 44dp mini-player thumb no longer downloads and
- * decodes a 1200px image, while heroes still get the full 1200px.
- */
-export const ARTWORK_BUCKETS = [96, 192, 384, 768, MAX_ARTWORK_PX] as const;
-
-export function artworkBucket(targetPx: number): number {
-  if (!Number.isFinite(targetPx) || targetPx <= 0) return MAX_ARTWORK_PX;
-  return ARTWORK_BUCKETS.find((bucket) => bucket >= targetPx) ?? MAX_ARTWORK_PX;
-}
-
-/**
- * Rewrite a Google CDN artwork URL to the bucket covering `targetPx`
- * (display dp x pixel ratio, computed by the caller). ytimg thumbs map to
- * the named sizes: hqdefault (480px) covers small/medium surfaces,
- * maxresdefault only for large ones. Non-CDN URLs pass through unchanged.
- */
-export function artworkUrlForSize(value: string, targetPx: number): string {
   if (!value || !isAllowedArtworkUrl(value)) return value;
-  const bucket = artworkBucket(targetPx);
   let url = value;
-  // ytimg: /vi/<id>/hqdefault.jpg (also mq/sd/default/maxres, webp variants)
-  const ytName = bucket <= 384 ? "hqdefault" : "maxresdefault";
+  // ytimg: /vi/<id>/hqdefault.jpg (also mq/sd/default, webp variants)
   url = url.replace(
-    /(\/vi\/[A-Za-z0-9_-]+\/)(?:default|mqdefault|hqdefault|sddefault|hq720|maxresdefault)(\.(?:jpg|webp))/,
-    `$1${ytName}$2`
+    /(\/vi\/[A-Za-z0-9_-]+\/)(?:default|mqdefault|hqdefault|sddefault|hq720)(\.(?:jpg|webp))/,
+    "$1maxresdefault$2"
   );
   // googleusercontent/ggpht sizing suffixes, preserving trailing flags
-  // like -l90-rj / -c / -k-no: =w120-h120-l90-rj -> =w<bucket>-h<bucket>-l90-rj
+  // like -l90-rj / -c / -k-no: =w120-h120-l90-rj -> =w1200-h1200-l90-rj
   url = url
-    .replace(/=w\d+-h\d+/g, `=w${bucket}-h${bucket}`)
-    .replace(/=s\d+(?=[-/?#]|$)/g, `=s${bucket}`)
-    .replace(/=w\d+(?=[-/?#]|$)/g, `=w${bucket}`)
-    .replace(/=h\d+(?=[-/?#]|$)/g, `=h${bucket}`)
-    .replace(/\/s\d+\//g, `/s${bucket}/`)
-    .replace(/-w\d+-h\d+/g, `-w${bucket}-h${bucket}`);
+    .replace(/=w\d+-h\d+/g, "=w1200-h1200")
+    .replace(/=s\d+(?=[-/?#]|$)/g, "=s1200")
+    .replace(/=w\d+(?=[-/?#]|$)/g, "=w1200")
+    .replace(/=h\d+(?=[-/?#]|$)/g, "=h1200")
+    .replace(/\/s\d+\//g, "/s1200/")
+    .replace(/-w\d+-h\d+/g, "-w1200-h1200");
   return url;
 }
 

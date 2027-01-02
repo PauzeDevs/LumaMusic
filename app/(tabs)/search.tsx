@@ -1,6 +1,6 @@
 import { Ionicons } from "@react-native-vector-icons/ionicons/static";
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { router } from "expo-router";
 import { Animated, Image, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { pushOnce } from "../../components/navigation";
@@ -10,10 +10,6 @@ import { PlaylistRow } from "../../components/PlaylistRow";
 import { ScrollReveal } from "../../components/ScrollReveal";
 import { SiriRefreshOverlay, useSiriRefresh } from "../../components/SiriRefresh";
 import { TrackRow } from "../../components/TrackRow";
-import { LumaWordmark } from "../../components/LumaWordmark";
-import { Artwork } from "../../components/Artwork";
-import { useBottomContentPadding } from "../../components/bottomChrome";
-import { artworkUrlForSize } from "../../services/artworkUrl";
 import { GlassSegmentedPill } from "../../components/GlassPills";
 import { ScreenHeader } from "../../components/ScreenHeader";
 import type { ThemePalette } from "../../theme/colors";
@@ -49,21 +45,21 @@ export default function SearchScreen() {
   const [query, setQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
   const [activeFilter, setActiveFilter] = useState<SearchFilter>("All");
-  const bottomPadding = useBottomContentPadding(true);
-  const debouncedRef = useRef("");
-  debouncedRef.current = debouncedQuery;
 
   useEffect(() => {
-    const trimmed = query.trim();
-    // Clearing is instant (browse comes straight back) and the first
-    // search of a session fires fast; refining an existing query waits
-    // ~300ms so half-typed terms don't burn requests or flash stale
-    // results. Submitting the keyboard search also fires immediately.
-    if (!trimmed) { setDebouncedQuery(""); return; }
-    const delay = debouncedRef.current ? 300 : 120;
-    const timer = setTimeout(() => setDebouncedQuery(trimmed), delay);
+    const timer = setTimeout(() => setDebouncedQuery(query.trim()), 120);
     return () => clearTimeout(timer);
   }, [query]);
+
+  const moodQueries = useQueries({
+    queries: moods.map((mood) => ({
+      queryKey: ["youtubeMusic", "mood-art", mood.query],
+      queryFn: ({ signal }) => searchYouTubeMusicTracks(mood.query, 3, signal),
+      enabled: !query.trim(),
+      staleTime: 1000 * 60 * 30,
+      retry: false
+    }))
+  });
 
   // "All" = ONE unfiltered request parsed into every category, instead of
   // four filtered searches competing (the main search-latency cost).
@@ -132,12 +128,9 @@ export default function SearchScreen() {
     : activeFilter === "Artists" ? artists.length
     : activeFilter === "Albums" ? albums.length : playlists.length;
 
-  // Placeholder data keeps the previous query's results on screen while
-  // the next loads; they must never pose as results for the new query.
-  const stale = Boolean(debouncedQuery) && count > 0 &&
-    (visibleQueries.some((item) => item.isPlaceholderData) || query.trim() !== debouncedQuery);
-
   // Pull-to-refresh only refetches this screen's visible search queries.
+  // Mood artwork is decorative and cached for 30 minutes; refetching its
+  // eight searches on every pull (or on pulls from other tabs) was wasteful.
   const refreshSearch = useCallback(async () => {
     if (!debouncedQuery) return;
     await Promise.allSettled(visibleQueries.map((item) => item.refetch()));
@@ -192,14 +185,14 @@ export default function SearchScreen() {
         removeClippedSubviews
         onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: true })}
         scrollEventThrottle={8}
-        contentContainerStyle={[styles.content, { paddingBottom: bottomPadding }]}
+        contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.text} colors={[colors.accent]} progressBackgroundColor={colors.surface} />}
         ListHeaderComponent={<>
         <ScrollReveal scrollY={scrollY}>
           <ScreenHeader title="Search" horizontalPadding={0} trailing={
-            <Pressable onPress={() => router.navigate("/(tabs)/profile")} accessibilityRole="button" accessibilityLabel="Your profile" hitSlop={10}>
+            <Pressable onPress={() => router.navigate("/(tabs)/profile")} accessibilityRole="button" accessibilityLabel="Your profile" hitSlop={8}>
               <Ionicons name="person-circle-outline" size={34} color={colors.accent} />
             </Pressable>
           } />
@@ -214,13 +207,12 @@ export default function SearchScreen() {
               placeholderTextColor={colors.subtle}
               style={styles.input}
               returnKeyType="search"
-              onSubmitEditing={() => setDebouncedQuery(query.trim())}
               autoCorrect={false}
               autoCapitalize="none"
               accessibilityLabel="Search songs, artists, albums and playlists"
             />
             {query.length > 0 ? (
-              <Pressable onPress={() => { setQuery(""); setDebouncedQuery(""); setActiveFilter("All"); inputRef.current?.focus(); }} hitSlop={14} style={styles.clearButton} accessibilityRole="button" accessibilityLabel="Clear search">
+              <Pressable onPress={() => { setQuery(""); setActiveFilter("All"); inputRef.current?.focus(); }} hitSlop={10} accessibilityRole="button" accessibilityLabel="Clear search">
                 <Ionicons name="close-circle" size={19} color={colors.muted} />
               </Pressable>
             ) : null}
@@ -243,10 +235,6 @@ export default function SearchScreen() {
               {dailySeededShuffle(EDITORIAL_PLAYLISTS, editorialDayKey()).map((item) => (
                 <Pressable key={item.id} onPress={() => pushOnce({ pathname: "/chart", params: { title: item.title, query: item.query } })} style={styles.albumCard} accessibilityRole="button" accessibilityLabel={`Open ${item.title}, LumaMusic`}>
                   <View style={[styles.editorialCover, { backgroundColor: item.palette[0] }]}>
-                    <View style={styles.editorialPattern}>
-                      {[0, 1, 2, 3, 4, 5].map((n) => <View key={n} style={[styles.editorialDiamond, { backgroundColor: item.palette[1] }]} />)}
-                    </View>
-                    <View style={styles.editorialLogo}><LumaWordmark height={24} /></View>
                     <Text style={styles.editorialCoverTitle}>{item.cover}</Text>
                   </View>
                   <Text numberOfLines={1} style={styles.albumTitle}>{item.title}</Text>
@@ -259,16 +247,21 @@ export default function SearchScreen() {
               <Text style={styles.sectionHint}>Moods, moments and genres</Text>
             </View>
             <View style={styles.moodGrid}>
-              {moods.map((mood) => (
-                <Pressable key={mood.label} onPress={() => chooseMood(mood.query)} style={[styles.moodCard, { backgroundColor: mood.tint }]} accessibilityRole="button" accessibilityLabel={`Browse ${mood.label} music`}>
-                  <View style={styles.moodShade} />
-                  <Ionicons name={mood.icon as never} size={76} color="rgba(255,255,255,0.16)" style={styles.moodIconBackdrop} />
-                  <View style={styles.moodCardTop}>
-                    <Text style={styles.moodLabel}>{mood.label}</Text>
-                    <Ionicons name={mood.icon as never} size={17} color="#FFFFFF" />
-                  </View>
-                </Pressable>
-              ))}
+              {moods.map((mood, index) => {
+                const art = moodQueries[index]?.data ?? [];
+                return (
+                  <Pressable key={mood.label} onPress={() => chooseMood(mood.query)} style={[styles.moodCard, { backgroundColor: mood.tint }]} accessibilityRole="button" accessibilityLabel={`Browse ${mood.label} music`}>
+                    {art[0]?.artwork ? <Image source={{ uri: art[0].artwork }} style={styles.moodArtwork} /> : null}
+                    {art[1]?.artwork ? <Image source={{ uri: art[1].artwork }} style={styles.moodArtworkSmall} /> : null}
+                    <View style={styles.moodShade} />
+                    <View style={styles.moodCardTop}>
+                      <Text style={styles.moodLabel}>{mood.label}</Text>
+                      <Ionicons name={mood.icon as never} size={17} color="#FFFFFF" />
+                    </View>
+                    {art[2]?.artwork ? <Image source={{ uri: art[2].artwork }} style={styles.moodArtworkTiny} /> : null}
+                  </Pressable>
+                );
+              })}
             </View>
           </ScrollReveal>
         ) : (
@@ -276,9 +269,9 @@ export default function SearchScreen() {
             <View style={styles.resultsHeader}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.sectionTitle}>Search results</Text>
-                <Text style={styles.sectionHint} numberOfLines={1}>{stale ? `Previous results — updating for “${query.trim()}”…` : `For “${debouncedQuery}”`}</Text>
+                <Text style={styles.sectionHint} numberOfLines={1}>For “{debouncedQuery}”</Text>
               </View>
-              {!stale && (count > 0 || (!loading && !error)) ? <Text style={styles.resultCount}>{count} found</Text> : null}
+              {count > 0 || (!loading && !error) ? <Text style={styles.resultCount}>{count} found</Text> : null}
             </View>
             {loading && count === 0 ? <View style={styles.stateCard}><Ionicons name="search" size={24} color={colors.muted} /><Text style={styles.stateTitle}>Searching everything</Text><Text style={styles.stateText}>Finding tracks, artists, albums and playlists</Text></View> : null}
             {error ? <View style={styles.stateCard}><Ionicons name="cloud-offline-outline" size={24} color={colors.danger} /><Text style={styles.stateTitle}>Search couldn't load</Text><Text style={styles.stateText}>{error instanceof Error ? error.message : "Check your connection and try again."}</Text></View> : null}
@@ -300,18 +293,15 @@ export default function SearchScreen() {
         )}
         </>}
         renderItem={({ item }) => {
-          const wrap = (node: ReactNode) => stale
-            ? <View style={styles.staleResults} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">{node}</View>
-            : <>{node}</>;
-          if (item.kind === "heading") return wrap(<Text style={[styles.groupTitle, styles.groupHeading]} accessibilityRole="header">{item.title}</Text>);
-          if (item.kind === "song") { const track = songs[item.index]; return track ? wrap(<TrackRow track={track} index={item.index} showIndex queue={songs} />) : null; }
-          if (item.kind === "artist") { const artist = artists[item.index]; return artist ? wrap(<ArtistRow artist={artist} />) : null; }
-          if (item.kind === "playlist") { const playlist = playlists[item.index]; return playlist ? wrap(<PlaylistRow playlist={playlist} />) : null; }
-          return wrap(
+          if (item.kind === "heading") return <Text style={[styles.groupTitle, styles.groupHeading]} accessibilityRole="header">{item.title}</Text>;
+          if (item.kind === "song") { const track = songs[item.index]; return track ? <TrackRow track={track} index={item.index} showIndex queue={songs} /> : null; }
+          if (item.kind === "artist") { const artist = artists[item.index]; return artist ? <ArtistRow artist={artist} /> : null; }
+          if (item.kind === "playlist") { const playlist = playlists[item.index]; return playlist ? <PlaylistRow playlist={playlist} /> : null; }
+          return (
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.albumRail} style={styles.resultGroup}>
               {albums.map((album) => (
                 <Pressable key={album.id} onPress={() => pushOnce({ pathname: "/release/[id]", params: { id: album.browseId, title: album.title, artwork: album.artwork ?? "", kind: album.kind, subtitle: album.subtitle, artist: album.artist ?? "" } })} style={styles.albumCard} accessibilityRole="button" accessibilityLabel={`Open ${album.title}`}>
-                  {album.artwork ? <Artwork uri={album.artwork} size={126} radius={12} /> : <View style={styles.albumArtFallback}><Ionicons name="disc-outline" size={28} color={colors.muted} /></View>}
+                  {album.artwork ? <Image source={{ uri: album.artwork }} style={styles.albumArt} /> : <View style={styles.albumArtFallback}><Ionicons name="disc-outline" size={28} color={colors.muted} /></View>}
                   <Text numberOfLines={2} style={styles.albumTitle}>{album.title}</Text>
                   <Text numberOfLines={1} style={styles.albumSubtitle}>{album.subtitle}</Text>
                 </Pressable>
@@ -329,8 +319,6 @@ export default function SearchScreen() {
 function createStyles(colors: ThemePalette) { return StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   content: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 120 },
-  staleResults: { opacity: 0.45 },
-  clearButton: { minWidth: 24, minHeight: 24, alignItems: "center", justifyContent: "center" },
   topLine: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 9, marginBottom: 18 },
   title: { color: colors.text, fontSize: 31, fontWeight: "800", letterSpacing: -1.1 },
   profileButton: { width: 38, height: 38, borderRadius: 20, backgroundColor: colors.surface, alignItems: "center", justifyContent: "center" },
@@ -346,8 +334,10 @@ function createStyles(colors: ThemePalette) { return StyleSheet.create({
   sectionHint: { color: colors.muted, fontSize: 13, marginTop: 2 },
   moodGrid: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", rowGap: 11 },
   moodCard: { width: "48.5%", height: 104, borderRadius: 12, overflow: "hidden", padding: 13, justifyContent: "space-between" },
+  moodArtwork: { position: "absolute", width: 102, height: 102, right: 5, bottom: -8, borderRadius: 15, transform: [{ rotate: "-10deg" }] },
+  moodArtworkSmall: { position: "absolute", width: 66, height: 66, right: 58, bottom: 0, borderRadius: 11, transform: [{ rotate: "9deg" }] },
+  moodArtworkTiny: { position: "absolute", width: 42, height: 42, right: 12, bottom: 5, borderRadius: 8, transform: [{ rotate: "12deg" }] },
   moodShade: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(0,0,0,0.24)" },
-  moodIconBackdrop: { position: "absolute", right: 2, bottom: -14, transform: [{ rotate: "-10deg" }] },
   moodCardTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   moodLabel: { color: "#FFFFFF", fontSize: 17, fontWeight: "600", textShadowColor: "rgba(0,0,0,0.5)", textShadowRadius: 5 },
   resultsHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 27, marginBottom: 17 },
@@ -358,7 +348,7 @@ function createStyles(colors: ThemePalette) { return StyleSheet.create({
   categoryError: { minHeight: 76, borderRadius: 14, backgroundColor: colors.surface, padding: 13, marginBottom: 10, flexDirection: "row", alignItems: "center", gap: 12 },
   categoryErrorTitle: { color: colors.text, fontSize: 12, fontWeight: "800" },
   categoryErrorText: { color: colors.muted, fontSize: 10, marginTop: 4, flexShrink: 1 },
-  retryButton: { minHeight: 48, paddingHorizontal: 11, borderRadius: 18, backgroundColor: colors.surfaceSoft, flexDirection: "row", alignItems: "center", gap: 5 },
+  retryButton: { minHeight: 34, paddingHorizontal: 11, borderRadius: 18, backgroundColor: colors.surfaceSoft, flexDirection: "row", alignItems: "center", gap: 5 },
   retryText: { color: colors.text, fontSize: 10, fontWeight: "800" },
   resultGroup: { marginBottom: 25 },
   groupHeading: { marginTop: 18 },
@@ -369,9 +359,6 @@ function createStyles(colors: ThemePalette) { return StyleSheet.create({
   albumArtFallback: { width: 126, height: 126, borderRadius: 12, backgroundColor: colors.surface, alignItems: "center", justifyContent: "center" },
   albumTitle: { color: colors.text, fontSize: 15, fontWeight: "400", marginTop: 8 },
   albumSubtitle: { color: colors.muted, fontSize: 13, marginTop: 1 },
-  editorialCover: { width: 126, height: 126, borderRadius: 12, overflow: "hidden", justifyContent: "flex-end", padding: 10 },
-  editorialPattern: { ...StyleSheet.absoluteFill, flexDirection: "row", flexWrap: "wrap", padding: 10, gap: 9, alignContent: "center", justifyContent: "center" },
-  editorialDiamond: { width: 25, height: 25, transform: [{ rotate: "45deg" }], opacity: 0.55, borderRadius: 5 },
-  editorialLogo: { position: "absolute", top: 8, left: 8 },
+  editorialCover: { width: 126, height: 126, borderRadius: 12, justifyContent: "flex-end", padding: 10 },
   editorialCoverTitle: { color: "#FFFFFF", fontSize: 22, fontWeight: "800", letterSpacing: -0.4 }
 }); }
