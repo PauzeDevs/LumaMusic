@@ -25,7 +25,8 @@ const persistApis: PersistApi[] = [
 
 // If storage somehow never answers, don't brick the app on a blank screen.
 // AsyncStorage is local; this is only a last-resort escape hatch.
-const HYDRATION_TIMEOUT_MS = 4_000;
+const HYDRATION_TIMEOUT_MS = 700;
+const STARTUP_APIS: PersistApi[] = [usePreferencesStore.persist, useCustomizationStore.persist];
 
 let hydrationPromise: Promise<void> | null = null;
 let artistMigrationDone = false;
@@ -69,7 +70,8 @@ export function whenPersistedStoresHydrated(): Promise<void> {
       const finish = () => {
         if (settled) return;
         settled = true;
-        migrateStoredTrackArtists();
+        // Never block first frame/taps on cross-store migration.
+        setTimeout(migrateStoredTrackArtists, 1500);
         clearTimeout(timer);
         unsubscribes.forEach((unsubscribe) => unsubscribe());
         resolve();
@@ -87,15 +89,20 @@ export function whenPersistedStoresHydrated(): Promise<void> {
 
 export function usePersistedStoresHydrated(): boolean {
   const [hydrated, setHydrated] = useState(() =>
-    persistApis.every((api) => api.hasHydrated())
+    STARTUP_APIS.every((api) => api.hasHydrated())
   );
   useEffect(() => {
     let mounted = true;
-    void whenPersistedStoresHydrated().then(() => {
-      if (mounted) setHydrated(true);
-    });
+    // Library/stats can be large/sharded; do not gate UI on them.
+    void whenPersistedStoresHydrated();
+    const timer = setTimeout(() => { if (mounted) setHydrated(true); }, HYDRATION_TIMEOUT_MS);
+    const unsubscribes = STARTUP_APIS.map((api) => api.onFinishHydration(() => {
+      if (mounted && STARTUP_APIS.every((item) => item.hasHydrated())) setHydrated(true);
+    }));
     return () => {
       mounted = false;
+      clearTimeout(timer);
+      unsubscribes.forEach((unsubscribe) => unsubscribe());
     };
   }, []);
   return hydrated;
