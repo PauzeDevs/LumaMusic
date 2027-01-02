@@ -43,7 +43,7 @@ export function pickBecauseYouListenArtist(
   for (const day of Object.values(days ?? {})) {
     for (const track of Object.values(day?.tracks ?? {})) {
       const artist = track.artist?.trim();
-      if (!artist || !(track.seconds > 0)) continue;
+      if (!artist || /^unknown( artist)?$/i.test(artist) || !(track.seconds > 0)) continue;
       const key = artist.toLocaleLowerCase();
       const entry = byArtist.get(key) ??
         { seconds: 0, plays: 0, display: artist, displaySeconds: 0, tracks: new Map() };
@@ -77,7 +77,7 @@ export function pickBecauseYouListenArtist(
   const counts = new Map<string, { count: number; first: RecentTrack }>();
   for (const track of recentTracks) {
     const artist = track.artist?.trim();
-    if (!artist) continue;
+    if (!artist || /^unknown( artist)?$/i.test(artist)) continue;
     const key = artist.toLocaleLowerCase();
     const entry = counts.get(key) ?? { count: 0, first: track };
     entry.count += 1;
